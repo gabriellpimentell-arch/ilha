@@ -1,0 +1,292 @@
+// Jogador: movimento, colisão, pulinho de nível e ferramenta na mão.
+import { Vector3 } from 'three';
+import { N, cellX, cellZ, toCell, inMap, clamp, damp, dampAngle } from './core.js';
+import { createRig } from './anim.js';
+
+const R = 0.28;
+const WALK = 2.2, RUN = 3.8;
+const HOP = 0.28;
+const NPC_GAP = 0.5; // m entre o centro do jogador e o do vizinho
+const RECOVER = 1.5; // m/s para se afastar de uma borda que acabou de virar sólida
+const TOOL_MODEL = { raise: 'shovel', lower: 'shovel', path: 'brush', can: 'can' };
+const TOOL_ACTIONS = new Set(['dig', 'build', 'water']); // nas outras a ferramenta some da mão
+
+export function createPlayer(ctx) {
+  const group = ctx.assets.make('player');
+  const rig = createRig(group);
+  const pos = new Vector3();
+  let rot = 0, rotTo = 0;
+  let vx = 0, vz = 0, shown = 0;      // velocidade desejada e a mostrada na animação
+  let offX = 0, offZ = 0;             // suaviza o desenho quando a posição é corrigida
+  let sx = 0, sz = 0, rising = false; // célula que sustenta os pés
+  let hop = null;                     // { t, from, to }
+  let mode = ctx.mode;
+  let toolModel = null, lastStateTool;
+  const toolCache = {};
+
+  const inside = () => ctx.mode === 'dentro' && !!ctx.interior;
+
+  // ---------- regras do terreno ----------
+  const standable = (cx, cz) => inMap(cx, cz) && ctx.world.h(cx, cz) > 0 && !ctx.world.blocked(cx, cz);
+  function passable(ax, az, bx, bz) {
+    if (!standable(bx, bz)) return false;
+    if (ax === bx && az === bz) return true;
+    if (Math.abs(ax - bx) + Math.abs(az - bz) === 1) return !!ctx.world.canStep(ax, az, bx, bz);
+    // diagonal: as quinas das laterais são tratadas pela própria colisão
+    return Math.abs(ctx.world.h(ax, az) - ctx.world.h(bx, bz)) <= 1;
+  }
+
+  // ---------- colisão: círculo contra retângulos ----------
+  const p2 = { x: 0, z: 0 };
+  function pushOut(x0, z0, x1, z1) {
+    const dx = p2.x - clamp(p2.x, x0, x1), dz = p2.z - clamp(p2.z, z0, z1);
+    const d = Math.hypot(dx, dz);
+    if (d >= R || d < 1e-6) return; // centro dentro é caso de evict()
+    p2.x += (dx / d) * (R - d);
+    p2.z += (dz / d) * (R - d);
+  }
+  function resolve(cx, cz) {
+    for (let pass = 0; pass < 2; pass++) {
+      if (inside()) {
+        const b = ctx.interior.bounds; // limites do CENTRO do jogador (raio já descontado)
+        for (const c of ctx.interior.colliders) pushOut(c.x0, c.z0, c.x1, c.z1);
+        p2.x = clamp(p2.x, b.x0, b.x1);
+        p2.z = clamp(p2.z, b.z0, b.z1);
+      } else {
+        // Vizinhos primeiro; as paredes por último, para nunca empurrar para dentro de uma.
+        for (const n of ctx.npcs?.list ?? []) {
+          const dx = p2.x - n.pos.x, dz = p2.z - n.pos.z, d = Math.hypot(dx, dz);
+          if (d < NPC_GAP && d > 1e-4) { p2.x = n.pos.x + dx / d * NPC_GAP; p2.z = n.pos.z + dz / d * NPC_GAP; }
+        }
+        for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) {
+          if ((x !== cx || z !== cz) && !passable(cx, cz, x, z)) {
+            pushOut(x - N / 2, z - N / 2, x - N / 2 + 1, z - N / 2 + 1);
+          }
+        }
+      }
+    }
+  }
+  const inCollider = (x, z) => ctx.interior.colliders.some((c) => x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1);
+  /** O centro do jogador pode ir da célula (cx,cz) para o ponto (x,z)? */
+  const centerOk = (cx, cz, x, z) => (inside() ? !inCollider(x, z) : passable(cx, cz, toCell(x), toCell(z)));
+
+  function move(dx, dz, dt) {
+    const ox = pos.x, oz = pos.z;
+    const cx = toCell(ox), cz = toCell(oz);
+    p2.x = ox + dx;
+    p2.z = oz + dz;
+    resolve(cx, cz);
+    // Limita a correção: sempre vence o avanço, mas sem dar tranco perto de degraus.
+    let ex = p2.x - (ox + dx), ez = p2.z - (oz + dz);
+    const e = Math.hypot(ex, ez), max = Math.hypot(dx, dz) + RECOVER * dt;
+    if (e > max) { ex *= max / e; ez *= max / e; }
+    const nx = ox + dx + ex, nz = oz + dz + ez;
+    // Garantia final: o centro nunca entra em lugar proibido; tenta deslizar em cada eixo.
+    if (centerOk(cx, cz, nx, nz)) { pos.x = nx; pos.z = nz; }
+    else if (centerOk(cx, cz, nx, oz)) pos.x = nx;
+    else if (centerOk(cx, cz, ox, nz)) pos.z = nz;
+  }
+
+  /** Posição atual inválida (terreno ou objeto mudou): vai ao ponto válido mais próximo. */
+  function evict() {
+    let bx = 0, bz = 0, best = Infinity;
+    const tryPoint = (x, z) => {
+      const d = (x - pos.x) ** 2 + (z - pos.z) ** 2;
+      if (d < best) { best = d; bx = x; bz = z; }
+    };
+    if (inside()) {
+      if (!inCollider(pos.x, pos.z)) return;
+      const { bounds: b, colliders, spawn } = ctx.interior;
+      const free = (x, z) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1
+        && colliders.every((c) => Math.hypot(x - clamp(x, c.x0, c.x1), z - clamp(z, c.z0, c.z1)) >= R);
+      const g = R + 0.01;
+      for (const c of colliders) {
+        for (const [x, z] of [[c.x0 - g, pos.z], [c.x1 + g, pos.z], [pos.x, c.z0 - g], [pos.x, c.z1 + g]]) {
+          if (free(x, z)) tryPoint(x, z);
+        }
+      }
+      if (best === Infinity) tryPoint(spawn.x, spawn.z);
+    } else {
+      if (standable(toCell(pos.x), toCell(pos.z))) return;
+      const m = 0.5 - R; // o círculo inteiro cabe na célula
+      for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+        if (standable(x, z)) tryPoint(clamp(pos.x, cellX(x) - m, cellX(x) + m), clamp(pos.z, cellZ(z) - m, cellZ(z) + m));
+      }
+      if (best === Infinity) return;
+    }
+    const far = best > 2.25;
+    if (!far) { offX += pos.x - bx; offZ += pos.z - bz; }
+    pos.x = bx;
+    pos.z = bz;
+    if (far) snapHeight();
+  }
+
+  // ---------- altura ----------
+  function snapHeight() {
+    hop = null;
+    rising = false;
+    sx = toCell(pos.x);
+    sz = toCell(pos.z);
+    pos.y = inside() ? 0 : ctx.world.topY(sx, sz);
+  }
+  function height(dt) {
+    if (inside()) { hop = null; pos.y = 0; return; }
+    const w = ctx.world;
+    const speed = Math.hypot(vx, vz);
+    const cx = toCell(pos.x), cz = toCell(pos.z);
+    // célula logo à frente: num degrau para cima o pulo começa antes da borda
+    let ax = cx, az = cz;
+    if (speed > 0.3) {
+      const reach = 0.2 + speed * 0.03;
+      ax = toCell(pos.x + (vx / speed) * reach);
+      az = toCell(pos.z + (vz / speed) * reach);
+    }
+    if (cx === sx && cz === sz) rising = false;
+    else if (rising) {
+      if (ax !== sx || az !== sz) { sx = cx; sz = cz; rising = false; } // desistiu de subir
+    } else {
+      // descendo: espera o corpo sair da borda
+      const d = Math.hypot(pos.x - clamp(pos.x, sx - N / 2, sx - N / 2 + 1), pos.z - clamp(pos.z, sz - N / 2, sz - N / 2 + 1));
+      if (d > 0.12 || speed < 0.1 || w.topY(cx, cz) >= w.topY(sx, sz)) { sx = cx; sz = cz; }
+    }
+    if (w.topY(ax, az) > w.topY(sx, sz) && passable(cx, cz, ax, az)) {
+      sx = ax; sz = az;
+      rising = ax !== cx || az !== cz;
+    }
+    const top = w.topY(sx, sz);
+    if (!hop && Math.abs(top - pos.y) > 0.05) {
+      hop = { t: 0, from: pos.y, to: top };
+      ctx.events.emit('jump', {});
+    }
+    if (!hop) { pos.y = top; return; }
+    hop.t += dt;
+    const k = Math.min(1, hop.t / HOP), up = hop.to > hop.from;
+    // subindo ganha altura cedo (passa da quina); descendo cai no fim
+    const e = up ? 1 - (1 - k) * (1 - k) : k * k;
+    pos.y = hop.from + (hop.to - hop.from) * e + 4 * (up ? 0.16 : 0.12) * k * (1 - k);
+    if (k >= 1) {
+      pos.y = hop.to;
+      hop = null;
+      ctx.events.emit('land', {});
+    }
+  }
+
+  rig.onStep = (run) => {
+    const kind = inside() ? 3 : ctx.world.kind(toCell(pos.x), toCell(pos.z));
+    ctx.events.emit('step', { kind, run });
+  };
+
+  // ---------- ferramenta ----------
+  function setTool(id) {
+    const name = TOOL_MODEL[id];
+    if (toolModel) toolModel.removeFromParent();
+    toolModel = null;
+    if (!name || !rig.parts.handR || !ctx.assets.has(name)) return;
+    if (!toolCache[name]) {
+      // Segura pelo meio do cabo: a mão do chibi fica a só 0,25 m do chão.
+      const t = toolCache[name] = ctx.assets.make(name);
+      t.scale.setScalar(name === 'can' ? 0.8 : 0.7);
+      if (name !== 'can') t.position.y = 0.28;
+    }
+    toolModel = toolCache[name];
+    rig.parts.handR.add(toolModel);
+  }
+
+  const player = {
+    group,
+    rig,
+    pos,
+    busy: false,
+    locked: false, // true: não anda, não colide e não corrige a posição; só anima
+    get rot() { return rot; },
+    set rot(v) { rot = rotTo = v; },
+    cell: () => [toCell(pos.x), toCell(pos.z)],
+    frontCell() {
+      const own = player.cell();
+      const dx = Math.sin(rotTo), dz = Math.cos(rotTo);
+      let c = own;
+      for (let d = 0.9; d < 1.6 && c[0] === own[0] && c[1] === own[1]; d += 0.05) {
+        c = [toCell(pos.x + dx * d), toCell(pos.z + dz * d)];
+      }
+      return c;
+    },
+    setTool,
+    /** Resolve true ao terminar; false se já havia outra ação em curso (onHit não é chamado). */
+    act(name, opts = {}) {
+      if (player.busy) return Promise.resolve(false);
+      player.busy = true;
+      return new Promise((done) => {
+        rig.play(name, {
+          lift: opts.lift,
+          onHit: opts.onHit,
+          onDone() { player.busy = false; done(true); },
+        });
+      });
+    },
+    /** Desfaz a pose mantida: para sentar ou dormir, teleporte antes e chame a ação depois. */
+    teleport(x, z, r) {
+      pos.x = x;
+      pos.z = z;
+      if (r !== undefined && r !== null) rot = rotTo = r;
+      vx = vz = shown = offX = offZ = 0;
+      mode = ctx.mode;
+      if (rig.holding) rig.stop();
+      snapHeight();
+      group.position.copy(pos);
+      group.rotation.y = rot;
+    },
+    lookAt(x, z) {
+      if (Math.hypot(x - pos.x, z - pos.z) > 0.01) rotTo = Math.atan2(x - pos.x, z - pos.z);
+    },
+    update(dt) {
+      if (dt <= 0) return;
+      if (mode !== ctx.mode) { mode = ctx.mode; vx = vz = 0; snapHeight(); }
+      if (ctx.state.tool !== lastStateTool) { lastStateTool = ctx.state.tool; setTool(lastStateTool); }
+
+      // teclado, toque e controle passam pelo mesmo caminho; diagonal normalizada
+      let ix = ctx.input.x || 0, iz = ctx.input.z || 0;
+      let m = Math.hypot(ix, iz);
+      if (m < 0.15 || player.busy || player.locked) ix = iz = m = 0;
+      else { const n = Math.min(1, m) / m; ix *= n; iz *= n; }
+      const wants = m > 0, run = wants && !!ctx.input.run;
+      if (wants && rig.holding) rig.stop(); // mover desfaz sentar/dormir
+
+      const max = run ? RUN : WALK;
+      const k = wants ? 20 : player.busy ? 34 : 24; // ~0,12 s até a velocidade final
+      vx = damp(vx, ix * max, k, dt);
+      vz = damp(vz, iz * max, k, dt);
+      if (!wants && Math.hypot(vx, vz) < 0.04) vx = vz = 0;
+      if (wants) rotTo = Math.atan2(ix, iz);
+      rot = dampAngle(rot, rotTo, 16, dt); // ~0,15 s
+
+      if (player.locked) {
+        vx = vz = 0;
+        shown = damp(shown, 0, 30, dt);
+        if (hop) height(dt); // só termina o pulinho que já tinha começado
+      } else if (rig.playing === 'sit' || rig.playing === 'sleep') {
+        shown = 0; // fica em cima do móvel
+      } else {
+        evict();
+        const ox = pos.x, oz = pos.z;
+        move(vx * dt, vz * dt, dt);
+        const real = Math.hypot(pos.x - ox, pos.z - oz) / dt;
+        // anima pelo que andou de verdade: contra a parede não patina
+        shown = damp(shown, Math.min(real, Math.hypot(vx, vz)), 30, dt);
+        height(dt);
+      }
+      if (shown < 0.04) shown = 0;
+
+      offX = damp(offX, 0, 14, dt);
+      offZ = damp(offZ, 0, 14, dt);
+      group.position.set(pos.x + offX, pos.y, pos.z + offZ);
+      group.rotation.y = rot;
+      rig.update(dt, { speed: shown, run, air: hop ? Math.max(0.01, hop.t / HOP) : 0 });
+      if (toolModel) toolModel.visible = !inside() && (!rig.playing || TOOL_ACTIONS.has(rig.playing));
+    },
+  };
+
+  const saved = ctx.state.pos, spawn = ctx.world.spawn;
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z)) player.teleport(saved.x, saved.z, 0);
+  else player.teleport(cellX(spawn.cx), cellZ(spawn.cz), 0);
+  return player;
+}
