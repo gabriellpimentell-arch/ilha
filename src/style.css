@@ -197,6 +197,19 @@ kbd {
 .linha.feito b { color: var(--verde); }
 .cheio { display: block; width: 100%; margin-top: 10px; }
 .perigo { background: #fbdcd4; color: var(--telha); }
+/* guarda-roupa: janela do lado, o jogo continua visível */
+#ui > #fundo.lado { place-items: center end; background: none; pointer-events: none; }
+#fundo.lado #janela { width: min(390px, 100%); max-height: 100%; pointer-events: auto; }
+@media (max-aspect-ratio: 11/10) {
+  #ui > #fundo.lado { place-items: end center; }
+  #fundo.lado #janela { width: 100%; max-height: 52%; }
+}
+.estilos, .cores { display: flex; flex-wrap: wrap; gap: 6px; }
+.cores { margin-top: 8px; }
+.estilos button { flex: 1 1 auto; font-size: 14px; padding: 6px 10px; }
+.estilos .ativo { background: var(--ouro); box-shadow: inset 0 0 0 3px #c98f1e; }
+.cores .cor { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .55); }
+.cores .cor.ativo { box-shadow: inset 0 0 0 3px #fff, 0 0 0 3px var(--tinta); }
 .ajuda { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; font-size: 15px; border-bottom: 2px dotted #e6d6b8; }
 .ajuda span { text-align: right; color: var(--tinta2); }
 

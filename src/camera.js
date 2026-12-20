@@ -57,7 +57,7 @@ export function createCam(ctx) {
       target.x = focusOn.x;
       target.y = focusOn.y - 0.3; // deixa espaço para a caixa de conversa embaixo
       target.z = focusOn.z;
-      target.dist = Math.max(6.5, target.dist * 0.65);
+      target.dist = focusOn.dist ?? Math.max(6.5, target.dist * 0.65);
     }
   }
 
@@ -84,9 +84,9 @@ export function createCam(ctx) {
       if (!delta) return;
       wanted = clamp(wanted + (Math.abs(delta) > 10 ? delta / 100 : delta), ZOOM_MIN, ZOOM_MAX);
     },
-    /** Ponto central da conversa (altura do peito ou da cabeça); null volta ao jogador. */
-    focus(fx, fy, fz) {
-      focusOn = fx === null || fx === undefined ? null : { x: fx, y: fy ?? ctx.player.pos.y + 0.7, z: fz };
+    /** Ponto central da conversa (altura do peito ou da cabeça); null volta ao jogador. opts.dist fixa a distância. */
+    focus(fx, fy, fz, opts = {}) {
+      focusOn = fx === null || fx === undefined ? null : { x: fx, y: fy ?? ctx.player.pos.y + 0.7, z: fz, dist: opts.dist };
     },
     update(dt) {
       const p = ctx.player.pos;

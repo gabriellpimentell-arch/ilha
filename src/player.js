@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { N, cellX, cellZ, toCell, inMap, clamp, damp, dampAngle } from './core.js';
 import { createRig } from './anim.js';
+import { createOutfit } from './outfit.js';
 
 const R = 0.28;
 const WALK = 2.2, RUN = 3.8;
@@ -13,6 +14,8 @@ const TOOL_ACTIONS = new Set(['dig', 'build', 'water']); // nas outras a ferrame
 
 export function createPlayer(ctx) {
   const group = ctx.assets.make('player');
+  const outfit = createOutfit(group); // cabelo, blusa e calça do guarda-roupa
+  if (outfit) ctx.state.look = outfit.apply(ctx.state.look);
   const rig = createRig(group);
   const pos = new Vector3();
   let rot = 0, rotTo = 0;
@@ -211,6 +214,14 @@ export function createPlayer(ctx) {
       return c;
     },
     setTool,
+    /** Troca o visual (guarda-roupa) e salva. */
+    setLook(look) {
+      if (!outfit) return;
+      ctx.state.look = outfit.apply(look);
+      ctx.events.emit('look', ctx.state.look);
+    },
+    /** Mostra um visual sem salvar (prévia). */
+    previewLook(look) { if (outfit) outfit.apply(look); },
     /** Resolve true ao terminar; false se já havia outra ação em curso (onHit não é chamado). */
     act(name, opts = {}) {
       if (player.busy) return Promise.resolve(false);

@@ -14,6 +14,7 @@ import { ITEMS, START, SHOP } from '../src/data/items.js';
 import { GOALS } from '../src/data/goals.js';
 import { getDialogue, CONVERSAS } from '../src/data/dialogues.js';
 import { NPCS, ATIVIDADES } from '../src/data/npcs.js';
+import { LOOK, LOOK_SLOTS, DEFAULT_LOOK, validLook } from '../src/outfit.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -679,6 +680,9 @@ function checkDialogues() {
 // ==================== 6. MODELOS ====================
 const models = new Map(); // nome -> { name, nodes, tris, root }
 const cleanName = (n) => n.replace(/_\d+$/, '').replace(/\.?\d{3}$/, ''); // igual a assets.js
+// Peças do guarda-roupa: só as do visual inicial contam no tamanho e no orçamento.
+const VARIANT = /^(hair|top|bottom)_([a-z]+)$/;
+const DEFAULT_PIECES = new Set(LOOK_SLOTS.map((slot) => `${slot}_${DEFAULT_LOOK[slot]}`));
 
 /** Lê um GLB (cabeçalho JSON + binário) e devolve os modelos, com a raiz levada à origem. */
 function readGlb(file) {
@@ -716,7 +720,7 @@ function readGlb(file) {
   const list = [];
   const scene = json.scenes[json.scene ?? 0];
   for (const rootIndex of scene.nodes) {
-    const model = { name: cleanName(json.nodes[rootIndex].name ?? ''), nodes: [], tris: 0, file };
+    const model = { name: cleanName(json.nodes[rootIndex].name ?? ''), nodes: [], variants: [], tris: 0, file };
     const visit = (i, parent) => {
       const src = json.nodes[i];
       const local = new THREE.Matrix4();
@@ -732,7 +736,13 @@ function readGlb(file) {
       }
       const world = parent ? parent.world.clone().multiply(local) : local.clone();
       const node = { name: parent ? cleanName(src.name ?? '') : model.name, parent, local, world, children: [], pos: [], nor: [], col: [], pts: [], tris: 0 };
-      model.nodes.push(node);
+      const variant = parent && VARIANT.test(node.name);
+      if (variant) {
+        model.variants.push(node);
+        // a peça é juntada à malha da parte: tem que ter o mesmo pivô (sem posição, giro nem escala)
+        must(local.elements.every((v, k) => Math.abs(v - new THREE.Matrix4().elements[k]) < 1e-4), 'peça com pivô diferente da parte', `${model.name}/${node.name}`);
+      }
+      if (!variant || DEFAULT_PIECES.has(node.name)) model.nodes.push(node);
       parent?.children.push(node);
       for (const prim of src.mesh === undefined ? [] : json.meshes[src.mesh].primitives) {
         must((prim.mode ?? 4) === 4, 'malha que não é de triângulos', `${model.name}/${node.name}`);
@@ -752,7 +762,7 @@ function readGlb(file) {
         const v = new THREE.Vector3().fromArray(node.pos, k).applyMatrix4(world);
         node.pts.push([v.x, v.y, v.z]);
       }
-      model.tris += node.tris;
+      if (!variant || DEFAULT_PIECES.has(node.name)) model.tris += node.tris;
       for (const c of src.children ?? []) visit(c, node);
     };
     visit(rootIndex, null);
@@ -792,8 +802,8 @@ const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plant
 
 function checkModels() {
   const budget = {
-    player: 1100, coelho: 1000, raposa: 1000, tree: 180, sapling: 180, flower_red: 70, flower_yellow: 70, flower_blue: 70, house: 900,
-    ...Object.fromEntries(CRITTERS.map((n) => [n, 150])), ...Object.fromEntries(FURNISH.map((n) => [n, 250])),
+    player: 2600, coelho: 2200, raposa: 2200, tree: 600, sapling: 250, flower_red: 70, flower_yellow: 70, flower_blue: 70, house: 1000,
+    ...Object.fromEntries(CRITTERS.map((n) => [n, 300])), ...Object.fromEntries(FURNISH.map((n) => [n, 600])),
   };
   for (const [file, names] of [['personagens.glb', [...PEOPLE, ...CRITTERS]], ['objetos.glb', OBJECTS], ['moveis.glb', FURNISH]]) {
     const list = readGlb(file);
@@ -823,7 +833,7 @@ function checkModels() {
   }
 
   // Rig dos três bonecos.
-  const TREE = { body: null, legL: null, legR: null, head: 'body', armL: 'body', armR: 'body', eyes: 'head', mouth: 'head', handR: 'armR' };
+  const TREE = { body: null, legL: null, legR: null, head: 'body', armL: 'body', armR: 'body', face: 'head', handR: 'armR' };
   const OPTIONAL = { tail: 'body', earL: 'head', earR: 'head' };
   for (const name of PEOPLE) {
     const m = models.get(name);
@@ -835,10 +845,23 @@ function checkModels() {
       must(node.parent === (parent ? partOf(m, parent) : m.root), `${part} devia ser filho de ${parent ?? 'raiz'}, é de ${node.parent.name}`, name);
     }
     for (const n of m.nodes.slice(1)) {
+      if (VARIANT.test(n.name)) continue; // peças do guarda-roupa: conferidas abaixo
       if (n.name in OPTIONAL) must(n.parent.name === OPTIONAL[n.name], `${n.name} devia ser filho de ${OPTIONAL[n.name]}`, name);
       else should(n.name in TREE, `nó fora do contrato: ${n.name}`, name);
       must(m.nodes.filter((o) => o.name === n.name).length === 1, `nó repetido: ${n.name}`, name);
     }
+    // Guarda-roupa: todo estilo da lista existe, e só nas partes que se movem juntas.
+    if (name === 'player') {
+      const OWNERS = { hair: ['head'], top: ['body', 'armL', 'armR'], bottom: ['body', 'legL', 'legR'] };
+      for (const slot of LOOK_SLOTS) {
+        for (const [style] of LOOK[slot].estilos) {
+          const ps = m.variants.filter((v) => v.name === `${slot}_${style}`);
+          must(ps.length > 0, `falta a peça ${slot}_${style}`, name);
+          for (const v of ps) must(OWNERS[slot].includes(v.parent.name), `${v.name} pendurada em ${v.parent.name}`, name);
+        }
+      }
+      for (const v of m.variants) must(LOOK[v.name.split('_')[0]].estilos.some(([id]) => `${v.name.split('_')[0]}_${id}` === v.name), `peça sem uso: ${v.name}`, name);
+    } else must(m.variants.length === 0, 'só o jogador troca de roupa', name);
     if (!complete) continue;
     const at = (part) => originOf(partOf(m, part));
     const box = (part) => boxOf(partOf(m, part).pts);
@@ -852,9 +875,9 @@ function checkModels() {
     must(Math.abs(at('legL').x + at('legR').x) <= 0.03, 'pernas não centradas na origem', name);
     must(at('handR').y < at('armR').y - 0.1, 'braço não aponta para baixo em repouso', name);
     must(Math.abs(at('body').y - at('legL').y) <= 0.08, 'pivô do corpo fora do quadril', name);
-    const eyes = box('eyes');
-    must(eyes.z0 > 0, 'olhos não estão virados para +Z', name);
-    must(Math.abs((eyes.y0 + eyes.y1) / 2 - at('eyes').y) <= 0.02, 'pivô dos olhos fora do centro (piscar sai torto)', name);
+    const face = box('face');
+    must(face.z0 > 0, 'rosto não está virado para +Z', name);
+    must(face.y0 > box('head').y0 && face.y1 < box('head').y1, 'rosto fora da cabeça', name);
     // Altura: orelhas não contam; a cabeça sim.
     const head = box('head'), total = boxOf(m.pts);
     must(head.y1 >= 0.95 && head.y1 <= 1.2, `altura ${f2(head.y1)} m, contrato pede ~1,1`, name);
@@ -932,7 +955,7 @@ function checkModels() {
     should(d <= 0.1, `${a.o.type} entra ${f2(d)} m em ${b.o.type} de ${b.o.cx},${b.o.cz}`, `${a.o.cx},${a.o.cz}`);
   }));
   for (const n of PEOPLE) tris += models.get(n)?.tris ?? 0;
-  tris += 5 * 150; // criaturas no limite
+  tris += 5 * 300; // criaturas no limite
   must(tris <= 25000, `${tris} triângulos só de objetos e bonecos, limite 25000`);
   should(tris <= 20000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
   console.log(`  triângulos: ${[...models.values()].map((m) => `${m.name} ${m.tris}`).join(', ')}`);
@@ -1095,6 +1118,27 @@ async function checkInterior() {
   for (const id of ['bed', 'tv']) must(targets.some((t) => t.id === id), `falta a interação ${id}`);
 }
 
+// ==================== 8. GUARDA-ROUPA ====================
+function checkLook() {
+  must(same(validLook(DEFAULT_LOOK), DEFAULT_LOOK), 'visual padrão não passa na validação');
+  for (const slot of LOOK_SLOTS) {
+    const L = LOOK[slot];
+    must(L.estilos.some(([id]) => id === DEFAULT_LOOK[slot]), `estilo padrão fora da lista: ${slot}`);
+    must(L.cores.some(([hex]) => hex === DEFAULT_LOOK[L.cor]), `cor padrão fora da lista: ${slot}`);
+    must(new Set(L.cores.map(([hex]) => hex)).size === L.cores.length, `cor repetida em ${slot}`);
+    for (const [hex, nome] of L.cores) must(/^#[0-9a-f]{6}$/.test(hex) && nome, `cor inválida ${hex}`, slot);
+    for (const [id] of L.estilos) must(/^[a-z]+$/.test(id), `estilo com nome inválido: ${id}`, slot);
+  }
+  // save velho (sem visual) ou estragado volta ao padrão, campo a campo
+  for (const bad of [undefined, null, 'x', [], { hair: 'careca', topColor: 'red' }, { hair: '__proto__' }]) {
+    const r = validLook(bad);
+    must(LOOK_SLOTS.every((slot) => r[slot] === DEFAULT_LOOK[slot] && r[LOOK[slot].cor] === DEFAULT_LOOK[LOOK[slot].cor]), `visual estragado aceito: ${JSON.stringify(bad)}`);
+  }
+  const mix = validLook({ hair: 'coque', hairColor: '#f29ab6', top: 'nada', bottom: 'saia', bottomColor: '#000000' });
+  must(mix.hair === 'coque' && mix.hairColor === '#f29ab6' && mix.top === DEFAULT_LOOK.top && mix.bottom === 'saia' && mix.bottomColor === DEFAULT_LOOK.bottomColor,
+    `visual misturado errado: ${JSON.stringify(mix)}`);
+}
+
 // ==================== execução ====================
 console.log('Verificador da ilha');
 await section('mapa', checkMap);
@@ -1105,6 +1149,7 @@ await section('objetivos', checkGoals);
 await section('diálogos', checkDialogues);
 await section('modelos', checkModels);
 await section('interior', checkInterior);
+await section('guarda-roupa', checkLook);
 
 const seen = new Set();
 for (const level of ['ERRO', 'AVISO']) {

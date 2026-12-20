@@ -46,6 +46,7 @@ def faixa(cor, fora, dentro, y0, y1, top=None):
 
 def torno(cor, prof, seg=8, loc=(0, 0, 0), top=None, base=False, tampa=True, smooth=True):
     """Gira o perfil [(raio,z), ...] (de baixo para cima, por fora). Tampas com quina viva."""
+    seg = lados(seg)
     verts, faces, aneis = [], [], []
 
     def anel(r, z):
@@ -158,7 +159,7 @@ def boneco(x, y):
 def arvore():
     modelo('tree', [
         torno(TRONCO, [(.23, 0), (.14, .22), (.13, 1.15)], 6, tampa=False, top='#ac7b52'),
-        ico(FOLHA, (.82, .82, .62), (0, 0, 1.55), sub=2, smooth=True, top=FOLHA2),
+        ico(FOLHA, (.82, .82, .62), (0, 0, 1.55), sub=3, smooth=True, top=FOLHA2),
         ball('#69b955', (.56, .56, .46), (0, 0, 2.12), seg=8, rings=5, top='#9ada72')])
 
 
@@ -181,15 +182,15 @@ def broto():
 def fruta():
     # origem no centro da fruta, para pendurar na copa
     modelo('fruit', [
-        ball(OURO, (.12, .12, .11), seg=7, rings=5, top=CORAL),
+        ball(OURO, (.12, .12, .11), seg=6, rings=4, top=CORAL),
         torno(TRONCO, [(.012, .09), (.012, .16)], 3, tampa=False),
         folha(FOLHA2, (0, 0, .12), .12, .04, -30, 20, .012)])
 
 
 def arbusto():
-    p = [cupula(FOLHA, .33, .52, (0, .04, 0), 8, FOLHA2),
-         cupula('#4f9c49', .24, .36, (-.23, -.05, 0), 6, '#74bf56'),
-         cupula('#4f9c49', .23, .33, (.24, -.08, 0), 6, '#74bf56')]
+    p = [cupula(FOLHA, .33, .52, (0, .04, 0), 10, FOLHA2),
+         cupula('#4f9c49', .24, .36, (-.23, -.05, 0), 8, '#74bf56'),
+         cupula('#4f9c49', .23, .33, (.24, -.08, 0), 8, '#74bf56')]
     for x, y, z in ((-.26, -.27, .2), (.02, -.28, .28), (.27, -.29, .18), (.12, -.2, .42)):
         p.append(gema('#ffb3a1', .042, (x, y, z), BRANCO))
     modelo('bush', p)

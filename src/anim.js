@@ -7,6 +7,7 @@
 //   ry > 0 vira para a esquerda do personagem
 import { Euler, Quaternion } from 'three';
 import { clamp, lerp, damp } from './core.js';
+import { createFace } from './face.js';
 
 const TAU = Math.PI * 2;
 const FADE = 0.15;
@@ -44,6 +45,7 @@ const ACTIONS = {
       'head.rx': [0, 0, 0.12, 0.12, 0.2, -0.2, 0.5, 0],
       'root.sq': [0, 0, 0.12, 0.05, 0.2, -0.1, 0.33, 0.03, 0.5, 0],
       eyes: [0, 0, 0.14, 0, 0.2, -0.6, 0.3, -0.5, 0.4, 0],
+      mouth: [0, 0, 0.14, 0, 0.2, -0.6, 0.38, -0.6, 0.45, 0],
     },
   },
   build: {
@@ -184,9 +186,9 @@ export function createRig(group) {
   };
   // 'root' é o modelo dentro do grupo: o grupo em si pertence a quem move o personagem.
   PARTS.forEach((name, i) => addNode(name === 'root' ? group.children[0] : parts[name], i * CH.length));
-  const eyes = parts.eyes, mouth = parts.mouth;
-  const eyesY = eyes ? eyes.scale.y : 1;
-  const mouthY = mouth ? mouth.scale.y : 1;
+  // Rosto em sprite: os canais eyes/mouth escolhem o desenho (ver faceFrames).
+  const face = parts.face ? createFace(parts.face, group.name) : null;
+  let mood = null, moodT = 0; // expressão forçada por um tempo (rig.mood)
   // sentar: desce o quadril até o assento, sobrando a meia espessura da perna
   const seatLift = 0.07 - (parts.legL ? parts.legL.position.y : 0.2);
 
@@ -372,8 +374,24 @@ export function createRig(group) {
     if (blinkIn <= 0) { blinkIn = 3 + Math.random() * 2; blinkT = 0; }
     const open = blinkT < 0.12 ? Math.abs((blinkT / 0.12) * 2 - 1) : 1;
     blinkT += dt;
-    if (eyes) eyes.scale.y = eyesY * Math.max(0.07, (1 + out[C.eyes]) * open);
-    if (mouth) mouth.scale.y = mouthY * Math.max(0.1, 1 + out[C.mouth]);
+    if (moodT > 0) moodT -= dt;
+    if (face) faceFrames(open);
+  }
+
+  /** Canais -> desenhos. eyes: 0 aberto, -0,6 esforço, -0,75 feliz, -0,93 dormindo. mouth: <0 reta, >0 aberta. */
+  function faceFrames(open) {
+    const e = out[C.eyes], m = out[C.mouth];
+    let eyes = e > -0.3 ? 'aberto' : e > -0.68 ? 'meio' : e > -0.86 ? 'feliz' : 'fechado';
+    let mouth = m < -0.3 ? 'reta' : m < 0.25 ? 'sorriso' : eyes === 'feliz' && m > 0.4 ? 'risada' : m < 0.62 ? 'aberta' : 'aberta2';
+    let cheeks = eyes === 'feliz' ? 'forte' : 'normal';
+    if (moodT > 0 && mood) {
+      eyes = mood.eyes ?? eyes;
+      mouth = mood.mouth ?? mouth;
+      cheeks = mood.cheeks ?? cheeks;
+    }
+    // piscar só fecha olho aberto
+    if (eyes === 'aberto' || eyes === 'surpreso' || eyes === 'triste') eyes = open < 0.35 ? 'fechado' : open < 0.8 ? 'meio' : eyes;
+    face.set(eyes, mouth, cheeks);
   }
 
   const rig = {
@@ -381,6 +399,9 @@ export function createRig(group) {
     parts,
     onStep: null, // fn(run): chamada em cada contato do pé
     get playing() { return cur ? cur.name : null; },
+    face,
+    /** Força uma expressão por alguns segundos: { eyes, mouth, cheeks } (nomes em face.js). */
+    mood(expr, seconds = 1.2) { mood = expr; moodT = expr ? seconds : 0; },
     /** Está sentado ou deitado, já acomodado? */
     get holding() { return !!(cur && cur.def.hold && cur.done); },
     play,

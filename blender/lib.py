@@ -7,6 +7,15 @@ from mathutils import Vector, Matrix
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'assets')
 
+# Suavidade: formas redondas ganham mais lados e, na exportacao, toda malha fica com
+# sombreamento suave ate' SUAVE graus entre faces (quinas maiores continuam vivas).
+LADOS = 1.6    # multiplica os lados de esferas, cones e tornos (so' os de 6 lados ou mais)
+SUAVE = 50     # graus
+
+
+def lados(seg):
+    return max(seg, round(seg * LADOS)) if seg >= 6 else seg
+
 
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -45,6 +54,8 @@ def _fin(o, color, loc, rot, scale, smooth, top=None):
         p.use_smooth = smooth
     for a in list(me.color_attributes):
         me.color_attributes.remove(a)
+    for uv in list(me.uv_layers):  # so' o rosto usa UV (ver uvs())
+        me.uv_layers.remove(uv)
     at = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
     c0 = rgb(color)
     c1 = rgb(top) if top else c0
@@ -60,14 +71,14 @@ def _fin(o, color, loc, rot, scale, smooth, top=None):
 
 
 def box(color, size=(1, 1, 1), loc=(0, 0, 0), rot=(0, 0, 0), bevel=0.0, top=None):
-    """Caixa centrada em loc. bevel em metros (1 segmento)."""
+    """Caixa centrada em loc. bevel em metros (2 segmentos: quina arredondada)."""
     bpy.ops.mesh.primitive_cube_add(size=1)
     o = bpy.context.object
     if bevel:
         o.data.transform(Matrix.Diagonal((*size, 1)))
         md = o.modifiers.new('b', 'BEVEL')
         md.width = bevel
-        md.segments = 1
+        md.segments = 2
         bpy.ops.object.modifier_apply(modifier='b')
         size = (1, 1, 1)
     return _fin(o, color, loc, rot, size, False, top)
@@ -77,21 +88,24 @@ def ball(color, r=(0.5, 0.5, 0.5), loc=(0, 0, 0), rot=(0, 0, 0), seg=10, rings=7
     """Elipsoide UV; r = raios."""
     if isinstance(r, (int, float)):
         r = (r, r, r)
+    if seg >= 6:
+        seg, rings = lados(seg), max(rings, round(rings * LADOS))
     bpy.ops.mesh.primitive_uv_sphere_add(segments=seg, ring_count=rings, radius=1)
     return _fin(bpy.context.object, color, loc, rot, r, smooth, top)
 
 
 def ico(color, r=(0.5, 0.5, 0.5), loc=(0, 0, 0), rot=(0, 0, 0), sub=1, smooth=False, top=None):
-    """Icosfera (folhagem, pedra). sub=1: 20 faces; sub=2: 80."""
+    """Icosfera (folhagem, pedra). sub=1: 20 faces; sub=2: 80. sub=1 vira 2 (suavidade)."""
     if isinstance(r, (int, float)):
         r = (r, r, r)
+    sub = max(sub, 2)
     bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=sub, radius=1)
     return _fin(bpy.context.object, color, loc, rot, r, smooth, top)
 
 
 def cone(color, r1=0.5, r2=0.0, h=1.0, loc=(0, 0, 0), rot=(0, 0, 0), seg=8, smooth=True, top=None, scale=(1, 1, 1)):
     """Tronco de cone ou cilindro (r1=r2), eixo Z, centrado em loc."""
-    bpy.ops.mesh.primitive_cone_add(vertices=seg, radius1=r1, radius2=r2, depth=h)
+    bpy.ops.mesh.primitive_cone_add(vertices=lados(seg), radius1=r1, radius2=r2, depth=h)
     return _fin(bpy.context.object, color, loc, rot, scale, smooth, top)
 
 
@@ -139,9 +153,35 @@ def group(name, pivot=(0, 0, 0), parent=None):
     return o
 
 
+def uvs(o, coords):
+    """Grava coordenadas UV por vertice (lista na ordem de o.data.vertices)."""
+    me = o.data
+    lay = me.uv_layers.new(name='UVMap')
+    for loop in me.loops:
+        lay.data[loop.index].uv = coords[loop.vertex_index]
+    return o
+
+
+def suaviza():
+    """Sombreamento suave em tudo: quinas acima de SUAVE graus ficam vivas e as faces grandes
+    continuam retas (normal ponderada pela area)."""
+    for o in [o for o in bpy.data.objects if o.type == 'MESH']:
+        me = o.data
+        me.shade_smooth()
+        me.set_sharp_from_angle(angle=math.radians(SUAVE))
+        bpy.ops.object.select_all(action='DESELECT')
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        md = o.modifiers.new('wn', 'WEIGHTED_NORMAL')
+        md.mode = 'FACE_AREA'
+        md.keep_sharp = True
+        bpy.ops.object.modifier_apply(modifier='wn')
+
+
 def export(filename):
     """Exporta TUDO da cena para assets/<filename>.glb e mostra os triangulos por raiz."""
     os.makedirs(OUT, exist_ok=True)
+    suaviza()
     for r in [o for o in bpy.data.objects if o.parent is None]:
         n = 0
         for o in [r, *r.children_recursive]:
@@ -152,7 +192,7 @@ def export(filename):
     path = os.path.abspath(os.path.join(OUT, filename + '.glb'))
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_apply=True,
                               export_vertex_color='ACTIVE', export_all_vertex_colors=False,
-                              export_animations=False, export_texcoords=False, export_tangents=False)
+                              export_animations=False, export_texcoords=True, export_tangents=False)
     print('EXPORTADO', path, os.path.getsize(path), 'bytes')
 
 

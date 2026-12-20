@@ -53,11 +53,6 @@ const LINES = {
     'Você mexeu a panela com cara de quem entende do assunto.',
     'Cheirinho bom! Ou é a sopa, ou é o pano de prato.',
   ],
-  wardrobe: [
-    'Sete camisetas iguais. Decidir a roupa nunca foi tão fácil.',
-    'Uma meia sozinha olha para você com esperança.',
-    'Um chapéu de palha caiu na sua cabeça. Você guardou com respeito.',
-  ],
   shelf: [
     '"Como conversar com plantas, volume 2". O volume 1 era só ouvir.',
     'Um livro sobre conchas, com areia entre as páginas.',
@@ -247,7 +242,7 @@ export function createInterior(ctx) {
     },
     { id: 'stove', x: 1.9, z: -1.45, r: 0.6, label: 'Ver a panela', run: say('stove') },
     { id: 'fridge', x: 2.62, z: -1.45, r: 0.6, label: 'Abrir a geladeira', run: say('fridge') },
-    { id: 'wardrobe', x: -2.43, z: -1.52, r: 0.6, label: 'Abrir o guarda-roupa', run: say('wardrobe') },
+    { id: 'wardrobe', x: -2.43, z: -1.52, r: 0.6, label: 'Trocar de roupa', run: () => ctx.ui.wardrobe({ x: -1.75, z: -1.35 }) }, // espaço livre: a estante não tapa
     { id: 'shelf', x: -2.2, z: -0.35, r: 0.6, label: 'Olhar os livros', run: say('shelf') },
   ];
 

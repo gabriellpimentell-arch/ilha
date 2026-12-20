@@ -12,6 +12,9 @@ Entradas novas vão no fim. Nunca apague as antigas.
 | Sombra rasgada nos degraus | Conferir a sombra nos degraus ao mexer em terreno ou luz. |
 | Camadas marrons apareciam sob a areia | Conferir a lateral do terreno também na praia. |
 | Peças miúdas pesavam na sombra | Só objetos grandes projetam sombra (`SHADOW` em `src/props.js`). |
+| Tronco do jogador recebia a manga | Peças de roupa com o mesmo nome em partes diferentes: o cache de `outfit.js` usa parte + peça + cor. |
+| Chiquinhas pareciam abas achatadas | Mechas de cabelo em gota (grossas no meio), com 10 lados. |
+| Estante tapava o guarda-roupa | Ao trocar de roupa, o jogador vai para um ponto livre na frente da câmera. |
 
 ## Versão 0.1 — primeiro protótipo (2026-12-20)
 **Pedido do criador:** "um jogo parecido com Animal Crossing, num estilo bem casual", para navegador e "o mais leve possível", com "uma demarcação bem pequena de mapa". Personagem chibi feito no Blender, que "consiga adicionar ou destruir terreno". Plantas, animais e uma pequena casa com cama e televisãozinha. Protótipo para ir "adicionando mais coisas".
@@ -54,3 +57,20 @@ Entradas novas vão no fim. Nunca apague as antigas.
 **Correção da tabela acima:** a sombra das peças dos personagens é decidida em `NO_SHADOW`, em `src/assets.js`.
 
 **Pendências:** peso acima da meta (30 a 33 mil triângulos no mapa inicial, até ~44 mil numa ilha muito recortada; 82 a 107 desenhos), falta testar em celular de verdade (toque e pinça) e em computador fraco, e falta ouvir os sons para ajustar volumes.
+
+## Versão 0.2 — formas suaves, rosto em sprite e guarda-roupa (2026-12-20)
+**Pedido do criador:** "dê uma suavizada nos polígonos", "no guarda roupa dentro da casa seja possível mudar o visual do personagem, como cabelo, roupa e calça" e trocar olhos, bochechas e bocas em 3D por "expressões em forma de sprite".
+
+**O que mudou:**
+- Formas redondas com mais lados e sombreamento suave em todos os modelos (`LADOS` e `SUAVE` em `blender/lib.py`); quinas de móveis arredondadas.
+- Olhos, bocas e bochechas viraram desenhos num atlas: 6 olhos, 7 bocas (a da coelha com dentinho) e 3 bochechas. Piscar, falar, esforço, risada e sono trocam o desenho. Os vizinhos também.
+- Guarda-roupa ("Trocar de roupa"): 5 penteados, 4 blusas e 3 calças, 8 cores cada. A janela fica do lado (embaixo no celular), a câmera chega perto, e o visual é salvo.
+- Saves antigos abrem com o visual padrão.
+
+**Arquivos:** `blender/lib.py`, `blender/personagens.py`, `blender/objetos.py`, `assets/*.glb`, novos `src/face.js` e `src/outfit.js`, `src/anim.js`, `src/assets.js`, `src/player.js`, `src/ui.js`, `src/camera.js`, `src/interior.js`, `src/save.js`, `src/style.css`, `tests/check.mjs`, novos `tools/vitrine.js` e `tools/vitrine.mjs`, `CLAUDE.md`, `docs/design.md`.
+
+**Conferido:** `tests/check.mjs` sem erros; navegador sem erro de console; guarda-roupa por clique e Esc em tela 1280x720 e 390x844; visual mantido depois de recarregar; cerca de 33 dias simulados sem erro.
+
+**Peso (vista inicial, contando a sombra):** de cerca de 31 mil para 43 mil triângulos; desenhos de 101 para 94 (o rosto é uma peça só). Mais longe, até ~103 desenhos.
+
+**Pendências:** testar em celular de verdade; os sons continuam sem ser ouvidos; criaturas (pato, passarinho, caranguejo) mantêm olhos em 3D.

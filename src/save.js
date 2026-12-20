@@ -2,6 +2,7 @@
 import { N } from './core.js';
 import { ITEMS, START } from './data/items.js';
 import { validWorld } from './world.js';
+import { DEFAULT_LOOK, validLook } from './outfit.js';
 
 export const SAVE_VERSION = 1; // mude junto com o formato do state
 const KEY = `ilha-prototipo-v${SAVE_VERSION}`;
@@ -17,7 +18,7 @@ export function newState() {
   return {
     v: SAVE_VERSION, minutes: 480, day: 1, coins: START.coins, inv: { ...START.inv },
     tool: 'hand', seed: null, friendship: {}, talkedDay: {}, goals: {}, stats: {},
-    world: null, pos: null, muted: false,
+    world: null, pos: null, muted: false, look: { ...DEFAULT_LOOK },
   };
 }
 
@@ -58,6 +59,7 @@ export function validState(raw) {
     s.pos = { x: raw.pos.x, z: raw.pos.z };
   }
   s.muted = raw.muted === true;
+  s.look = validLook(raw.look); // save sem visual (antigo) fica com o padrão
   return copy(s);
 }
 
@@ -80,7 +82,7 @@ export function clearSave(store = storage()) {
 }
 
 const CHANGES = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy',
-  'talk', 'water', 'plant', 'enter', 'exit', 'day', 'hour', 'goal', 'sleep', 'friend'];
+  'talk', 'water', 'plant', 'enter', 'exit', 'day', 'hour', 'goal', 'sleep', 'friend', 'look'];
 
 /** Salvamento automático. `getPos()` devolve a posição do jogador do lado de fora. */
 export function createSave(ctx, getPos, store = storage()) {

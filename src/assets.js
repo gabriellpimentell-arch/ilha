@@ -3,6 +3,7 @@ import { Group, Matrix4 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { toon } from './material.js';
+import { faceMaterial } from './face.js';
 import personagens from '../assets/personagens.glb';
 import objetos from '../assets/objetos.glb';
 import moveis from '../assets/moveis.glb';
@@ -11,7 +12,7 @@ import moveis from '../assets/moveis.glb';
 const clean = (o) => (o.userData.name ?? o.name).replace(/_\d+$/, '').replace(/\.?\d{3}$/, '');
 
 const CRITTERS = new Set(['pato', 'borboleta', 'caranguejo', 'passarinho']);
-const NO_SHADOW = new Set(['eyes', 'mouth', 'legL', 'legR', 'door', 'windows', 'bulb', 'screen']);
+const NO_SHADOW = new Set(['face', 'legL', 'legR', 'door', 'windows', 'bulb', 'screen']);
 
 export async function loadAssets() {
   const models = new Map();
@@ -25,7 +26,7 @@ export async function loadAssets() {
       root.traverse((o) => {
         o.name = clean(o);
         if (o.isMesh) {
-          o.material = toon;
+          o.material = o.name === 'face' ? faceMaterial() : toon; // rosto em sprite (face.js)
           // Peças miúdas não mudam a sombra e custam um desenho extra cada.
           o.castShadow = CRITTERS.has(root.name) ? o.name === 'body' : !NO_SHADOW.has(o.name);
           o.receiveShadow = true;

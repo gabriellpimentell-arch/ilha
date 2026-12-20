@@ -2,6 +2,7 @@
 // A estrutura fica em index.html e o visual em style.css; aqui só o comportamento.
 import { ITEMS, SHOP } from './data/items.js';
 import { clamp } from './core.js';
+import { LOOK, LOOK_SLOTS } from './outfit.js';
 
 const svg = (inner) => `<svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">${inner}</svg>`;
 const BLOCK = '<path d="M4 15h16v5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 20z" fill="#b98a5a"/><path d="M4 15a1.5 1.5 0 0 1 1.5-1.5h13A1.5 1.5 0 0 1 20 15v1.8H4z" fill="#74b84e"/>';
@@ -198,23 +199,29 @@ export function createUI(ctx) {
   }
 
   // ---------- janelas ----------
-  let win = null; // { draw, sel }
+  let win = null; // { draw, sel, onClose }
 
-  function openWindow(title, draw, sel = 1) {
-    if (talk || veil.active) return; // nada abre por cima de conversa ou troca de cena
+  /** opts.lado: janela encostada na lateral, sem escurecer o jogo. opts.onClose: chamado ao fechar. */
+  function openWindow(title, draw, sel = 1, opts = {}) {
+    if (talk || veil.active) return false; // nada abre por cima de conversa ou troca de cena
     releaseTouch();
     if (!win) play('ui_open');
-    win = { draw, sel }; // 0 é o botão de fechar
+    win?.onClose?.();
+    win = { draw, sel, onClose: opts.onClose }; // 0 é o botão de fechar
     $('titulo').textContent = title;
+    $('fundo').classList.toggle('lado', !!opts.lado);
     $('fundo').hidden = false;
     $('corpo').scrollTop = 0;
     refresh();
+    return true;
   }
   function closeWindow() {
     if (!win) return;
+    const done = win.onClose;
     win = null;
     $('fundo').hidden = true;
     play('ui_close');
+    done?.();
   }
   /** Redesenha a janela mantendo a rolagem e o botão marcado. */
   function refresh() {
@@ -285,6 +292,45 @@ export function createUI(ctx) {
       }))),
     ];
   }, 0); // começa em "Fechar": apertar E sem querer não vende nem compra
+
+  // ---------- guarda-roupa: cada escolha vale na hora e é salva ----------
+  /** spot: onde o jogador fica para se ver (opcional). */
+  function wardrobe(spot) {
+    const player = ctx.player;
+    const choose = (change) => {
+      player.setLook({ ...state.look, ...change });
+      player.rig.mood({ eyes: 'feliz', mouth: 'risada', cheeks: 'forte' }, 0.7);
+      refresh();
+    };
+    const draw = () => LOOK_SLOTS.flatMap((slot) => {
+      const L = LOOK[slot], look = state.look;
+      return [
+        heading(L.nome),
+        el('div', { className: 'estilos' }, ...L.estilos.map(([id, nome]) => el('button', {
+          textContent: nome, className: look[slot] === id ? 'ativo' : '', ariaPressed: String(look[slot] === id),
+          onclick: () => choose({ [slot]: id }),
+        }))),
+        el('div', { className: 'cores' }, ...L.cores.map(([hex, nome]) => el('button', {
+          className: look[L.cor] === hex ? 'cor ativo' : 'cor', title: nome,
+          ariaLabel: `${L.nome}: ${nome}`, ariaPressed: String(look[L.cor] === hex),
+          style: `--c:${hex}`, onclick: () => choose({ [L.cor]: hex }),
+        }))),
+      ];
+    });
+    // o jogador vira para a câmera e ela chega perto; a janela fica do lado (ou embaixo, em tela em pé)
+    const wide = innerWidth > innerHeight * 1.1;
+    const opened = openWindow('Guarda-roupa', draw, 1, {
+      lado: true,
+      onClose: () => ctx.cam.focus(null),
+    });
+    if (!opened) return;
+    if (spot) player.teleport(spot.x, spot.z, 0);
+    else player.rot = 0;
+    const p = player.pos;
+    // tela deitada: personagem à esquerda da janela; em pé: acima dela (a janela ocupa a metade de baixo)
+    if (wide) ctx.cam.focus(p.x + 0.55, p.y + 0.85, p.z, { dist: 4.4 });
+    else ctx.cam.focus(p.x, p.y - 0.15, p.z, { dist: 6.2 });
+  }
 
   // No toque as dicas citam os botões da tela, não teclas.
   const TOUCH_WORDS = [
@@ -545,7 +591,7 @@ export function createUI(ctx) {
   }
 
   return {
-    toast, say, prompt, fade, shop, goals, touchGoal, update, key, setTool, releaseTouch,
+    toast, say, prompt, fade, shop, wardrobe, goals, touchGoal, update, key, setTool, releaseTouch,
     get isOpen() { return !!(talk || win || veil.active); },
     show() { root.hidden = false; drawHud(); },
   };

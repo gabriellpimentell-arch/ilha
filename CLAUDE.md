@@ -1,7 +1,7 @@
-﻿# Ilha — protótipo (contrato do projeto)
+# Ilha — protótipo (contrato do projeto)
 
 Jogo casual de vida numa ilha minúscula, inspirado no gênero de Animal Crossing. **Arte, nomes e textos originais** (nada da Nintendo).
-**Estilo:** 3D low-poly cartoon, chibi, cores suaves e quentes. **Motor:** HTML + Three.js 0.187, módulos ES, sem framework.
+**Estilo:** 3D cartoon chibi de formas arredondadas e sombreamento suave (poucos polígonos, mas sem facetas aparentes), rosto em sprite, cores suaves e quentes. **Motor:** HTML + Three.js 0.187, módulos ES, sem framework.
 **Prioridades:** leve, sem erros, pequeno mas completo, fácil de expandir. Textos do jogo em português do Brasil. Comentários curtos em português.
 É um PROTÓTIPO: não aumente o escopo além do seu arquivo.
 
@@ -26,8 +26,9 @@ Não pode: anel externo do mapa (0 e N-1), célula com objeto, casa e as 3 célu
 Água que sobe vira nível 1 de areia. `kinds`: 0 grama, 1 areia, 2 caminho.
 
 ## Orçamento de leveza
-Total visível ≤ 25 mil triângulos, ≤ 80 draw calls. Jogador ≤ 1100 tri, vizinho ≤ 1000, criatura ≤ 150, árvore ≤ 180, flor ≤ 70, casa ≤ 900, móvel ≤ 250.
-Sem texturas de imagem: cor por vértice e UM material compartilhado (`toon`). Uma única luz com sombra (mapa 1024).
+Objetos, bonecos e criaturas do mapa inicial ≤ 25 mil triângulos (sem terreno e sombra), ≤ 100 draw calls. Jogador ≤ 2600 tri (visual inicial), vizinho ≤ 2200, criatura ≤ 300, árvore ≤ 600, flor ≤ 70, casa ≤ 1000, móvel ≤ 600.
+Suavidade (em `blender/lib.py`): esferas, cones e tornos ganham `LADOS`x lados; na exportação toda malha fica suave até `SUAVE` graus entre faces, com normal ponderada pela área (faces grandes continuam retas).
+Sem texturas de imagem nos GLB: cor por vértice e o material `toon`. Única exceção: o material do rosto (`src/face.js`), com um atlas desenhado por código. Uma única luz com sombra (mapa 1024).
 
 ## Paleta
 grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, água `#59c9d6`, folha `#58a84f`/`#7cc65a`, tronco `#9a6b45`, madeira clara `#d8a56c`, telhado `#e2705a`, parede `#fbf0d9`, pele `#f7d0ae`, escuro `#4a3a35`, destaque `#ffcf5a`.
@@ -35,7 +36,8 @@ grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, 
 ## Arquivos e donos
 | Arquivo | Dono |
 | --- | --- |
-| `src/core.js`, `src/material.js`, `src/assets.js`, `blender/lib.py`, `tools/build.mjs` | coordenador (prontos) |
+| `src/core.js`, `src/material.js`, `src/assets.js`, `blender/lib.py`, `tools/build.mjs`, `tools/vitrine.*` | coordenador (prontos) |
+| `src/face.js` (rosto em sprite), `src/outfit.js` (guarda-roupa) | personagens |
 | `src/world.js`, `src/main.js`, `src/ui.js`, `src/interact.js`, `src/save.js`, `src/index.html`, `src/style.css` | programador |
 | `blender/personagens.py` → `assets/personagens.glb` | personagens |
 | `blender/objetos.py` → `assets/objetos.glb`; `blender/moveis.py` → `assets/moveis.glb` | objetos |
@@ -59,11 +61,11 @@ grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, 
 - Todo `update(dt)` recebe segundos (já limitado a 0.05).
 
 ### `state` (é o que se salva)
-`{ v:1, minutes, day, coins, inv:{id:qtd}, tool, friendship:{npcId:0..100}, talkedDay:{}, goals:{}, stats:{}, world:{...}, pos:{x,z}, muted }`
+`{ v:1, minutes, day, coins, inv:{id:qtd}, tool, friendship:{npcId:0..100}, talkedDay:{}, goals:{}, stats:{}, world:{...}, pos:{x,z}, muted, look:{hair,hairColor,top,topColor,bottom,bottomColor} }`
 Início: `minutes=480` (8h), `day=1`, `coins` e `inv` vêm de `START` em `data/items.js`.
 
 ### Eventos (`events.on(nome,fn)`, `events.emit(nome,dados)`)
-`terrain{op,cx,cz}` `object:add{obj}` `object:remove{obj}` `object:change{obj}` `item{id,qtd}` (ganhou) `coins{delta}` `sell{id,qtd}` `buy{id,qtd}` `talk{npc}` `water{obj}` `plant{obj}` `shake{obj}` `enter` `exit` `day{day}` `hour{hour}` `goal{goal}` `step{kind,run}` `jump` `land` `sleep` `friend{npc,value}`
+`terrain{op,cx,cz}` `object:add{obj}` `object:remove{obj}` `object:change{obj}` `item{id,qtd}` (ganhou) `coins{delta}` `sell{id,qtd}` `buy{id,qtd}` `talk{npc}` `water{obj}` `plant{obj}` `shake{obj}` `enter` `exit` `day{day}` `hour{hour}` `goal{goal}` `step{kind,run}` `jump` `land` `sleep` `friend{npc,value}` `look{...}` (trocou de roupa)
 
 ### Tipos de objeto do mundo = nome do modelo em objetos.glb
 `{ id, type, cx, cz, rot(0..3, x90°), stage?, watered?, fruit?, day? }`. `house` usa (cx,cz) = canto noroeste; o resto ocupa 1 célula.
@@ -73,12 +75,17 @@ Início: `minutes=480` (8h), `day=1`, `coins` e `inv` vêm de `START` em `data/i
 
 ### Modelos (nome do nó raiz em cada GLB)
 - **personagens.glb**: `player`, `coelho`, `raposa` (vizinhos); `pato`, `borboleta`, `caranguejo`, `passarinho` (criaturas).
-  Rig dos três primeiros: raiz → `body`(pivô quadril), `legL`, `legR`(pivô quadril, filhos da raiz); `body` → `head`(pivô pescoço), `armL`, `armR`(pivô ombro, braço apontando para BAIXO em repouso), `tail`(se tiver); `head` → `eyes`(malha só dos olhos, pivô no centro dos olhos, para piscar com scale.y), `mouth`, `earL`, `earR`(se tiver); `armR` → `handR`(nó vazio na mão).
+  Rig dos três primeiros: raiz → `body`(pivô quadril), `legL`, `legR`(pivô quadril, filhos da raiz); `body` → `head`(pivô pescoço), `armL`, `armR`(pivô ombro, braço apontando para BAIXO em repouso), `tail`(se tiver); `head` → `face`, `earL`, `earR`(se tiver); `armR` → `handR`(nó vazio na mão).
+  `face` = adesivos do rosto (olho esquerdo, olho direito, boca, duas bochechas) colados na cabeça, com UV `u = 2*vaga + 0..1`, `v = 0..1` (vagas 0 a 4, nessa ordem). `face.js` desenha o atlas e troca o quadro de cada vaga; nada de olho ou boca em 3D.
+  Jogador: peças do guarda-roupa `hair_<estilo>` (filho de `head`), `top_<estilo>` (de `body`, `armL`, `armR`) e `bottom_<estilo>` (de `body`, `legL`, `legR`), com o MESMO pivô da parte. Pintadas em cinza: `outfit.js` troca o cinza pela cor (0,8 = a cor, abaixo escurece, acima clareia) e junta a peça à malha da parte. Estilos e cores ficam em `LOOK` (`src/outfit.js`).
   Criaturas: raiz → `body`; opcionais `head`, `wingL`, `wingR`, `legL`, `legR`, `clawL`, `clawR`.
   No GLB os nomes de nós repetidos viram `head.001` etc.; assets.js corta o sufixo.
 - **objetos.glb**: `tree`, `sapling`, `sprout`, `fruit`, `bush`, `flower_red`, `flower_yellow`, `flower_blue`, `rock`, `shell`, `house`(nós `body`, `door` com pivô na dobradiça, `windows` malha das janelas), `sellbox`, `mailbox`, `lamp`(nós `body`, `bulb`), `fence`, `bench`, e ferramentas `shovel`, `can`, `brush` (pivô no cabo, pendendo para baixo -Y do jogo/ -Z do Blender).
   Origem no chão, no centro da célula. `tree` sem frutas (props pendura `fruit`).
 - **moveis.glb**: `bed`, `tv`(nós `body`, `screen`), `tvstand`, `sofa`, `table`, `chair`, `rug`, `plantpot`, `shelf`, `floorlamp`(nós `body`, `bulb`), `picture`, `stove`, `fridge`, `radio`, `wardrobe`, `window`, `doormat`. Origem no chão, centro da pegada; `picture` e `window`: origem no centro, costas em z=0 encostando na parede.
+
+## Blender
+Sem Blender instalado: `python3 -m venv bvenv && bvenv/bin/pip install bpy` (testado com 5.3) e rode `bvenv/bin/python blender/<arquivo>.py`. Para ver de perto: `node tools/vitrine.mjs` e abra `dist/vitrine.html?m=player,coelho&d=3&look=coque,f29ab6,moletom,a58fd6,saia,4a4548&face=feliz,risada,forte`.
 
 ## Módulos prontos
 - `core.js`: `N, LEVEL_H, WATER_Y, cellX(cx), cellZ(cz), toCell(x), idx(cx,cz), inMap(cx,cz), clamp, lerp, damp(a,b,k,dt), dampAngle(a,b,k,dt), hash(x,y,s)` (0..1 fixo), `makeEvents(), pick(arr)`.
@@ -91,9 +98,11 @@ Início: `minutes=480` (8h), `day=1`, `coins` e `inv` vêm de `START` em `data/i
 - **terrain.js**: `createTerrain(ctx)` → `{ group, rebuild(), update(dt) }` (ouve `terrain` e anima a célula). Cria água e espuma.
 - **props.js**: `createProps(ctx)` → `{ group, update(dt), shake(id), openDoor(bool) }` (ouve `object:*`; instancia; `pop` ao nascer).
 - **sky.js**: `createSky(ctx)` → `{ update(dt), night }` (`night` 0..1; luz, céu, névoa, nuvens; acende `lamp`/janelas via `ctx.props.setNight(n)`, também de props.js).
-- **anim.js**: `createRig(group)` → `{ group, parts, update(dt, {speed, run, air, talking}), play(nome, {onHit,onDone}), playing }`. Ações: `dig build water plant shake pickup wave happy sit sleep`. Serve a jogador e vizinhos.
-- **player.js**: `createPlayer(ctx)` → `{ group, rig, pos(Vector3), rot, busy, locked, update(dt), cell()→[cx,cz], frontCell()→[cx,cz], act(nome,{onHit})→Promise, setTool(id), teleport(x,z,rot), lookAt(x,z) }`. Colisão fora via `world`, dentro via `interior.colliders` e `interior.bounds`. `group` é movido entre cenas por main.js.
-- **camera.js**: `createCam(ctx)` → `{ update(dt), snap(), zoom(delta), focus(x,y,z)|focus(null) }`.
+- **anim.js**: `createRig(group)` → `{ group, parts, face, update(dt, {speed, run, air, talking}), play(nome, {onHit,onDone}), playing, mood({eyes,mouth,cheeks}, s) }`. Ações: `dig build water plant shake pickup wave happy sit sleep`. Serve a jogador e vizinhos. Os canais `eyes`/`mouth` das ações escolhem o desenho do rosto (`faceFrames`).
+- **face.js**: `faceMaterial()`, `createFace(mesh, modelo)` → `{ set(olhos, boca, bochechas), current }`. Olhos `aberto meio fechado feliz surpreso triste`; bocas `sorriso aberta aberta2 risada o reta triste` (a coelha tem dentinho); bochechas `normal forte nada`.
+- **outfit.js**: `LOOK`, `DEFAULT_LOOK`, `validLook(raw)`, `createOutfit(group)` → `{ apply(look) }`.
+- **player.js**: `createPlayer(ctx)` → `{ group, rig, pos(Vector3), rot, busy, locked, update(dt), cell()→[cx,cz], frontCell()→[cx,cz], act(nome,{onHit})→Promise, setTool(id), setLook(look), previewLook(look), teleport(x,z,rot), lookAt(x,z) }`. Colisão fora via `world`, dentro via `interior.colliders` e `interior.bounds`. `group` é movido entre cenas por main.js.
+- **camera.js**: `createCam(ctx)` → `{ update(dt), snap(), zoom(delta), focus(x,y,z,{dist})|focus(null) }`.
 - **npcs.js**: `NPCS=[{id, model, nome, voz(0.5..2), personalidade, casa, agenda:[{h, ponto, fazer}]}]` (ids `coelho`, `raposa`).
 - **npc.js**: `createNpcs(ctx)` → `{ list:[{id,data,rig,pos,rot,talking}], update(dt), nearest(x,z,r)→npc|null, cells()→[[cx,cz]], startTalk(npc), endTalk(npc) }`.
 - **critters.js**: `createCritters(ctx)` → `{ update(dt) }`. Fogem do jogador; respeitam o terreno que muda.
@@ -104,7 +113,7 @@ Início: `minutes=480` (8h), `day=1`, `coins` e `inv` vêm de `START` em `data/i
 - **dialogues.js**: `getDialogue(npcId, {hour, night, friendship, firstEver, talkedToday, day, stats, goal})` → `{ lines:[...], choices?:[{texto, resposta:[...], amizade}] }`.
 - **interior.js**: `createInterior(ctx)` → `{ scene, bounds:{x0,x1,z0,z1}, colliders:[{x0,z0,x1,z1}], spawn:{x,z,rot}, exit:{x,z,r}, interactables:[{id,x,z,r,label,run()}], update(dt) }`. Sala 6x5 m centrada na origem, piso y=0, sem parede sul (câmera vem do sul), saída no centro sul.
 - **interact.js**: `createInteract(ctx)` → `{ update(dt), act(), useTool() }`. `act` = E (conversar, entrar, sacudir, colher, vender, móveis); `useTool` = Espaço (ferramenta atual na célula à frente).
-- **ui.js**: `createUI(ctx)` → `{ toast(msg), say({name,lines,choices,voz})→Promise<indice|null>, prompt(texto|null), fade(fn)→Promise, shop(), goals(), update(dt), isOpen }`. Barra de ferramentas, relógio, moedas, objetivo atual, ajuda, controles de toque.
+- **ui.js**: `createUI(ctx)` → `{ toast(msg), say({name,lines,choices,voz})→Promise<indice|null>, prompt(texto|null), fade(fn)→Promise, shop(), wardrobe(lugar?), goals(), update(dt), isOpen }`. Barra de ferramentas, relógio, moedas, objetivo atual, ajuda, controles de toque.
 - **audio.js**: `createAudio(ctx)` → `{ unlock(), play(nome,{vol,pitch}), voice(char,pitch), setMuted(b), update(dt) }`, tudo sintetizado em WebAudio. Sons: `step_grama step_areia step_caminho step_madeira jump land dig build splash water plant shake pickup coin door talk ui_open ui_close ui_select error goal sleep tv radio`. Ouve os eventos sozinho: os outros só chamam `play` para `door tv radio ui_* error`.
 
 ## Ferramentas (`state.tool`)
