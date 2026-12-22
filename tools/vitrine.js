@@ -12,7 +12,7 @@ const az = +(q.get('az') ?? 20) * Math.PI / 180, el = +(q.get('el') ?? 12) * Mat
 const dist = +(q.get('d') ?? 3), ty = +(q.get('y') ?? 0.6), gap = +(q.get('gap') ?? 1.1);
 curveUniform.value = 0;
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
