@@ -5,7 +5,7 @@ import { focusUniform } from './material.js';
 const FOV = 35;
 const PITCH = (42 * Math.PI) / 180;
 const SIN = Math.sin(PITCH), COS = Math.cos(PITCH);
-const ZOOM_MIN = 7, ZOOM_MAX = 20;
+const ZOOM_MIN = 7, ZOOM_MAX = 18;
 const ROOM = { x0: -3, x1: 3, z0: -2.5, z1: 2.5 }; // sala 6x5 até as paredes (bounds do interior já desconta o raio)
 const ROOM_TOP = 2.1; // altura da sala que precisa aparecer
 const LOOK_Y = 0.6;

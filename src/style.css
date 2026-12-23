@@ -86,6 +86,8 @@ kbd {
   display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
 }
 /* com janela aberta, os avisos descem para não tapar o título */
+/* na conversa sobem para o topo: não tapam o rosto de quem fala */
+#ui.falando > #avisos { top: calc(var(--t) + 8px); }
 #ui:has(> #fundo:not([hidden])) > #avisos { top: auto; bottom: calc(var(--b) + 8px); }
 .aviso {
   padding: 8px 16px; border-radius: 18px; background: var(--tinta); color: var(--creme);

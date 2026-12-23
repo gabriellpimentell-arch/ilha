@@ -257,12 +257,15 @@ function drawEye(g, style, color, eyes, m) {
 
 /** Boca aberta; devolve o y do centro da borda de cima (para o dentinho). */
 function openMouth(g, cx, cy, w, h, top = 0, tongue = true) {
-  g.beginPath();
-  g.moveTo(cx - w, cy);
-  g.quadraticCurveTo(cx, cy - top, cx + w, cy);
-  g.bezierCurveTo(cx + w * 0.98, cy + h * 0.75, cx + w * 0.55, cy + h, cx, cy + h);
-  g.bezierCurveTo(cx - w * 0.55, cy + h, cx - w * 0.98, cy + h * 0.75, cx - w, cy);
-  g.closePath();
+  const shape = () => {
+    g.beginPath();
+    g.moveTo(cx - w, cy);
+    g.quadraticCurveTo(cx, cy - top, cx + w, cy);
+    g.bezierCurveTo(cx + w * 0.98, cy + h * 0.75, cx + w * 0.55, cy + h, cx, cy + h);
+    g.bezierCurveTo(cx - w * 0.55, cy + h, cx - w * 0.98, cy + h * 0.75, cx - w, cy);
+    g.closePath();
+  };
+  shape();
   g.fillStyle = GOELA;
   g.fill();
   if (tongue) {
@@ -270,6 +273,7 @@ function openMouth(g, cx, cy, w, h, top = 0, tongue = true) {
     g.clip();
     oval(g, cx, cy + h * 1.0, w * 0.66, h * 0.48, LINGUA);
     g.restore();
+    shape(); // a língua trocou o contorno
   }
   g.lineWidth = 8;
   g.lineJoin = 'round';

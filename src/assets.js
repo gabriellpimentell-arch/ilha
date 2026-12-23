@@ -25,12 +25,16 @@ export async function loadAssets() {
     const gltf = await loader.parseAsync(buf, '');
     for (const root of [...gltf.scene.children]) {
       root.position.set(0, 0, 0);
+      let neighbor = false; // tem cabeça e não é criatura nem jogador
+      root.traverse((o) => { if (clean(o) === 'head' && root.name !== 'player') neighbor = true; });
       root.traverse((o) => {
         o.name = clean(o);
         if (o.isMesh) {
           o.material = o.name === 'face' ? faceMaterial() : toon; // rosto em sprite (face.js)
           // Peças miúdas não mudam a sombra e custam um desenho extra cada.
-          o.castShadow = CRITTERS.has(root.name) ? o.name === 'body' : !NO_SHADOW.has(o.name);
+          o.castShadow = CRITTERS.has(root.name) ? o.name === 'body'
+            : neighbor ? o.name === 'body' || o.name === 'head' // vizinhos: só o volume
+              : !NO_SHADOW.has(o.name);
           o.receiveShadow = true;
         }
       });

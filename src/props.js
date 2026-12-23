@@ -7,13 +7,14 @@ import { curve } from './material.js';
 import { BUILDINGS, isBuilding } from './data/buildings.js';
 
 const POP = 0.32, SHAKE = 0.6;
-// Distâncias ao jogador (m): some além de FAR, volta aquém de NEAR. Ao sul a câmera nunca olha além de SOUTH.
-const FAR = 24, NEAR = 23, FAR_B = 38, SOUTH = 15, STEP = 0.8;
+// Construções somem além de FAR_B do ponto olhado (o motor ainda corta pela câmera); o resto, fora do chão visível.
+const FAR = 24, FAR_B = 38, SOUTH = 15, STEP = 0.8;
+const MARGIN = 3.5; // m de folga em volta da tela: sombras que entram, copas altas e o passo entre varreduras
 const FLOWERS = ['flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
 const SWAY = new Set(['tree', 'sapling', 'sprout', 'bush', 'palm', 'pine', ...FLOWERS]);
 const NATURAL = new Set(['sapling', 'sprout', 'bush', 'rock', 'shell', 'palm', 'pine', ...FLOWERS]);
 const JITTER = new Set(['sapling', 'sprout', 'shell', ...FLOWERS]);      // saem um pouco do centro da célula
-const NO_SHADOW = new Set(['sprout', 'shell', 'fruit', ...FLOWERS]);
+const NO_SHADOW = new Set(['sprout', 'shell', 'fruit', 'fence', 'fence_white', 'sign', 'flowerpot', 'mailbox', 'crate', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
 const LEAF = { tree: '#7cc65a', palm: '#7cc65a', pine: '#5aa866' };
 
 /** Modelo a desenhar conforme tipo e estágio. */
@@ -31,6 +32,26 @@ export function createProps(ctx) {
 
   // ---------- materiais ----------
   const uTime = { value: 0 };
+  const uSeen = { value: new THREE.Vector4(0, 0, -1, 0) }; // jogador visto da câmera (x, y, z) e raio da abertura
+  /** O que fica entre a câmera e o jogador abre um furinho pontilhado: telhado e copa nunca o escondem. */
+  function seeThrough(m) {
+    const base = m.onBeforeCompile, key = m.customProgramCacheKey();
+    m.onBeforeCompile = (sh, r) => {
+      base(sh, r);
+      sh.uniforms.uSeen = uSeen;
+      sh.fragmentShader = 'uniform vec4 uSeen;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+      { float deep = -uSeen.z;
+        vec3 rel = -vViewPosition - uSeen.xyz; // câmera inclinada 42°: separa em altura e distância ao sul
+        float up = rel.y * 0.743 + rel.z * 0.669, south = rel.z * 0.743 - rel.y * 0.669;
+        if (uSeen.w > 0.0 && up > 0.0 && south > 0.25) {
+          vec2 off = -vViewPosition.xy / vViewPosition.z - uSeen.xy / deep;
+          float open = (1.0 - smoothstep(0.6, 1.0, length(off) * deep / uSeen.w)) * smoothstep(0.0, 0.35, up) * smoothstep(0.25, 0.6, south);
+          float dots = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+          if (dots < open * 1.02) discard;
+        } }`);
+    };
+    m.customProgramCacheKey = () => key + '-furo';
+  }
   const still = curve(new THREE.MeshLambertMaterial({ vertexColors: true }));
   const leafy = curve(new THREE.MeshLambertMaterial({ vertexColors: true }));
   const bend = leafy.onBeforeCompile;
@@ -105,6 +126,8 @@ export function createProps(ctx) {
     geo.boundingSphere.center.y -= 3;
     geo.boundingSphere.radius += 5;
   }
+
+  for (const m of [still, leafy, glow]) seeThrough(m);
 
   // ---------- lotes de instâncias ----------
   const batches = new Map();
@@ -248,12 +271,17 @@ export function createProps(ctx) {
   }
 
   // ---------- quem está perto ----------
+  const seen = new THREE.Vector3();
+  let camX = 0, camZ = 0, camH = 0, aspect = 1; // câmera na última varredura
   let atX = 0, atZ = 0, known = false; // ponto da última varredura (sem jogador ainda: tudo visível)
   function near(r) {
     if (!known) return true;
-    const dx = r.x - atX, dz = r.z - atZ, south = SOUTH + (r.def ? r.def.d / 2 : 0) + (r.vis ? 1 : 0);
-    const far = r.def ? FAR_B : r.vis ? FAR : NEAR;
-    return dz < south && dx * dx + dz * dz < far * far;
+    const dx = r.x - atX, dz = r.z - atZ;
+    if (r.def) return dz < SOUTH + r.def.d / 2 && dx * dx + dz * dz < FAR_B * FAR_B;
+    // Trapézio do chão visto pela câmera (inclinação fixa de 42°, FOV 35), já contando a curva do mundo.
+    const f = camZ - r.z, h = camH, pad = MARGIN + (r.vis ? 0.5 : 0);
+    if (f < h * 0.58 - pad || f > h * 2.5 + pad) return false;
+    return Math.abs(r.x - camX) < 0.316 * aspect * (f * 0.743 + h * 0.67) + pad;
   }
   /** Mostra ou esconde um registro; a lista do lote fica sempre compacta (o último ocupa a vaga). */
   function show(r, on) {
@@ -474,9 +502,19 @@ export function createProps(ctx) {
     update(dt) {
       uTime.value += dt;
       const p = ctx.mode === 'dentro' ? null : ctx.player?.pos; // dentro de casa a posição é a da sala
-      if (p && (!known || Math.hypot(p.x - atX, p.z - atZ) > STEP)) {
+      const c = ctx.camera;
+      if (p) {
+        seen.set(p.x, p.y + 0.6, p.z).applyMatrix4(c.matrixWorldInverse);
+        uSeen.value.set(seen.x, seen.y, seen.z, ctx.player.locked ? 2.1 : 1.35);
+      }
+      if (p && (!known || Math.hypot(p.x - atX, p.z - atZ) > STEP || Math.abs(c.aspect - aspect) > 0.01
+        || Math.hypot(c.position.x - camX, c.position.z - camZ, c.position.y - 0.5 - camH) > STEP)) {
         atX = p.x;
         atZ = p.z;
+        camX = c.position.x;
+        camZ = c.position.z;
+        camH = Math.max(2, c.position.y - 0.5);
+        aspect = c.aspect;
         known = true;
         sweep();
       }

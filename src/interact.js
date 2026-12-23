@@ -176,6 +176,25 @@ export function createInteract(ctx) {
     seatFrom = null;
   }
 
+  /** De costas para a câmera o jogador taparia o vizinho: dá um passinho e fica ao lado dele. */
+  let aside = null; // { x0, z0, x, z, k, done }: passinho em curso, no tempo do jogo
+  async function stepAside(npc) {
+    const { pos } = player, dx = pos.x - npc.pos.x, dz = pos.z - npc.pos.z;
+    if (Math.abs(dx) > Math.abs(dz) * 1.2) return;
+    const own = player.cell(), near = dx < 0 ? -1 : 1;
+    const free = (x, z) => {
+      const c = [toCell(x), toCell(z)];
+      return world.path(...own, ...c, 60) && world.topY(...c) === world.topY(...own)
+        && !ctx.npcs.list.some((n) => n !== npc && Math.hypot(n.pos.x - x, n.pos.z - z) < 0.6);
+    };
+    for (const side of [near, -near]) {
+      const x = npc.pos.x + side * 0.95, z = npc.pos.z + 0.3;
+      if (!free(x, z) || !free(x + side * 0.28, z)) continue;
+      await new Promise((done) => { aside = { x0: pos.x, z0: pos.z, x, z, k: 0, done }; });
+      return;
+    }
+  }
+
   async function talkTo(npc) {
     if (talking) return;
     talking = true;
@@ -184,6 +203,7 @@ export function createInteract(ctx) {
     let after = null; // janela que abre só depois de soltar o jogador
     try {
       ctx.npcs.startTalk(npc);
+      await stepAside(npc);
       player.lookAt(npc.pos.x, npc.pos.z);
       ctx.cam.focus((player.pos.x + npc.pos.x) / 2, (player.pos.y + npc.pos.y) / 2 + 0.7, (player.pos.z + npc.pos.z) / 2);
 
@@ -409,6 +429,13 @@ export function createInteract(ctx) {
 
   // ---------- quadro a quadro ----------
   function update(dt) {
+    if (aside) { // em arco, para não atravessar o vizinho
+      const a = aside;
+      a.k = Math.min(1, a.k + dt / 0.24);
+      player.pos.x = a.x0 + (a.x - a.x0) * Math.sin(a.k * Math.PI / 2);
+      player.pos.z = a.z0 + (a.z - a.z0) * (1 - Math.cos(a.k * Math.PI / 2));
+      if (a.k === 1) { aside = null; a.done(); }
+    }
     shakeT = Math.max(0, shakeT - dt);
     checkVisit();
     const busy = blocked();

@@ -8,7 +8,7 @@ const key = (h, sky, up, down, amb, sun, pow) => ({ h, sky: color(sky), up: colo
 
 // hora, céu/névoa, ambiente de cima, ambiente de baixo, força, sol (ou lua), força
 const NIGHT = ['#27335f', '#93a6ff', '#4a568c', 1.55, '#b4c4ff', 0.8];
-const DAY = ['#a9e0f5', '#f2faff', '#b4c98f', 1.75, '#fff0d2', 2.3];
+const DAY = ['#a9e0f5', '#f2faff', '#dcc7a4', 1.75, '#fff0d2', 2.3];
 const KEYS = [
   key(0, ...NIGHT),
   key(4.8, ...NIGHT),

@@ -525,15 +525,16 @@ export function createUI(ctx) {
     const wide = innerWidth > innerHeight * 1.1;
     const opened = openWindow('Guarda-roupa', draw, 1, {
       lado: true, blocos: true,
-      onClose: () => ctx.cam.focus(null),
+      onClose: () => { player.rig.still = false; ctx.cam.focus(null); },
     });
     if (!opened) return;
+    player.rig.still = true; // olhando para a câmera, para ver a escolha
     if (spot) player.teleport(spot.x, spot.z, 0);
     else player.rot = 0;
     const p = player.pos;
     // tela deitada: personagem à esquerda da janela; em pé: acima dela (a janela ocupa a metade de baixo)
     if (wide) ctx.cam.focus(p.x + 0.55, p.y + 0.85, p.z, { dist: 4.4 });
-    else ctx.cam.focus(p.x, p.y - 0.15, p.z, { dist: 6.2 });
+    else ctx.cam.focus(p.x, p.y - 0.6, p.z, { dist: 6.4 });
   }
 
   // As dicas citam o botão e a tecla: "toque em Agir (E)". No toque, a tecla some.

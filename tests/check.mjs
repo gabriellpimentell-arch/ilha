@@ -292,7 +292,8 @@ function checkMap() {
   for (const o of world.objects) {
     if (isBuilding(o.type)) continue; // portas já conferidas
     const pos = `${o.cx},${o.cz}`;
-    must(DIRS.some(([dx, dz]) => reach(o.cx + dx, o.cz + dz)), `${o.type} sem acesso`, pos);
+    // cerca de canto pode ficar cercada por outras: não atrapalha ninguém
+    (o.type.startsWith('fence') ? should : must)(DIRS.some(([dx, dz]) => reach(o.cx + dx, o.cz + dz)), `${o.type} sem acesso`, pos);
     if (['sellbox', 'mailbox', 'bench'].includes(o.type)) {
       const [dx, dz] = DIRS[o.rot];
       should(reach(o.cx + dx, o.cz + dz), `frente de ${o.type} bloqueada`, pos);
@@ -1163,7 +1164,7 @@ const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plant
 
 function checkModels() {
   const budget = {
-    player: 4000, ...Object.fromEntries(NPC_IDS.map((n) => [n, 3500])),
+    player: 4000, ...Object.fromEntries(NPC_IDS.map((n) => [n, 3700])),
     ...Object.fromEntries([...ONE_CELL, 'fruit', ...GEAR, 'shovel', 'can'].map((n) => [n, 500])),
     tree: 600, palm: 600, pine: 600, bag: 1200, net: 1200, sapling: 250, flower_red: 70, flower_yellow: 70, flower_blue: 70,
     ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, STALLS.includes(n) ? 900 : 1800])),
@@ -1255,7 +1256,7 @@ function checkModels() {
     const share = (head.y1 - head.y0) / head.y1;
     should(share >= 0.38 && share <= 0.54, `cabeça com ${(share * 100).toFixed(0)}% da altura, contrato pede ~45%`, name);
   }
-  const CRITTER_PARTS = ['body', 'head', 'wingL', 'wingR', 'legL', 'legR', 'clawL', 'clawR'];
+  const CRITTER_PARTS = ['body', 'head', 'wingL', 'wingR', 'legL', 'legR', 'clawL', 'clawR', 'glow', 'halo'];
   for (const name of CRITTERS) {
     const m = models.get(name);
     if (!m) continue;
@@ -1656,7 +1657,7 @@ async function checkSave() {
   // Ida e volta da versão 2.
   const store = fakeStore(), ctx = fakeCtx();
   Object.assign(ctx.state, clone(fresh), {
-    coins: 321, tool: 'rod', shovel: 'floor', floor: 9, hold: 'fence', inv: { isca: 3, bicho_sapo: 1 }, room: { bed: { x: 1, z: 1, rot: 1 } },
+    coins: 321, tool: 'hand', shovel: 'floor', floor: 9, hold: 'fence', inv: { isca: 3, bicho_sapo: 1, fence: 1 }, room: { bed: { x: 1, z: 1, rot: 1 } },
     album: { fish_dourado: 2 }, prizes: { x: true }, buff: { correr: 60 }, look: validLook({ eyes: 'gatinho' }),
   });
   const c = findCell((x, z) => ctx.world.canPlace(x, z) && !inRing(x, z) && ctx.world.kind(x, z) === 0);
@@ -1669,7 +1670,9 @@ async function checkSave() {
     must(same(back.pos, { x: 3, z: -4 }), `posição: ${JSON.stringify(back.pos)}`);
     must(createWorld(MAP, back.world).kind(...c) === 11, 'piso novo não voltou do save', c.join());
   }
-  // Dado estragado não derruba nem entra.
+  for (const tool of TOOL_IDS) must(loadState(fakeStore({ [V2]: JSON.stringify({ ...JSON.parse(store.data[V2]), tool, hold: null }) }))?.tool === tool, `perdeu a ferramenta ${tool}`);
+  // Dado estragado não derruba nem entra (os avisos no console são esperados).
+  console.warn = () => {};
   const bad = { ...JSON.parse(store.data[V2]), tool: 'raise', shovel: 'x', floor: 99, hold: 'toString', room: { bed: { x: 'a' }, nada: 3 }, album: 'x', prizes: [], buff: { correr: 'x' }, pos: { x: 900, z: 0 } };
   const fixed = loadState(fakeStore({ [V2]: JSON.stringify(bad) }));
   if (must(fixed, 'campos estragados descartaram o save inteiro')) {

@@ -636,6 +636,7 @@ export function createTerrain(ctx) {
 
   function buildChunk(ch) {
     b.count = 0;
+    let steps = false; // só pedaço com degrau precisa projetar sombra
     coast = ch.coast;
     coast.length = 0;
     for (let cz = ch.oz; cz < ch.oz + CHUNK; cz++) {
@@ -649,11 +650,13 @@ export function createTerrain(ctx) {
           if (v < lo) lo = v;
           if (v > hi) hi = v;
         }
+        if (hi > 1) steps = true;
         for (let L = lo + 1; L <= hi; L++) layer(cx, cz, L);
       }
     }
     ch.dirty = false;
     ch.empty = b.count === 0;
+    ch.mesh.castShadow = steps;
     ch.mesh.visible = !ch.empty;
     if (!ch.empty) upload(ch.mesh.geometry, b, 1.25);
   }

@@ -515,6 +515,7 @@ export function createRig(group) {
   const rig = {
     group,
     parts,
+    still: false, // true: não fica olhando em volta (guarda-roupa)
     onStep: null, // fn(run): chamada em cada contato do pé
     get playing() { return cur ? cur.name : null; },
     face,
@@ -537,7 +538,7 @@ export function createRig(group) {
       talkW = damp(talkW, talking ? 1 : 0, 16, dt);
 
       P.fill(0);
-      idle(dt, speed <= 0.05 && !talking && !air && (!cur || cur.name === 'sit' || cur.name === 'fishing'));
+      idle(dt, !rig.still && speed <= 0.05 && !talking && !air && (!cur || cur.name === 'sit' || cur.name === 'fishing'));
       locomotion(dt, speed, run, !air && !cur);
       talk();
       jump(dt, air);

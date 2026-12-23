@@ -128,7 +128,7 @@ export const NEW_OBJECTS = [
   ...many('stall_food', [[40, 17]]),
   ...many('stall_fish', [[40, 22]]),
   ...many('lamp', [[28, 16], [38, 16], [28, 22], [38, 22], [22, 17], [32, 24], [35, 24], [27, 9], [32, 29], [35, 32], [22, 28]]),
-  ...many('bench', [[30, 19, 1], [36, 19, 3], [25, 17]]),
+  ...many('bench', [[30, 19, 1], [36, 19, 3], [26, 17]]),
   ...many('flowerpot', [[31, 16], [35, 16], [31, 22], [35, 22], [39, 16], [42, 16], [22, 16], [27, 16], [26, 33]]),
   ...many('sign', [[19, 17], [19, 12], [36, 28], [12, 27]]),
   ...many('barrel', [[39, 23], [43, 17]]),
@@ -146,7 +146,7 @@ export const NEW_OBJECTS = [
   ...many('flower_purple', [[41, 31, 3], [35, 30]], OPEN),
 
   // Praia do sul e ilhota
-  ...many('palm', [[24, 35], [40, 36, 1], [28, 37, 2], [8, 38, 1], [14, 39, 3], [36, 36, 2]]),
+  ...many('palm', [[24, 35], [40, 36, 1], [28, 38, 2], [8, 38, 1], [14, 39, 3], [36, 36, 2]]),
   ...many('parasol', [[27, 36], [38, 37], [10, 39]]),
   ...many('bench', [[30, 37]]),
   ...many('rock', [[32, 37, 1], [12, 40, 2]]),
@@ -201,7 +201,7 @@ export const MAP = {
     lago: { cx: 28, cz: 5 },
     // Cantinho de cada vizinho
     casaCapivara: { cx: 32, cz: 33 },
-    casaGato: { cx: 13, cz: 26 },
+    casaGato: { cx: 12, cz: 26 },
     casaCoruja: { cx: 17, cz: 9 },
     casaOvelha: { cx: 39, cz: 8 },
     casaPorco: { cx: 29, cz: 24 },

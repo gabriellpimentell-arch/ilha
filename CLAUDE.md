@@ -1,5 +1,7 @@
 # Ilha — protótipo (contrato do projeto)
 
+> **Versão 0.3:** leia também `docs/contrato-0.3.md` (mapa 48x48, vila, itens, ferramentas, pesca, bolsa, edição da casa). Onde os dois diferirem, vale o 0.3. Testes: `node tests/check.mjs` (regras e modelos) e, depois de `node tools/build.mjs`, `node tests/jogo.cjs [pasta-fotos] [cenários]` (navegador).
+
 Jogo casual de vida numa ilha minúscula, inspirado no gênero de Animal Crossing. **Arte, nomes e textos originais** (nada da Nintendo).
 **Estilo:** 3D cartoon chibi de formas arredondadas e sombreamento suave (poucos polígonos, mas sem facetas aparentes), rosto em sprite, cores suaves e quentes. **Motor:** HTML + Three.js 0.187, módulos ES, sem framework.
 **Prioridades:** leve, sem erros, pequeno mas completo, fácil de expandir. Textos do jogo em português do Brasil. Comentários curtos em português.

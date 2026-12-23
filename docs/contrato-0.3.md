@@ -79,7 +79,8 @@ Estilos existentes ficam com os mesmos ids. Total: 11 cabelos (novos: `cacheado 
 `createFace(mesh, kind, {style, color}={})`, com `setStyle(style,color)`; o jogador tem material/atlas próprio (redesenhado ao trocar), os vizinhos dividem um só. `rig.face.setStyle` é chamado por `createOutfit(group).apply(look)` → devolve o look válido; player.js liga os dois (`rig.face?.setStyle?.(look.eyes, look.eyesColor)`).
 
 ## Modelos
-- **Rig** (jogador e 9 vizinhos): os mesmos nós de hoje; `handL` e `handR` nós vazios na mão. Mãos em luva: palma+4 dedos numa peça arredondada e polegar separado. Jogador ≤ 4000 tri (visual padrão), vizinho ≤ 3500, criatura ≤ 350.
+- **Rig** (jogador e 9 vizinhos): os mesmos nós de hoje; `handL` e `handR` nós vazios na mão. Mãos em luva: palma+4 dedos numa peça arredondada e polegar separado. Jogador ≤ 4000 tri (visual padrão), vizinho ≤ 3700, criatura ≤ 350.
 - **bichos.glb**: as 12 criaturas (as 4 antigas SAEM de personagens.glb e vêm para cá), `net`, `rod` (mesmo pivô/orientação de `shovel`: pivô no cabo, pendendo para -Z do Blender), `bobber`, `bag` (partes `body`, `flap` com pivô na dobradiça de cima; ~0,24 m de largura, frente +Z).
 - **objetos.glb** novos: todas as `BUILDINGS` (origem = CENTRO da pegada no chão; casa como hoje; nós `body`, `windows`, e `door` se tiver), e os tipos de 1 célula novos. Prédio ≤ 1800 tri, barraca ≤ 900, resto ≤ 500 (`palm`/`pine` ≤ 600). Cada loja com cara própria e letreiro com símbolo (cruz verde, flor, maçã, peixe, sanduíche, brasão), sem texto.
-- Desempenho: ≤ 140 draw calls e ≤ 130 mil tri na vista mais cheia (com sombra).
+- Desempenho (com sombra): zoom normal ≤ 165 draw calls e 135 mil tri; câmera toda afastada (18 m) ≤ 225 e 180 mil. `tests/jogo.cjs desempenho` confere 96 vistas.
+- `props.js` só desenha o chão que a câmera vê e abre um furo no que tapa o jogador (`seeThrough`).

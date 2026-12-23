@@ -1,4 +1,4 @@
-# Ilha: documento de design (versão 0.2)
+# Ilha: documento de design (versão 0.3)
 
 Jogo casual de vida numa ilha minúscula, em 3D chibi, para navegador. Passear, plantar, conversar, enfeitar e mudar o tamanho da ilha, sem pressa e sem perder nada. Arte, nomes e textos próprios. Medidas e contratos técnicos ficam no `CLAUDE.md`.
 
@@ -6,22 +6,28 @@ Jogo casual de vida numa ilha minúscula, em 3D chibi, para navegador. Passear, 
 | Ação | Teclado | Toque |
 | --- | --- | --- |
 | Andar / correr | WASD ou setas / Shift | direcional / arrastar até a borda |
-| Interagir | E | Agir |
-| Usar ferramenta | Espaço (segurar repete) | botão com o desenho |
-| Ferramentas: mão, subir, baixar, piso, regar, plantar | 1 a 6 | barra de baixo |
-| Trocar semente | Q e R | barra de sementes |
-| Mochila, objetivos, ajuda, som | I, O, H, M | botões do topo |
+| Agir (conversar, colher, entrar) | E | Agir |
+| Usar a ferramenta ou o item na mão | Espaço | Usar |
+| Ferramentas: mão, pá, regador, rede, vara | 1 a 5 | aba Ferramentas |
+| Com a pá: subir, abaixar, piso | Z, X, C | barrinha que aparece ao lado |
+| Trocar piso ou item na mão | Q e R | amostras / mochila |
+| Mochila, objetivos, coleção, ajuda, som | I, O, B, H, M | botões do topo |
 | Zoom | roda do mouse | pinça com dois dedos |
 
 ## Regras decididas
-- **Terreno:** grátis, na célula à frente. Altura de 0 (água) a 3. Subir a água cria areia; o Piso troca grama, caminho e areia. Limite: 24x24, sem a borda.
+- **Terreno:** grátis, na célula à frente. Altura de 0 (água) a 3. Subir a água cria areia; o Piso troca grama, caminho e areia. Limite: 48x48, sem a borda. São 12 pisos; plantas crescem em qualquer um dos 5 de grama.
 - **Protegido:** casa, frente da porta, célula com objeto, jogador ou vizinho. Sobe-se um degrau por vez.
 - **Plantas:** só na grama. Regada, cresce um estágio por dia; nada morre. Mão + usar arranca qualquer planta (devolve a semente), arbusto e pedra. Árvore adulta dá 3 frutas por dia.
 - **Tempo:** 1 hora do jogo = 30 s. Dormir leva às próximas 7h: de dia ou de noite vira o dia; de madrugada, continua no mesmo.
 - **Dinheiro:** vender achados, comprar sementes e enfeites. Revender dá prejuízo.
-- **Vizinhos:** Pipoca (jardineira) e Tobias (observador do mar), com agenda própria. Só a primeira conversa do dia aumenta a amizade.
+- **Vila:** prefeitura (Barnabé guarda a coleção e dá prêmios com 3, 6, 10, 15 e 20 espécies), farmacinha (Dra. Olívia), floricultura (Flora), hortifruti (Chico), barraca de pesca (Nino) e de lanches (Tião). As lojas atendem no balcão, do lado de fora.
+- **Remédios:** vitamina corre mais, chá acalma os bichos, tônico ajuda na pesca, adubo faz a planta crescer na hora. Frutas e lanches dão um gás curto.
+- **Coleta:** 12 bichos (rede) e 8 peixes (vara). Tudo que se pega voa para a bolsinha. Bichos podem ser soltos.
+- **Casa:** o botão "Editar casa" move e gira todos os móveis de chão; quadros e janelas são fixos. Não se pode bloquear a porta, a cama e o guarda-roupa.
+- **Presentes:** um por vizinho por dia (buquê, fruta ou lanche).
+- **Vizinhos:** nove, com agenda própria (Pipoca, Tobias, Mel e os seis acima). Só a primeira conversa do dia aumenta a amizade.
 - **Salvar:** automático, no próprio navegador.
-- **Visual:** no guarda-roupa da casa (E: "Trocar de roupa"): 5 penteados, 4 blusas e 3 calças, cada um com 8 cores. Vale na hora e fica salvo.
+- **Visual:** no guarda-roupa: 8 olhos, 11 cabelos, 8 blusas e 6 partes de baixo, com cores. Vale na hora e fica salvo.
 - **Rosto:** olhos, boca e bochechas são desenhos (sprites) que mudam com a ação: esforço ao cavar, risada ao comemorar, olhos fechados ao dormir, boca que fala.
 
 ## Como adicionar
@@ -34,8 +40,7 @@ Depois de qualquer mudança: `node tests/check.mjs` e `node tools/build.mjs`. Mu
 - **Fala:** copie uma entrada em `src/data/dialogues.js` e mude o `id`. Até 3 falas de 110 letras, em linguagem neutra para o jogador.
 
 ## Ideias futuras (NÃO feitas)
-- Girar enfeites.
-- Mover e trocar móveis; outros cômodos; casas dos vizinhos com interior.
+- Interior das lojas, da prefeitura e das casas dos vizinhos.
+- Comprar móveis novos; mover quadros e janelas; girar enfeites do lado de fora.
 - Chapéus, óculos, sapatos e cor de pele no guarda-roupa.
-- Pescar e pegar insetos; mais vizinhos, missões e estações do ano.
-- Pontes, escadas e mapa maior.
+- Estações do ano, missões dos vizinhos, pontes e escadas.

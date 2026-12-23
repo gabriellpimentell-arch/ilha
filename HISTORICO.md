@@ -74,3 +74,16 @@ Entradas novas vão no fim. Nunca apague as antigas.
 **Peso (vista inicial, contando a sombra):** de cerca de 31 mil para 43 mil triângulos; desenhos de 101 para 94 (o rosto é uma peça só). Mais longe, até ~103 desenhos.
 
 **Pendências:** testar em celular de verdade; os sons continuam sem ser ouvidos; criaturas (pato, passarinho, caranguejo) mantêm olhos em 3D.
+
+## Versão 0.3 — vila, coleta e casa editável (2026-12-23)
+**Pedido do criador:** inventário em bloquinhos; tirar a barra de baixo e deixar as opções de blocos só com a pá; mapa maior com vila, lojas, prefeitura e prefeito, pescador e pesca; coletar todos os bichos com animação da bolsinha; mais pisos, roupas, cabelos e olhos; editar a casa; personagens melhores com mão de luva.
+
+**O que mudou:** tudo do `docs/contrato-0.3.md`. Saves da 0.2 são convertidos: ilha antiga, moedas, itens e amizades continuam.
+
+**Correções da integração:** o que tapa o jogador abre um furo pontilhado; na conversa o jogador fica ao lado do vizinho; o cenário fora da tela não é mais desenhado; no guarda-roupa o personagem olha para a câmera; luz do chão mais quente (o queixo ficava esverdeado).
+
+**Lições:**
+- Movimento de cena usa o `dt` do jogo, nunca `setTimeout` ou relógio real: senão trava com a aba oculta e quebra o teste.
+- `frustumCulled = false` em instâncias desenha tudo, também na sombra: compacte pelo que a câmera vê.
+
+**Pendências:** testar em celular e computador fraco de verdade; ouvir os sons; andar por trás de prédio alto depende do furo.

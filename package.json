@@ -1,1 +1,1 @@
-{"name":"ilha-prototipo","private":true,"type":"module","version":"0.1.0","dependencies":{"esbuild":"^0.28.2","three":"^0.187.0"}}
+{"name":"ilha-prototipo","private":true,"type":"module","version":"0.3.0","dependencies":{"esbuild":"^0.28.2","three":"^0.187.0"}}

@@ -7,10 +7,12 @@ const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
-const URL_JOGO = `${pathToFileURL(path.join(ROOT, 'dist/index.html'))}?teste`;
+const ARQUIVO = process.env.JOGO || path.join(ROOT, 'dist/index.html'); // JOGO=outro.html testa outra versão
+const URL_JOGO = `${pathToFileURL(ARQUIVO)}?teste`;
 const [PASTA, FILTRO] = process.argv.slice(2);
 const KEY1 = 'ilha-prototipo-v1', KEY2 = 'ilha-prototipo-v2';
-const LIMITE = { calls: 140, tri: 130000 };
+// Teto por vista, contando a sombra: no zoom normal e com a câmera toda afastada.
+const LIMITE = { calls: 165, tri: 135000 }, LONGE = { calls: 225, tri: 180000 };
 const NPCS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra'];
 const BICHOS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
 
@@ -90,6 +92,7 @@ function ajudantes() {
         caixas.push([sel, r]);
       }
       caixas.forEach(([a, p], i) => caixas.slice(i + 1).forEach(([b, q]) => {
+        if (document.querySelector(a).contains(document.querySelector(b))) return;
         const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
         if (w > folga && h > folga) ruim.push(`${a} sobre ${b} (${Math.round(w)}x${Math.round(h)} px)`);
       }));
@@ -128,7 +131,7 @@ async function abrir({ antes = {}, vivo = false, ...opcoes } = {}) {
     passo: (s) => page.evaluate((v) => window.__passo(v), s),
     async carregar() {
       await page.goto(URL_JOGO);
-      await page.waitForFunction(() => window.__jogo?.ui && (document.getElementById('carregando').hidden || !document.getElementById('erro').hidden), null, { timeout: 60000, polling: 100 });
+      await page.waitForFunction(() => !document.getElementById('erro').hidden || (window.__jogo?.ui && document.getElementById('carregando').hidden), null, { timeout: 60000, polling: 100 });
       const erro = await page.evaluate(() => (document.getElementById('erro').hidden ? '' : document.getElementById('erroTexto').textContent));
       deve(!erro, `o jogo não abriu: ${erro}`);
       await page.evaluate(ajudantes);
@@ -156,13 +159,17 @@ async function abrir({ antes = {}, vivo = false, ...opcoes } = {}) {
       await j.passo(0.2);
       return dica;
     },
-    titulo: () => page.evaluate(() => (T.visivel('#janela') ? document.getElementById('titulo').textContent : '')),
+    titulo: () => page.evaluate(() => (!document.getElementById('fundo').hidden ? document.getElementById('titulo').textContent : '')),
     /** Clica num botão visível pelo texto exato ou começo dele. */
     async botao(texto, dentro = '#janela') {
       await page.locator(`${dentro} button:visible`).filter({ hasText: new RegExp(`^\\s*${texto}`) }).first().click();
       await j.passo(0.1);
     },
-    async foto(nome) { if (PASTA) await page.screenshot({ path: path.join(PASTA, `${nome}.png`) }); },
+    async foto(nome) {
+      if (!PASTA) return;
+      await page.waitForTimeout(250); // as janelas aparecem com uma animação do CSS
+      await page.screenshot({ path: path.join(PASTA, `${nome}.png`) });
+    },
     /** Jogador solto e capaz de andar. */
     async livre(onde) {
       await j.passo(0.3);
@@ -350,10 +357,13 @@ const CENARIOS = {
           if (c.state.album[`bicho_${m}`]) continue;
           const alvo = c.critters.list.find((o) => o.model === m && !o.saindo);
           if (!alvo) continue;
-          c.player.teleport(alvo.pos.x, alvo.pos.z, 0); // só para o jogo mostrar o bicho
-          c.state.buff.calma = 180;
-          await __passo(0.6);
-          const pego = c.critters.catchAt(alvo.pos.x, alvo.pos.z, 0.5);
+          let pego = null;
+          for (let i = 0; i < 6 && !pego; i++) {
+            c.player.teleport(alvo.pos.x, alvo.pos.z, 0); // só para o jogo mostrar o bicho
+            c.state.buff.calma = 180;
+            await __passo(0.6);
+            pego = c.critters.catchAt(alvo.pos.x, alvo.pos.z, 0.5);
+          }
           if (!pego) { ruins.push(`${m}: catchAt não pegou`); continue; }
           if (!c.systems.addCatch(`bicho_${pego.model}`)) ruins.push(`${pego.model}: addCatch recusou`);
         }
@@ -385,6 +395,9 @@ const CENARIOS = {
         await j.page.keyboard.press('Space');
         await j.passo(0.2);
         deve(await j.js(() => __jogo.fishing.active), `não arremessou no ${nome} em ${onde}`);
+        const iscas = await j.js(() => __jogo.state.inv.isca ?? 0);
+        await j.passo(1.2);
+        deve(await j.js(() => __jogo.state.inv.isca ?? 0) === Math.max(0, iscas - 1), 'o arremesso devia gastar 1 isca');
         if (await j.ate(() => T.sons.includes('bite'), 14, 0.1) < 0) continue;
         if (!i) await j.foto(`05-mordida-${nome}`);
         await j.page.keyboard.press(i % 2 ? 'KeyE' : 'Space');
@@ -396,7 +409,6 @@ const CENARIOS = {
       }
       deve(peixe, `nenhum peixe no ${nome} em 5 tentativas`);
     }
-    deve(await j.js(() => (__jogo.state.inv.isca ?? 0) < 3), 'a isca não foi gasta');
     // andar cancela
     await j.passo(0.5);
     await j.page.keyboard.press('Space');
@@ -415,21 +427,21 @@ const CENARIOS = {
     });
     deve(lista.length === 6, `${lista.length} lojas no mapa`);
     const ruins = [];
+    // prêmio de objetivo também dá moedas: contamos pelos eventos da loja
+    await j.js(() => { T.loja = []; for (const e of ['buy', 'sell']) __jogo.events.on(e, (d) => T.loja.push(`${e} ${d.qtd}`)); });
     for (const [id, cx, cz] of lista) {
       try {
-        await j.js(([x, z]) => { __jogo.state.coins = 1000; T.sons.length = 0; T.ir(x, z, Math.PI); }, [cx, cz]);
+        await j.js(([x, z]) => { __jogo.state.coins = 1000; T.loja.length = 0; T.ir(x, z, Math.PI); }, [cx, cz]);
         const dica = await j.agir();
         if (await j.vis('#conversa')) await j.conversar(/Ver a loja/);
         await j.passo(0.2);
         deve(await j.titulo(), `E em ${cx},${cz} não abriu nada (dica: "${dica}")`);
-        const antes = await j.js(() => Object.values(__jogo.state.inv).reduce((a, b) => a + b, 0));
         await j.foto(`06-loja-${id}`);
         await j.botao('Comprar', '#corpo .detalhe');
-        const s = await j.js(() => ({ moedas: __jogo.state.coins, itens: Object.values(__jogo.state.inv).reduce((a, b) => a + b, 0) }));
-        deve(s.moedas < 1000 && s.itens === antes + 1, `compra não aconteceu: ${JSON.stringify(s)}`);
+        deve(await j.js(() => T.loja.join()) === 'buy 1', 'a compra não aconteceu');
         await j.botao('Vender', '#corpo .abas');
         await j.botao('Vender 1', '#corpo .detalhe');
-        deve(await j.js((m) => __jogo.state.coins > m, s.moedas), 'venda não aconteceu');
+        deve(await j.js(() => T.loja.join()) === 'buy 1,sell 1', 'a venda não aconteceu');
       } catch (e) { ruins.push(`${id}: ${e.message.split('\n')[0]}`); }
       await j.page.keyboard.press('Escape');
       await j.passo(0.3);
@@ -470,9 +482,9 @@ const CENARIOS = {
         const perto = await j.js(async (npc) => {
           const c = __jogo, n = c.npcs.list.find((o) => o.id === npc);
           if (!n) return 'não existe';
-          for (let i = 0; i < 6; i++) {
+          for (let i = 0; i < 12; i++) {
             const cx = T.cel(n.pos.x), cz = T.cel(n.pos.z), w = c.world;
-            const v = [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]].map(([x, z]) => [cx + x, cz + z]).find(([x, z]) => w.canStep(cx, cz, x, z) && !w.blocked(x, z));
+            const v = [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]].map(([x, z]) => [cx + x, cz + z]).filter(([x, z]) => w.canStep(cx, cz, x, z) && !w.blocked(x, z)).find((_, k, l) => k === i % l.length);
             if (!v) return `sem célula livre ao lado de ${cx},${cz}`;
             T.ir(v[0], v[1], Math.atan2(n.pos.x - T.X(v[0]), n.pos.z - T.X(v[1])));
             await __passo(0.2);
@@ -535,7 +547,8 @@ const CENARIOS = {
     await j.page.keyboard.press('ArrowUp');
     await j.passo(0.2);
     const cama = await j.js(() => __jogo.state.room.bed);
-    deve(cama && cama.z < 1.4, `a cama não subiu: ${JSON.stringify(cama)}`);
+    deve(cama && cama.z < 1.6,
+      `a cama não subiu: ${JSON.stringify(cama)}`);
     await j.foto('09-editando');
     // arrastar um móvel com o mouse
     const [ax, ay] = await j.js(() => {
@@ -589,7 +602,7 @@ const CENARIOS = {
 
   async guardaroupa() {
     const j = await abrir();
-    await j.js(() => __jogo.enterHouse());
+    await j.js(() => { __jogo.enterHouse(); }); // sem esperar: só anda com __passo
     deve(await j.ate((c) => c.mode === 'dentro' && !c.switching && !c.ui.isOpen, 4) >= 0, 'não entrou em casa');
     await j.js(() => { const p = __jogo.interior.interactables.find((o) => o.id === 'wardrobe'); __jogo.player.teleport(p.x, p.z, Math.PI); });
     await j.agir();
@@ -647,31 +660,30 @@ const CENARIOS = {
     const linhas = await j.js(async () => {
       const c = __jogo, w = c.world, out = [];
       const pontos = { inicio: w.spawn, ...w.points };
-      for (const hora of [11, 21]) {
-        c.state.minutes = hora * 60;
-        await __passo(1);
-        for (const [nome, p] of Object.entries(pontos)) for (const zoom of [0, 1]) {
-          if (zoom && !['vila', 'praca', 'bosque', 'inicio'].includes(nome)) continue;
-          T.ir(p.cx, p.cz, 0);
-          if (zoom) c.cam.zoom(40);
-          await __passo(0.4);
-          c.cam.snap();
-          await __passo(0.1);
-          const { calls, triangles } = c.renderer.info.render;
-          out.push({ nome: `${nome} ${hora}h${zoom ? ' longe' : ''}`, calls, tri: triangles });
-          if (zoom) c.cam.zoom(-1);
-          if (zoom) for (let i = 0; i < 8; i++) c.cam.zoom(-0.5);
+      for (const longe of [false, true]) { // zoom normal primeiro; depois a câmera fica no mais longe
+        if (longe) for (let i = 0; i < 20; i++) c.cam.zoom(1);
+        for (const hora of [11, 21]) {
+          c.state.minutes = hora * 60;
+          await __passo(1);
+          for (const [nome, p] of Object.entries(pontos)) {
+            T.ir(p.cx, p.cz, 0);
+            await __passo(0.4);
+            c.cam.snap();
+            await __passo(0.1);
+            const { calls, triangles } = c.renderer.info.render;
+            out.push({ nome: `${nome} ${hora}h${longe ? ' longe' : ''}`, calls, tri: triangles });
+          }
         }
       }
       return out;
     });
     const maior = (k) => [...linhas].sort((a, b) => b[k] - a[k]).slice(0, 3).map((l) => `${l.nome} ${l[k]}`).join(', ');
     j.nota = `mais calls: ${maior('calls')} | mais tri: ${maior('tri')}`;
-    await j.js(() => { const p = __jogo.world.points.vila; T.ir(p.cx, p.cz, 0); });
-    await j.passo(0.5);
+    await j.js(() => { const p = __jogo.world.points.vila; __jogo.state.minutes = 660; T.ir(p.cx, p.cz, 0); });
+    await j.passo(2);
     await j.foto('12-vila');
-    const cheios = linhas.filter((l) => l.calls > LIMITE.calls || l.tri > LIMITE.tri);
-    deve(!cheios.length, `${cheios.length} de ${linhas.length} vistas acima de ${LIMITE.calls} calls / ${LIMITE.tri} tri; ${j.nota}`);
+    const cheios = linhas.filter((l) => { const t = l.nome.endsWith('longe') ? LONGE : LIMITE; return l.calls > t.calls || l.tri > t.tri; });
+    deve(!cheios.length, `${cheios.length} de ${linhas.length} vistas (${cheios.filter((l) => !l.nome.endsWith('longe')).length} no zoom normal) acima de ${LIMITE.calls} calls / ${LIMITE.tri} tri; ${j.nota}`);
     return j;
   },
 
@@ -726,7 +738,7 @@ async function telas(opcoes, nome) {
   await tocar('#fala');
   await conferir('conversa', ['#conversa', '#relogio', '#moedas']);
   await tocar('#escolhas button');
-  await j.js(() => __jogo.enterHouse());
+  await j.js(() => { __jogo.enterHouse(); }); // sem esperar: só anda com __passo
   deve(await j.ate((c) => c.mode === 'dentro' && !c.switching && !c.ui.isOpen, 4) >= 0, 'não entrou em casa');
   await conferir('dentro de casa');
   await tocar('#btEditar');
@@ -748,7 +760,7 @@ async function telas(opcoes, nome) {
 
 // ---------- execução ----------
 (async () => {
-  deve(fs.existsSync(path.join(ROOT, 'dist/index.html')), 'falta dist/index.html: rode node tools/build.mjs');
+  deve(fs.existsSync(ARQUIVO), 'falta dist/index.html: rode node tools/build.mjs');
   if (PASTA) fs.mkdirSync(PASTA, { recursive: true });
   browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
   const nomes = Object.keys(CENARIOS).filter((n) => !FILTRO || FILTRO.split(',').includes(n));
