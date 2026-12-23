@@ -6,7 +6,6 @@ const FOV = 35;
 const PITCH = (42 * Math.PI) / 180;
 const SIN = Math.sin(PITCH), COS = Math.cos(PITCH);
 const ZOOM_MIN = 7, ZOOM_MAX = 18;
-const ROOM = { x0: -3, x1: 3, z0: -2.5, z1: 2.5 }; // sala 6x5 até as paredes (bounds do interior já desconta o raio)
 const ROOM_TOP = 2.1; // altura da sala que precisa aparecer
 const LOOK_Y = 0.6;
 
@@ -25,12 +24,13 @@ export function createCam(ctx) {
 
   /** Distância mínima para os 8 cantos da sala caberem na tela. */
   function roomDistance() {
+    const { x: rx, z: rz } = ctx.interior.size; // até as paredes
     const tv = Math.tan((FOV * Math.PI) / 360), th = tv * cam.aspect;
     let d = 0;
     for (let i = 0; i < 8; i++) {
-      const px = i & 1 ? ROOM.x1 + 0.15 : ROOM.x0 - 0.15;
+      const px = (rx + 0.15) * (i & 1 ? 1 : -1);
       const py = (i & 2 ? ROOM_TOP : 0) - LOOK_Y;
-      const pz = i & 4 ? ROOM.z1 : ROOM.z0 - 0.15;
+      const pz = i & 4 ? rz : -rz - 0.15;
       const depth = -py * SIN - pz * COS; // positivo = mais longe da câmera
       const up = py * COS - pz * SIN;
       d = Math.max(d, Math.abs(px) / th - depth, Math.abs(up) / tv - depth);

@@ -20,7 +20,7 @@ Jogo casual de vida numa ilha minúscula, em 3D chibi, para navegador. Passear, 
 - **Plantas:** só na grama. Regada, cresce um estágio por dia; nada morre. Mão + usar arranca qualquer planta (devolve a semente), arbusto e pedra. Árvore adulta dá 3 frutas por dia.
 - **Tempo:** 1 hora do jogo = 30 s. Dormir leva às próximas 7h: de dia ou de noite vira o dia; de madrugada, continua no mesmo.
 - **Dinheiro:** vender achados, comprar sementes e enfeites. Revender dá prejuízo.
-- **Vila:** prefeitura (Barnabé guarda a coleção e dá prêmios com 3, 6, 10, 15 e 20 espécies), farmacinha (Dra. Olívia), floricultura (Flora), hortifruti (Chico), barraca de pesca (Nino) e de lanches (Tião). As lojas atendem no balcão, do lado de fora.
+- **Vila:** prefeitura (Barnabé guarda a coleção e dá prêmios com 3, 6, 10, 15 e 20 espécies), farmacinha (Dra. Olívia), floricultura (Flora), hortifruti (Chico), barraca de pesca (Nino) e de lanches (Tião). As lojas e a prefeitura têm interior: o dono atende lá dentro no horário, e fora dele o cliente se serve no balcão. As barraquinhas atendem ao ar livre.
 - **Remédios:** vitamina corre mais, chá acalma os bichos, tônico ajuda na pesca, adubo faz a planta crescer na hora. Frutas e lanches dão um gás curto.
 - **Coleta:** 12 bichos (rede) e 8 peixes (vara). Tudo que se pega voa para a bolsinha. Bichos podem ser soltos.
 - **Casa:** o botão "Editar casa" move e gira todos os móveis de chão; quadros e janelas são fixos. Não se pode bloquear a porta, a cama e o guarda-roupa.
@@ -33,6 +33,7 @@ Jogo casual de vida numa ilha minúscula, em 3D chibi, para navegador. Passear, 
 ## Como adicionar
 Depois de qualquer mudança: `node tests/check.mjs` e `node tools/build.mjs`. Mudou modelo: rode antes o arquivo `.py` no Blender para refazer o `.glb`.
 - **Objeto:** modelo em `blender/objetos.py`; tipo em `TYPES` (e em `BLOCKING`, se bloquear) em `src/world.js`; posição em `src/data/map.js`. Para vender e colocar: `ITEMS` com `coloca: true` e o mesmo nome do modelo, mais `SHOP`, em `src/data/items.js`. Sombra: `SHADOW` em `src/props.js`. Ação própria no E: `considerObject` em `src/interact.js`.
+- **Sala:** uma entrada em `src/data/rooms.js`; móveis em `blender/lojas.py`.
 - **Móvel:** modelo em `blender/moveis.py`; linha em `FURNITURE` em `src/interior.js` (`w` e `d` só se bloquear). Para interagir, linha em `interactables`; frases em `LINES`.
 - **Vizinho:** modelo com o mesmo esqueleto em `blender/personagens.py`; entrada em `NPCS` (`src/data/npcs.js`); ponto da casa em `points` (`src/data/map.js`); falas em `CONVERSAS` (`src/data/dialogues.js`), incluindo `primeira`, `ja`, `hora` e `amizade`.
 - **Roupa ou penteado:** modele a peça em `jogador()` (`blender/personagens.py`) com o nome `top_<estilo>` etc., pintada com os cinzas `G_COR`, `G_SOMBRA`, `G_FUNDO` e `G_CLARO`; acrescente o estilo em `LOOK` (`src/outfit.js`). Cor nova: só a linha em `LOOK`.
@@ -40,7 +41,7 @@ Depois de qualquer mudança: `node tests/check.mjs` e `node tools/build.mjs`. Mu
 - **Fala:** copie uma entrada em `src/data/dialogues.js` e mude o `id`. Até 3 falas de 110 letras, em linguagem neutra para o jogador.
 
 ## Ideias futuras (NÃO feitas)
-- Interior das lojas, da prefeitura e das casas dos vizinhos.
+- Interior das casas dos vizinhos.
 - Comprar móveis novos; mover quadros e janelas; girar enfeites do lado de fora.
 - Chapéus, óculos, sapatos e cor de pele no guarda-roupa.
 - Estações do ano, missões dos vizinhos, pontes e escadas.

@@ -556,10 +556,28 @@ def boia():
     return raiz
 
 
+TORSO = [(.200, .139, .121), (.250, .145, .126), (.300, .144, .125), (.350, .140, .120), (.400, .134, .113),
+         (.440, .125, .104), (.475, .109, .090), (.500, .088, .074), (.525, .066, .060)]  # z, rx, ry (= personagens.py)
+QUADRIL = .16  # altura do pivo do corpo: origem do modelo
+
+
+def no_torso(a, z, off):
+    """Ponto do tronco (a: 0 = frente, 90 = lado, 180 = costas) e a normal para fora."""
+    for (z0, x0, y0), (z1, x1, y1) in zip(TORSO, TORSO[1:]):
+        if z <= z1:
+            break
+    t = (z - z0) / (z1 - z0)
+    rx, ry, a = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, math.radians(a)
+    n = Vector((math.sin(a) / rx, -math.cos(a) / ry, max(0, (z - .43) * 90))).normalized()
+    return Vector((rx * math.sin(a), -ry * math.cos(a), z - QUADRIL)) + n * off, n
+
+
 def bolsa():
-    """Bolsinha de couro. Origem no centro; dobradica da aba em cima, atras."""
+    """Bolsa de couro das costas. Origem no pivo do corpo do jogador; body gira pelo fundo, flap pela dobradica
+    (em cima, do lado das costas); straps = alcas em volta dos ombros."""
     raiz = group('bag')
-    n = 20
+    n, y0, z0 = 20, .200, .325 - QUADRIL   # centro da bolsa
+    couro, claro, escuro = '#c08a55', '#e6bd88', '#8a5a3a'
 
     def volta(w, d, z, y=0.0):
         """Retangulo bem arredondado (superelipse)."""
@@ -567,38 +585,53 @@ def bolsa():
         for i in range(n):
             a = 2 * math.pi * i / n
             c, s = math.cos(a), math.sin(a)
-            out.append(Vector((math.copysign(abs(c) ** .62, c) * w, y + math.copysign(abs(s) ** .62, s) * d, z)))
+            out.append(Vector((math.copysign(abs(c) ** .62, c) * w, y0 + y + math.copysign(abs(s) ** .62, s) * d, z0 + z)))
         return out
-    couro, claro, escuro = '#c08a55', '#e6bd88', '#8a5a3a'
-    ps = [loft(couro, [volta(.082, .036, -.095), volta(.106, .052, -.082), volta(.117, .058, -.045), volta(.118, .056, .010),
-                       volta(.112, .050, .070)], cap0=True, top=claro),
-          loft(escuro, [volta(.113, .051, .062), volta(.116, .054, .066), volta(.116, .054, .080), volta(.110, .048, .083),
-                        volta(.102, .042, .080)]),
-          loft('#5a3a2a', [volta(.102, .042, .080), volta(.098, .040, -.005)], top='#7a5038'),
-          loft('#33211b', [volta(.100, .041, .0), volta(.05, .02, -.002)], cap1=True)]
-    # bolsinho da frente e argolas da alca
-    ps += [box('#d6a56e', (.13, .016, .070), (0, -.058, -.048), bevel=.008, top='#edc999')]
-    alca = [((math.cos(a) * .120, .030 + .035 * math.sin(a), .060 + math.sin(a) * .120), .013, .006)
-            for a in [math.pi * i / 10 for i in range(11)]]
-    ps += tubo(escuro, alca, 4, ref=(0, 1, 0))
-    ps += [ball(OURO, .017, (s * .121, .030, .056), seg=5, rings=4) for s in (1, -1)]
-    corpo = part('body', ps, (0, 0, 0), raiz)
+    ps = [loft(couro, [volta(.080, .040, -.112), volta(.106, .056, -.100), volta(.118, .064, -.060), volta(.118, .062, .015),
+                       volta(.108, .054, .088)], cap0=True, top=claro),
+          loft(escuro, [volta(.109, .055, .080), volta(.112, .058, .084), volta(.112, .058, .098), volta(.106, .052, .101),
+                        volta(.098, .046, .098)]),
+          loft('#5a3a2a', [volta(.098, .046, .098), volta(.094, .044, .005)], top='#7a5038'),
+          loft('#33211b', [volta(.096, .045, .01), volta(.05, .02, .008)], cap1=True)]
+    # bolso de fora e bolsinhos dos lados
+    ps += [box('#d6a56e', (.150, .034, .088), (0, y0 + .066, z0 - .056), bevel=.014, top='#edc999'),
+           box(escuro, (.154, .038, .016), (0, y0 + .066, z0 - .016), bevel=.006),
+           ball(OURO, .011, (0, y0 + .087, z0 - .018), seg=5, rings=4)]
+    ps += [ball('#b07a48', (.024, .038, .048), (s * .116, y0, z0 - .060), seg=6, rings=5, top='#d9a468') for s in (1, -1)]
+    corpo = part('body', ps, (0, y0 - .05, z0 - .11), raiz)
 
-    # aba: tampa que sai da dobradica (atras), cobre a boca e cai na frente ate' o meio
-    perfil = [(.050, .080, .108), (.046, .094, .116), (0, .101, .122), (-.050, .097, .122), (-.068, .078, .121),
-              (-.074, .030, .116), (-.075, -.008, .100), (-.074, -.034, .062)]   # y, z, meia largura
+    # aba: sai da dobradica (junto as costas), cobre a boca e desce por fora ate' o bolso
+    perfil = [(-.052, .098, .104), (-.046, .114, .112), (0, .124, .119), (.050, .118, .119), (.070, .096, .118),
+              (.077, .050, .113), (.077, .010, .096), (.075, -.014, .060)]   # y, z, meia largura
     secoes = []
     for i, (y, z, w) in enumerate(perfil):
         a, b = perfil[max(i - 1, 0)], perfil[min(i + 1, len(perfil) - 1)]
         t = Vector((0, b[0] - a[0], b[1] - a[1])).normalized()
-        no = Vector((0, t.z, -t.y))           # para fora: cima e frente
-        secoes.append([Vector((x * w, y, z)) + no * k for x, k in
+        no = Vector((0, -t.z, t.y))           # para fora: cima e tras
+        secoes.append([Vector((x * w, y0 + y, z0 + z)) + no * k for x, k in
                        ((-.94, .007), (-1, .001), (-.94, -.005), (.94, -.005), (1, .001), (.94, .007), (.4, .011), (-.4, .011))])
     ps = [arruma(loft('#a9713f', secoes, cap0=True, cap1=True, top='#d9a468')),
-          box(escuro, (.036, .014, .075), (0, -.084, -.018), bevel=.005),
-          box(OURO, (.060, .016, .044), (0, -.090, -.006), bevel=.007, top='#ffe08a'),
-          box(escuro, (.030, .018, .018), (0, -.092, -.006))]
-    part('flap', ps, (0, .050, .080), corpo)
+          box(escuro, (.034, .014, .070), (0, y0 + .086, z0 + .012), bevel=.005),
+          box(OURO, (.056, .016, .042), (0, y0 + .092, z0 + .018), bevel=.007, top='#ffe08a')]
+    part('flap', ps, (0, y0 - .052, z0 + .098), corpo)
+
+    # alcas: fita que sai de tras, passa por cima do ombro e volta por baixo do braco
+    ps = []
+    for s in (1, -1):
+        cam = [(158, .425), (150, .462), (138, .495), (112, .518), (80, .518), (58, .497), (46, .462), (42, .420), (43, .375),
+               (50, .330), (64, .295), (84, .275), (108, .266), (135, .264), (152, .268)]
+        pts = [no_torso(a, z, .027) for a, z in cam]
+        voltas = []
+        for i, (c, no) in enumerate(pts):
+            t = (pts[min(i + 1, len(pts) - 1)][0] - pts[max(i - 1, 0)][0]).normalized()
+            la = t.cross(no).normalized()
+            w = .017 if i < 9 else .012  # larga no ombro
+            q = [c + la * w - no * .005, c + la * w * .8 + no * .006, c - la * w * .8 + no * .006, c - la * w - no * .005]
+            voltas.append([Vector((v.x * s, v.y, v.z)) for v in q])
+        ps.append(arruma(loft('#a9713f', voltas, cap0=True, cap1=True, top='#c98f5a')))
+        c, no = pts[9]
+        ps.append(ball(OURO, .015, ((c + no * .004).x * s, (c + no * .004).y, c.z), seg=5, rings=4))
+    part('straps', ps, (0, 0, 0), raiz)
     return raiz
 
 

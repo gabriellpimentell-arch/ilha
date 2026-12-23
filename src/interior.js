@@ -111,7 +111,7 @@ export function createInterior(ctx) {
 
   // O GLB pode trazer cor RGB ou RGBA; a sala usa o mesmo formato para não trocar de shader.
   const colorSize = assets.geo('bed').attributes.color?.itemSize ?? 3;
-  buildRoom(scene, colorSize);
+  buildRoom(scene, colorSize, X, Z);
 
   // ---------- móveis ----------
   // Quadros, janelas e capacho ficam fixos, numa malha só.
@@ -301,34 +301,8 @@ export function createInterior(ctx) {
   }
   loadRoom();
 
-  // ---------- luz ----------
-  const hemi = new THREE.HemisphereLight('#fff6e6', '#b98a5a', 2);
-  const sun = new THREE.DirectionalLight('#fff0d2', 1.5);
-  sun.position.set(-2.5, 6, 4.5);
-  sun.castShadow = true;
-  sun.shadow.mapSize.set(1024, 1024);
-  const cam = sun.shadow.camera;
-  cam.left = -4.2; cam.right = 4.2; cam.top = 4; cam.bottom = -4; cam.near = 1; cam.far = 14;
-  sun.shadow.bias = -0.0008;
-  sun.shadow.normalBias = 0.02;
-  sun.shadow.intensity = 0.55;
-  scene.add(hemi, sun, sun.target);
-  const HEMI_DAY = new THREE.Color('#fff6e6'), HEMI_NIGHT = new THREE.Color('#ffc99a');
-  const SUN_DAY = new THREE.Color('#fff0d2'), SUN_NIGHT = new THREE.Color('#ff9f5e');
-
-  const hourNow = () => (ctx.state.minutes / 60) % 24;
-  const nightNow = () => {
-    if (ctx.sky && Number.isFinite(ctx.sky.night)) return ctx.sky.night;
-    const h = hourNow();
-    return h >= 18 || h < 6 ? 1 : 0;
-  };
-
-  function skyColor(h, out) {
-    let i = 1;
-    while (i < SKY.length - 1 && SKY[i][0] < h) i++;
-    const [h0, c0] = SKY[i - 1], [h1, c1] = SKY[i];
-    return out.copy(c0).lerp(c1, clamp((h - h0) / (h1 - h0), 0, 1));
-  }
+  const light = roomLight(ctx, scene, X, Z);
+  const { nightNow } = light;
 
   // ---------- sentar e dormir ----------
   let pose = null;      // { x,y,z,rot } enquanto o jogador está sobre um móvel
@@ -609,7 +583,7 @@ export function createInterior(ctx) {
       start() {
         const p = ctx.player;
         if (active) return true;
-        if (ctx.mode !== 'dentro' || ctx.switching || sleeping || p.busy || ctx.bag?.busy) return false;
+        if (ctx.mode !== 'dentro' || ctx.switching || sleeping || p.busy) return false;
         if (seated) standUp();
         active = true;
         sel = why = drag = null;
@@ -682,13 +656,7 @@ export function createInterior(ctx) {
   let time = 0;
   function update(dt) {
     time += dt;
-    const night = nightNow();
-
-    skyColor(hourNow(), glassMat.color);
-    hemi.color.lerpColors(HEMI_DAY, HEMI_NIGHT, night);
-    hemi.intensity = 2.0 - 0.85 * night;
-    sun.color.lerpColors(SUN_DAY, SUN_NIGHT, night);
-    sun.intensity = 1.5 - 0.8 * night;
+    light.update(glassMat);
 
     lampGlow = damp(lampGlow, lampIsOn() ? 1 : 0, 10, dt);
     bulbMat.color.lerpColors(BULB_OFF, BULB_ON, lampGlow);
@@ -709,7 +677,7 @@ export function createInterior(ctx) {
   }
 
   return {
-    scene,
+    id: 'house', scene, size: { x: X, z: Z },
     bounds: { x0: -X + RADIUS, x1: X - RADIUS, z0: -Z + RADIUS, z1: Z - RADIUS },
     colliders,
     spawn: SPAWN,
@@ -722,6 +690,51 @@ export function createInterior(ctx) {
 
 // ---------- construção ----------
 
+/** Luz de uma sala de 2x por 2z metros: clara de dia, morna à noite. */
+export function roomLight(ctx, scene, x, z) {
+  const hemi = new THREE.HemisphereLight('#fff6e6', '#b98a5a', 2);
+  const sun = new THREE.DirectionalLight('#fff0d2', 1.5);
+  sun.position.set(-2.5, 6, 4.5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  const cam = sun.shadow.camera;
+  cam.left = -x - 1.2; cam.right = x + 1.2; cam.top = z + 1.5; cam.bottom = -z - 1.5; cam.near = 1; cam.far = 14;
+  sun.shadow.bias = -0.0008;
+  sun.shadow.normalBias = 0.02;
+  sun.shadow.intensity = 0.55;
+  scene.add(hemi, sun, sun.target);
+  const HEMI_DAY = new THREE.Color('#fff6e6'), HEMI_NIGHT = new THREE.Color('#ffc99a');
+  const SUN_DAY = new THREE.Color('#fff0d2'), SUN_NIGHT = new THREE.Color('#ff9f5e');
+
+  const hourNow = () => (ctx.state.minutes / 60) % 24;
+  const nightNow = () => {
+    if (ctx.sky && Number.isFinite(ctx.sky.night)) return ctx.sky.night;
+    const h = hourNow();
+    return h >= 18 || h < 6 ? 1 : 0;
+  };
+
+  function skyColor(h, out) {
+    let i = 1;
+    while (i < SKY.length - 1 && SKY[i][0] < h) i++;
+    const [h0, c0] = SKY[i - 1], [h1, c1] = SKY[i];
+    return out.copy(c0).lerp(c1, clamp((h - h0) / (h1 - h0), 0, 1));
+  }
+
+  return {
+    nightNow,
+    /** glass: material do vidro das janelas, que mostra a cor do céu. */
+    update(glass) {
+      const night = nightNow();
+
+      skyColor(hourNow(), glass.color);
+      hemi.color.lerpColors(HEMI_DAY, HEMI_NIGHT, night);
+      hemi.intensity = 2.0 - 0.85 * night;
+      sun.color.lerpColors(SUN_DAY, SUN_NIGHT, night);
+      sun.intensity = 1.5 - 0.8 * night;
+    },
+  };
+}
+
 /** Pinta uma geometria inteira de uma cor (cor por vértice) e tira o que não é usado. */
 function paint(g, hex, size) {
   const c = new THREE.Color(hex);
@@ -733,36 +746,48 @@ function paint(g, hex, size) {
   return g;
 }
 
-/** Piso, paredes, meia-parede e rodapé numa malha só. */
-function buildRoom(scene, colorSize) {
+const HOUSE_LOOK = {
+  floor: 'tabuas', floorColors: ['#d8a56c', '#d09b62', '#dfb07a', '#cc965e'], base: '#7a5033',
+  wall: '#fbf0d9', panel: '#b9cf9c', trim: '#d8a56c', skirt: '#9a6b45',
+};
+
+/** Piso, paredes, meia-parede e rodapé numa malha só. floor: 'tabuas' ou 'ladrilho' (size = lado do ladrilho). */
+export function buildRoom(scene, colorSize, X, Z, look = HOUSE_LOOK) {
   const list = [];
   const box = (hex, w, h, d, x, y, z) => list.push(paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex, colorSize));
+  const plane = (hex, w, d, x, z) => list.push(paint(new THREE.PlaneGeometry(w, d).rotateX(-PI / 2).translate(x, 0, z), hex, colorSize));
 
-  // Base escura (aparece nas frestas e na borda sul) e tábuas em fiadas desencontradas.
-  box('#7a5033', X * 2 + 0.3, 0.2, Z * 2 + 0.15, 0, -0.112, -0.075);
-  const woods = ['#d8a56c', '#d09b62', '#dfb07a', '#cc965e'];
-  const rows = 16, depth = (Z * 2) / rows, gap = 0.014;
-  for (let r = 0; r < rows; r++) {
-    let x = -X;
-    let len = 0.9 + hash(r, 7) * 1.3;
-    for (let k = 0; x < X - 0.01; k++) {
-      if (X - x - len < 0.5) len = X - x;
-      const g = new THREE.PlaneGeometry(len - gap, depth - gap).rotateX(-PI / 2)
-        .translate(x + len / 2, 0, -Z + depth * (r + 0.5));
-      list.push(paint(g, woods[Math.floor(hash(r, k, 3) * woods.length)], colorSize));
-      x += len;
-      len = 1.5 + hash(r, k, 5) * 0.9;
+  // Base escura (aparece nas frestas e na borda sul) e o piso por cima.
+  box(look.base, X * 2 + 0.3, 0.2, Z * 2 + 0.15, 0, -0.112, -0.075);
+  const gap = 0.014, colors = look.floorColors;
+  if (look.floor === 'ladrilho') {
+    const nx = Math.round((X * 2) / look.size), nz = Math.round((Z * 2) / look.size), w = (X * 2) / nx, d = (Z * 2) / nz;
+    for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+      const hex = look.xadrez ? colors[(i + k) % 2] : colors[Math.floor(hash(i, k, 3) * colors.length)];
+      plane(hex, w - gap, d - gap, -X + w * (i + 0.5), -Z + d * (k + 0.5));
+    }
+  } else { // tábuas em fiadas desencontradas
+    const rows = Math.round(Z * 6.4), depth = (Z * 2) / rows;
+    for (let r = 0; r < rows; r++) {
+      let x = -X;
+      let len = 0.9 + hash(r, 7) * 1.3;
+      for (let k = 0; x < X - 0.01; k++) {
+        if (X - x - len < 0.5) len = X - x;
+        plane(colors[Math.floor(hash(r, k, 3) * colors.length)], len - gap, depth - gap, x + len / 2, -Z + depth * (r + 0.5));
+        x += len;
+        len = 1.5 + hash(r, k, 5) * 0.9;
+      }
     }
   }
 
   // Cada camada: cor, altura, centro em y e quanto avança para dentro da sala.
   const T = 0.15;
   const layers = [
-    ['#fbf0d9', WALL_H, WALL_H / 2, 0],      // parede creme
-    ['#b9cf9c', 0.8, 0.4, 0.015],            // meia-parede verde-folha
-    ['#d8a56c', 0.05, 0.82, 0.03],           // friso
-    ['#9a6b45', 0.12, 0.06, 0.035],          // rodapé
-    ['#9a6b45', 0.06, WALL_H + 0.03, 0.02],  // topo
+    [look.wall, WALL_H, WALL_H / 2, 0],
+    [look.panel, 0.8, 0.4, 0.015],
+    [look.trim, 0.05, 0.82, 0.03],
+    [look.skirt, 0.12, 0.06, 0.035],
+    [look.skirt, 0.06, WALL_H + 0.03, 0.02],
   ];
   for (const [hex, h, y, out] of layers) {
     const t = T + out;
@@ -777,7 +802,7 @@ function buildRoom(scene, colorSize) {
 }
 
 /** Junta geometrias numa malha (uma só é usada direto, sem cópia); se os formatos não baterem, usa uma malha por peça. */
-function addMerged(parent, geos, shadow) {
+export function addMerged(parent, geos, shadow) {
   const one = geos.length === 1 ? geos[0] : mergeGeometries(geos);
   for (const g of one ? [one] : geos) {
     const m = new THREE.Mesh(g, toon);
@@ -820,7 +845,7 @@ function createOutline() {
 }
 
 /** Vidro da janela: quatro quadradinhos, deixando a cruz da moldura aparecer. */
-function windowPane(geo) {
+export function windowPane(geo) {
   if (!geo.boundingBox) geo.computeBoundingBox();
   const b = geo.boundingBox;
   const w = (b.max.x - b.min.x) * 0.34, h = (b.max.y - b.min.y) * 0.34;

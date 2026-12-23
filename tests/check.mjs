@@ -15,6 +15,7 @@ import * as itens from '../src/data/items.js';
 import { GOALS } from '../src/data/goals.js';
 import { getDialogue, CONVERSAS } from '../src/data/dialogues.js';
 import { NPCS, ATIVIDADES } from '../src/data/npcs.js';
+import { ROOMS, QUARTER } from '../src/data/rooms.js';
 import { LOOK, LOOK_SLOTS, DEFAULT_LOOK, validLook } from '../src/outfit.js';
 
 const { MAP, OLD_OFFSET } = mapa;
@@ -894,7 +895,7 @@ function checkGoals() {
   const sample = {
     talk: (g, i) => npc(i), shake: () => ({ obj: tree }), sell: () => ({ id: 'fruit', qtd: 1 }),
     terrain: (g) => ({ op: g.filtro?.op ?? 'raise', cx: 5, cz: 5 }), plant: () => ({ obj: tree }),
-    water: () => ({ obj: tree }), enter: () => ({}), sleep: () => ({}), exit: () => ({}),
+    water: () => ({ obj: tree }), enter: () => ({ onde: 'house' }), sleep: () => ({}), exit: () => ({}),
     buy: () => ({ id: 'seed_red', qtd: 1 }), item: () => ({ id: 'fruit', qtd: 1 }), catch: () => ({ id: 'fish_tilapia', novo: true }),
     eat: () => ({ id: 'fruit' }), gift: (g, i) => ({ npc: npc(i).npc, id: 'bouquet' }), prize: () => ({ marco: 'x' }), buff: () => ({ tipo: 'correr' }), room: () => ({ id: 'bed' }), visit: () => ({ ponto: 'vila' }), look: () => ({ ...DEFAULT_LOOK }),
   };
@@ -1162,15 +1163,17 @@ const OBJECTS = [...ONE_CELL, 'fruit', ...Object.keys(BUILDINGS), 'shovel', 'can
 const STALLS = ['stall_fish', 'stall_food', 'fountain'];
 const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plantpot', 'shelf', 'floorlamp', 'picture', 'stove', 'fridge', 'radio', 'wardrobe', 'window', 'doormat'];
 
+const SHOPWARE = [...new Set(Object.values(ROOMS).flatMap((r) => [...r.props, ...r.walls].map((p) => p[0])))].filter((n) => n.startsWith('sala_'));
+
 function checkModels() {
   const budget = {
     player: 4000, ...Object.fromEntries(NPC_IDS.map((n) => [n, 3700])),
     ...Object.fromEntries([...ONE_CELL, 'fruit', ...GEAR, 'shovel', 'can'].map((n) => [n, 500])),
-    tree: 600, palm: 600, pine: 600, bag: 1200, net: 1200, sapling: 250, flower_red: 70, flower_yellow: 70, flower_blue: 70,
+    tree: 600, palm: 600, pine: 600, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, 1400])), net: 1200, sapling: 250, flower_red: 70, flower_yellow: 70, flower_blue: 70,
     ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, STALLS.includes(n) ? 900 : 1800])),
     ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 600])),
   };
-  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS], ['moveis.glb', FURNISH]]) {
+  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS], ['moveis.glb', FURNISH], ['lojas.glb', SHOPWARE]]) {
     const list = readGlb(file);
     const found = list.map((m) => m.name);
     for (const n of names) must(found.includes(n), `falta o modelo ${n}`, file);
@@ -1186,7 +1189,7 @@ function checkModels() {
   }
 
   // Base no chão. Estes têm a origem no centro ou no cabo.
-  const noFloor = ['fruit', 'shovel', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', ...FLIERS, 'picture', 'window'];
+  const noFloor = ['fruit', 'shovel', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', ...FLIERS, 'picture', 'window', ...SHOPWARE.filter((n) => /cartaz|brasao/.test(n))];
   for (const m of models.values()) {
     const b = boxOf(m.pts);
     if (!noFloor.includes(m.name)) must(Math.abs(b.y0) <= 0.02, `base em y=${b.y0.toFixed(3)}, devia ser 0`, m.name);
@@ -1319,7 +1322,8 @@ function checkModels() {
   const purse = models.get('bag');
   if (purse) {
     const b = boxOf(purse.pts), flap = partOf(purse, 'flap');
-    must(b.x1 - b.x0 >= 0.18 && b.x1 - b.x0 <= 0.32, `largura ${f2(b.x1 - b.x0)} m, contrato pede ~0,24`, 'bag');
+    must(b.x1 - b.x0 >= 0.2 && b.x1 - b.x0 <= 0.42, `largura ${f2(b.x1 - b.x0)} m com as alças`, 'bag');
+    must(partOf(purse, 'straps') && boxOf(partOf(purse, 'body').pts).z1 < -0.1, 'a bolsa devia ficar toda atrás das costas, com alças', 'bag');
     must(partOf(purse, 'body') && flap?.parent.name !== undefined, 'faltam as partes body e flap', 'bag');
     if (flap) must(originOf(flap).y >= boxOf(flap.pts).y1 - 0.05, 'dobradiça da aba não está em cima', 'bag');
   }
@@ -1437,6 +1441,54 @@ function flood(bounds, rects, start, r) {
     /** Alguma posição alcançada fica a até d do ponto? */
     near: (x, z, d) => queue.some(([i, k]) => Math.hypot(X(i) - x, Z(k) - z) <= d),
   };
+}
+
+/** Lojas e prefeitura por dentro: nada atravessado, tudo alcançável, dono com caminho livre. */
+function checkRooms() {
+  const inside = Object.keys(BUILDINGS).filter((t) => ['prefeitura', 'loja'].includes(BUILDINGS[t].acao) && !t.startsWith('stall'));
+  must(same(Object.keys(ROOMS).sort(), inside.sort()), `salas: ${Object.keys(ROOMS)}`);
+  for (const [id, room] of Object.entries(ROOMS)) {
+    const { x: X, z: Z } = room.size, R = 0.28, solid = [];
+    const boxes = room.props.map(([model, x, z, turns = 0, w, d]) => {
+      const place = { x, z, y: 0, rot: turns * QUARTER }, box = boxOf(models.get(model).pts, place), pos = `${id} ${model} ${x},${z}`;
+      const out = Math.max(-X - box.x0, box.x1 - X, -Z - box.z0, box.z1 - Z);
+      must(out <= 0.05, `atravessa a parede em ${f2(out)} m`, pos);
+      if (w) {
+        const r = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 };
+        solid.push(r);
+        const foot = boxOf(models.get(model).pts, { ...place, maxY: 0.7 });
+        should(Math.max(r.x0 - foot.x0, foot.x1 - r.x1, r.z0 - foot.z0, foot.z1 - r.z1) <= 0.08, 'passa do colisor', pos);
+      }
+      return { box, pos, flat: !w };
+    });
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+      if (!a.flat && !b.flat) must(overlap(a.box, b.box) <= 0.04, `entra ${f2(overlap(a.box, b.box))} m em ${b.pos}`, a.pos);
+    }));
+    const free = (x, z, r) => Math.abs(x) <= X - r && Math.abs(z) <= Z - r
+      && solid.every((c) => Math.hypot(x - Math.min(c.x1, Math.max(c.x0, x)), z - Math.min(c.z1, Math.max(c.z0, z))) >= r);
+    // a pé, em passos de 5 cm, desde a entrada
+    const seen = new Set(), queue = [[0, Math.round((Z - 1) * 20)]];
+    must(free(0, Z - 1, R), 'entrada tapada', id);
+    while (queue.length) {
+      const [i, k] = queue.pop(), key = `${i},${k}`;
+      if (seen.has(key) || !free(i / 20, k / 20, R)) continue;
+      seen.add(key);
+      queue.push([i + 1, k], [i - 1, k], [i, k + 1], [i, k - 1]);
+    }
+    const near = (x, z, r) => [...seen].some((s) => { const [i, k] = s.split(','); return Math.hypot(i / 20 - x, k / 20 - z) <= r; });
+    must(near(0, Z - 0.33, 0.3), 'saída fora de alcance', id);
+    for (const s of [room.service, ...room.spots]) must(near(s.x, s.z, 0.25), `"${s.label}" fora de alcance`, `${id} ${s.x},${s.z}`);
+    must(near(room.keeper.x, room.keeper.z, 1.6), 'o dono está longe demais do cliente', id);
+    const way = [[0, Z - 0.33], ...room.trail];
+    must(same(room.trail.at(-1), [room.keeper.x, room.keeper.z]), 'o caminho não termina no balcão', id);
+    way.slice(1).forEach(([x, z], i) => {
+      const [a, b] = way[i];
+      for (let t = 0; t <= 1; t += 0.05) must(free(a + (x - a) * t, b + (z - b) * t, 0.2), `o dono atravessa um móvel em ${f2(a + (x - a) * t)},${f2(b + (z - b) * t)}`, id);
+    });
+    must(NPCS.filter((n) => n.agenda.some((a) => a.sala === id)).length === 1, 'devia ter um dono', id);
+  }
+  const mayor = NPCS.find((n) => n.id === 'capivara').agenda;
+  for (let h = 8; h < 18; h++) must(mayor.filter((a) => a.h <= h).at(-1).sala === 'townhall', `às ${h}h o prefeito não está na prefeitura`);
 }
 
 async function checkInterior() {
@@ -1727,6 +1779,7 @@ await section('objetivos', checkGoals);
 await section('diálogos', checkDialogues);
 await section('modelos', checkModels);
 await section('interior', checkInterior);
+await section('salas', checkRooms);
 await section('guarda-roupa', checkLook);
 await section('save', checkSave);
 

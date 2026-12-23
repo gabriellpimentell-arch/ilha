@@ -1,23 +1,23 @@
-// Bolsinha: fica pendurada no quadril e, ao coletar, vem à frente, abre e engole o item.
-// Só o visual: quem dá o item é systems.js. O relógio daqui é próprio: se a ação do jogador for
-// interrompida, a bolsa termina sozinha e ninguém fica travado.
+// Bolsa das costas: ao coletar, abre ali mesmo e o item voa por cima do ombro para dentro.
+// Só o visual: quem dá o item é systems.js. O jogador continua livre o tempo todo.
 import {
-  Box3, CanvasTexture, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, OctahedronGeometry,
+  CanvasTexture, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, OctahedronGeometry,
   PlaneGeometry, Quaternion, SRGBColorSpace, Vector3,
 } from 'three';
-import { clamp, lerp, damp } from './core.js';
+import { clamp, lerp } from './core.js';
 import { curve } from './material.js';
 import { iconURL } from './icons.js';
 
 const TAU = Math.PI * 2;
-// Linha do tempo (s) desde que o jogador começa a ação `bag` (1,1 s, impacto em 0,55).
-const COME = 0.2, OPEN = 0.12, FLY = 0.12, ENTER = 0.55, STAGGER = 0.045, CLOSE = 0.82, LEAVE = 0.88, END = 1.1;
+// Linha do tempo (s) desde que a bolsa começa a abrir.
+const OPEN = 0.1, FLY = 0.12, ENTER = 0.62, STAGGER = 0.06, CLOSE = 0.86, END = 1.1;
 const SLOTS = 6;            // ícones no ar ao mesmo tempo
 const COPIES = 3;           // vários do mesmo item: no máximo 3 desenhos
 const ICON = 0.36;          // m
-const WAIT_MAX = 3;         // s esperando o jogador ficar livre; depois só o ícone voa
-const FLAP_OPEN = -2.3;     // rad
-const HIP_SCALE = 0.72, FRONT_SCALE = 1.2;
+const FLAP_OPEN = 1.9;      // rad: a aba sobe e encosta nas costas
+const LEAN = -0.3;          // rad: a bolsa se inclina para fora e mostra a boca
+const ARCH = 0.7;           // m: passa por cima da cabeça
+const GROW = 1.18;          // aberta, fica um pouco maior
 
 const ease = (k) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
 /** Passa um pouco do ponto e volta. */
@@ -107,32 +107,23 @@ export function createSparks(count = 16) {
   };
 }
 
-// ---------- a bolsinha ----------
+// ---------- a bolsa ----------
 export function createBag(ctx) {
   const { player } = ctx;
-  const body = player.rig.parts.body;
+  const spine = player.rig.parts.body;
 
-  // bolsa > inner (centrada na origem) > modelo
+  // O modelo já vem na posição certa em relação ao corpo: body (saco) > flap (aba), e straps (alças).
   const bag = new Group();
-  let flap = null, mouthY = 0.07, halfD = 0.06;
-  if (ctx.assets.has('bag') && body) {
+  let sack = null, flap = null;
+  if (ctx.assets.has('bag') && spine) {
     const model = ctx.assets.make('bag');
-    const box = new Box3().setFromObject(model);
-    const c = box.getCenter(new Vector3());
-    model.position.set(-c.x, -c.y, -c.z);
-    halfD = (box.max.z - box.min.z) / 2;
-    model.traverse((o) => { o.castShadow = false; });
-    flap = model.userData.parts?.flap ?? null;
-    if (flap) mouthY = flap.position.y - c.y; // a boca fica na altura da dobradiça
+    const { parts } = model.userData;
+    model.traverse((o) => { o.castShadow = o === parts.body; });
+    sack = parts.body;
+    flap = parts.flap;
     bag.add(model);
-    body.add(bag);
+    spine.add(bag);
   }
-  // Lugares no espaço do corpo: quadril (à esquerda, na frente), quadril sentado (de lado) e à frente do peito.
-  const hipOut = halfD * HIP_SCALE + 0.02;
-  const HIP = { p: new Vector3(0.13 + hipOut * 0.6, 0.1, 0.13 + hipOut * 0.8), q: new Quaternion().setFromEuler(new Euler(0, 0.62, 0.08, 'YXZ')) };
-  const SIDE = { p: new Vector3(0.21 + hipOut, 0.13, -0.05), q: new Quaternion().setFromEuler(new Euler(0, 1.6, 0, 'YXZ')) };
-  const FRONT = { p: new Vector3(0, 0.12, 0.15 + halfD * FRONT_SCALE), q: new Quaternion().setFromEuler(new Euler(0.3, 0, 0)) };
-  let side = 0;
 
   // ícones voando (na cena em que o jogador está)
   const fx = new Group();
@@ -146,9 +137,8 @@ export function createBag(ctx) {
     icons.push({ mesh, state: 0, t: 0, delay: 0, spin: 1, from: new Vector3(), pos: new Vector3(), last: new Vector3(), dx: 0, age: 0 });
   }
 
-  const queue = [];         // pedidos à espera: funções que resolvem a promessa
-  let cur = null;           // { t, full, done:[], face, sound }
-  let waited = 0;
+  const queue = [];         // pedidos à espera da vez: funções que resolvem a promessa
+  let cur = null;           // { t, done:[], sound }
   let gulp = 9;             // s desde a última engolida
   let mode = null;
 
@@ -156,9 +146,9 @@ export function createBag(ctx) {
   const play = (name, opts) => ctx.audio?.play?.(name, opts);
 
   function mouth(out) {
-    if (!bag.parent) return out.copy(player.pos).setY(player.pos.y + 0.35);
-    bag.updateWorldMatrix(true, false);
-    return out.set(0, mouthY, 0).applyMatrix4(bag.matrixWorld);
+    if (!flap || !bag.visible) return out.copy(player.pos).setY(player.pos.y + 0.35);
+    sack.updateWorldMatrix(true, false);
+    return out.copy(flap.position).setZ(flap.position.z - 0.05).applyMatrix4(sack.matrixWorld); // a boca, atrás da dobradiça
   }
 
   function collect(id, n = 1, from = null) {
@@ -186,41 +176,20 @@ export function createBag(ctx) {
   }
 
   // ---------- começo e fim ----------
-  /** O jogador pode parar para abrir a bolsa? Se não, só o ícone voa. */
-  function canStop() {
-    return !player.busy && !player.locked && !player.rig.playing && !ctx.switching && !ctx.ui?.isOpen
-      && !ctx.fishing?.active;
-  }
-  function start(full) {
-    const face = player.facing;
-    if (full) {
-      player.act('bag');
-      player.lookAt(player.pos.x, player.pos.z + 1); // a câmera fica sempre ao sul
-    }
-    cur = { t: 0, full, done: queue.splice(0), face, sound: 0 };
-    waited = 0;
+  function start() {
+    cur = { t: 0, done: queue.splice(0), sound: 0 };
     let k = 0;
     for (const it of icons) if (it.state === 1) {
       it.state = 2;
       it.t = 0;
-      it.delay = k++ * STAGGER; it.last.copy(it.pos);
+      it.delay = k++ * STAGGER;
+      it.last.copy(it.pos);
       it.from.x += it.dx;
       it.from.y += 0.45;
     }
   }
-  /** Solta o jogador (se ainda estiver com a bolsa) e o vira de volta para onde olhava. */
-  function release() {
-    if (!cur?.full) return;
-    cur.full = false;
-    const mine = player.rig.playing === 'bag';
-    if (mine) player.rig.stop();
-    if ((mine || !player.busy) && !player.locked && player.facing === 0) {
-      player.lookAt(player.pos.x + Math.sin(cur.face), player.pos.z + Math.cos(cur.face));
-    }
-  }
   function finish() {
     const { done } = cur;
-    release();
     cur = null;
     for (const ok of done) ok(true);
   }
@@ -247,7 +216,7 @@ export function createBag(ctx) {
       it.t += dt;
       it.age += dt;
       const grown = ICON * back(it.age / 0.28, 2.2);
-      if (it.state === 1) { // salta do lugar e flutua até o jogador ficar livre
+      if (it.state === 1) { // salta do lugar e flutua até a bolsa ficar livre
         const k = clamp(it.t / 0.28, 0, 1);
         it.pos.set(it.from.x + it.dx * k, it.from.y + 0.45 * back(k) + 0.03 * Math.sin(it.t * 5), it.from.z);
         drawIcon(it, grown, 0.12 * Math.sin(it.t * 4) * it.spin);
@@ -258,7 +227,8 @@ export function createBag(ctx) {
         it.state = 0;
         it.mesh.visible = false;
         gulp = 0;
-        sparks.burst(it.pos.x, it.pos.y, it.pos.z, 7);
+        sparks.burst(it.pos.x, it.pos.y + 0.1, it.pos.z, 7);
+        if (!player.rig.playing) player.rig.mood({ eyes: 'feliz', mouth: 'risada', cheeks: 'forte' }, 0.8);
         play('pickup', { vol: 0.5, pitch: 1.25 });
         continue;
       }
@@ -266,60 +236,44 @@ export function createBag(ctx) {
       v2.lerpVectors(it.last, it.from, back(it.t / 0.2)); // termina o salto se a bolsa começou antes
       mouth(v1);
       it.pos.lerpVectors(v2, v1, e);
-      it.pos.y += 4 * 0.5 * k * (1 - k);
-      it.mesh.material.depthTest = k > 0.85; // no fim, some atrás da borda da bolsa
+      it.pos.y += 4 * ARCH * k * (1 - k);
+      it.mesh.material.depthTest = k > 0.72; // no fim, some atrás da cabeça e da borda da bolsa
       drawIcon(it, grown * lerp(1, 0.3, ease((k - 0.55) / 0.45)), it.spin * (0.12 * Math.sin(it.t * 4) * (1 - k) - 1.5 * k));
     }
   }
 
   function poseBag(dt) {
-    if (!bag.parent) return;
-    const t = cur ? cur.t : END;
-    const resting = player.rig.playing === 'sit' || player.rig.playing === 'sleep';
-    side = damp(side, resting ? 1 : 0, 12, dt);
-    const w = cur?.front ? (t < LEAVE ? back(t / COME, 1.2) : 1 - ease((t - LEAVE) / (END - LEAVE))) : 0;
-    v1.lerpVectors(HIP.p, SIDE.p, side);
-    bag.position.lerpVectors(v1, FRONT.p, w);
-    const arch = Math.sin(clamp(w, 0, 1) * Math.PI); // passa por fora do corpo, sem atravessar
-    bag.position.z += 0.05 * arch;
-    bag.position.y += 0.03 * arch;
-    quat.slerpQuaternions(HIP.q, SIDE.q, side);
-    bag.quaternion.slerpQuaternions(quat, FRONT.q, clamp(w, 0, 1));
-    // engolida: incha e volta
-    gulp += dt;
-    const g = gulp < 0.6 ? Math.exp(-8 * gulp) * Math.cos(gulp * 22) : 0;
-    const s = lerp(HIP_SCALE, FRONT_SCALE, w);
-    bag.scale.set(s * (1 + 0.2 * g), s * (1 - 0.16 * g), s * (1 + 0.2 * g));
-    if (!flap) return;
+    if (!sack) return;
+    const { playing } = player.rig;
+    bag.visible = playing !== 'sit' && playing !== 'sleep'; // tira das costas para sentar e deitar
     let open = 0;
     if (cur) {
-      open = t < CLOSE ? back((t - OPEN) / 0.22, 2.4) : 1 - ease((t - CLOSE) / 0.1);
+      const { t } = cur;
+      open = t < CLOSE ? back((t - OPEN) / 0.22, 2.2) : 1 - ease((t - CLOSE) / 0.1);
       const c = t - CLOSE - 0.1; // quiquinho ao bater
       if (c > 0) open += 0.14 * Math.exp(-14 * c) * Math.abs(Math.sin(c * 28));
     }
     flap.rotation.x = FLAP_OPEN * open;
+    sack.rotation.x = LEAN * open;
+    // engolida: incha e volta
+    gulp += dt;
+    const g = gulp < 0.6 ? Math.exp(-8 * gulp) * Math.cos(gulp * 22) : 0;
+    const s = lerp(1, GROW, open);
+    sack.scale.set(s * (1 + 0.2 * g), s * (1 - 0.16 * g), s * (1 + 0.2 * g));
   }
 
   function update(dt) {
-    if (mode !== ctx.mode) {
+    if (mode !== sceneNow()) {
       if (mode !== null) flush();
-      mode = ctx.mode;
-      sceneNow().add(fx);
+      mode = sceneNow();
+      mode.add(fx);
     }
-    if (!cur && queue.length) {
-      waited += dt;
-      const { playing } = player.rig;
-      const resting = playing === 'sit' || playing === 'sleep';
-      if (canStop()) start(true);
-      else if (!player.busy || resting || waited > WAIT_MAX) start(false);
-      if (cur) cur.front = cur.full;
-    } else if (cur) {
+    if (!cur && queue.length) start();
+    else if (cur) {
       cur.t += dt;
       const { t } = cur;
       if (cur.sound === 0 && t >= OPEN) { cur.sound = 1; play('bag_open'); }
       if (cur.sound === 1 && t >= CLOSE) { cur.sound = 2; play('bag_close'); }
-      // Já guardou: quem quer andar não precisa esperar a aba fechar.
-      if (cur.full && t >= CLOSE && Math.hypot(ctx.input?.x || 0, ctx.input?.z || 0) > 0.15) release();
       if (t >= END) finish();
     }
     poseBag(dt);

@@ -87,14 +87,14 @@ export const GOALS = [
   {
     id: 'falar_prefeito',
     titulo: 'Conheça o prefeito',
-    dica: 'O Prefeito Barnabé costuma ficar na praça ou na prefeitura. Toque em Agir (E) para falar.',
+    dica: 'O Prefeito Barnabé atende dentro da prefeitura, ao norte da praça, das 7h às 19h. Entre e toque em Agir (E).',
     evento: 'talk', filtro: { 'npc.id': 'capivara' }, alvo: 1,
     premio: { inv: { isca: 5 } },
   },
   {
     id: 'comprar_vila',
     titulo: 'Faça compras na vila',
-    dica: 'Vá ao balcão de uma loja ou barraquinha da vila e toque em Agir (E).',
+    dica: 'Entre numa loja da vila, ou vá a uma barraquinha, e toque em Agir (E) no balcão.',
     evento: 'buy', filtro: { loja: LOJAS_VILA }, alvo: 1,
     premio: { coins: 40 },
   },
@@ -109,7 +109,7 @@ export const GOALS = [
     id: 'entrar_em_casa',
     titulo: 'Conheça sua casinha',
     dica: 'Vá até a porta da sua casa e toque em Agir (E).',
-    evento: 'enter', alvo: 1,
+    evento: 'enter', filtro: { onde: 'house' }, alvo: 1,
     premio: { inv: { lamp: 1 } },
   },
   {

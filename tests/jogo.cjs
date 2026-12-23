@@ -154,12 +154,30 @@ async function abrir({ antes = {}, vivo = false, ...opcoes } = {}) {
     /** Texto do que Agir faria e aperta E. */
     async agir() {
       await j.passo(0.15);
-      const dica = await page.evaluate(() => (T.visivel('#dica') ? document.getElementById('dicaTexto').textContent : ''));
+      const dica = await page.evaluate(() => (!document.getElementById('dica').hidden ? document.getElementById('dicaTexto').textContent : ''));
       await page.keyboard.press('KeyE');
       await j.passo(0.2);
       return dica;
     },
     titulo: () => page.evaluate(() => (!document.getElementById('fundo').hidden ? document.getElementById('titulo').textContent : '')),
+    /** Entra no prédio pela porta e para diante do balcão. */
+    async entrar(tipo) {
+      await page.evaluate((t) => { const { door } = __jogo.world.building(t); T.ir(door.cx, door.cz, Math.PI); }, tipo);
+      await j.passo(0.3);
+      await page.evaluate((t) => { // um vizinho passeando na porta não atrapalha o teste
+        const c = __jogo;
+        if (!document.getElementById('dicaTexto').textContent.includes('entrar')) c.enterRoom(t); else c.interact.act();
+      }, tipo);
+      deve(await j.ate((c) => c.mode === 'dentro' && !c.switching && !c.ui.isOpen, 4) >= 0, `não entrou em ${tipo}`);
+      deve(await page.evaluate(() => __jogo.interior.id) === tipo, `entrou em outro lugar, não em ${tipo}`);
+      await page.evaluate(() => { __jogo.player.teleport(0, -0.12, Math.PI); });
+      await j.passo(0.3);
+    },
+    async sair() {
+      await page.evaluate(() => { const { exit } = __jogo.interior; __jogo.player.teleport(exit.x, exit.z, 0); });
+      const dica = await j.agir();
+      deve(await j.ate((c) => c.mode === 'fora' && !c.switching && !c.ui.isOpen, 4) >= 0, `não saiu (dica: "${dica}")`);
+    },
     /** Clica num botão visível pelo texto exato ou começo dele. */
     async botao(texto, dentro = '#janela') {
       await page.locator(`${dentro} button:visible`).filter({ hasText: new RegExp(`^\\s*${texto}`) }).first().click();
@@ -322,9 +340,9 @@ const CENARIOS = {
       await j.page.keyboard.press('Space');
       for (let k = 0; k < 14; k++) {
         await j.passo(0.1);
-        const b = await j.js(() => ({ busy: __jogo.bag.busy, bag: __jogo.player.rig.playing === 'bag', id: Object.keys(__jogo.state.inv)[0] }));
+        const b = await j.js(() => ({ busy: __jogo.bag.busy, bag: __jogo.bag.busy, id: Object.keys(__jogo.state.inv)[0] }));
         pego = b.id ?? pego;
-        if (b.bag && !abriu) { abriu = true; await j.passo(0.3); await j.foto('04-bolsa'); }
+        if (b.bag && !abriu) { await j.passo(0.3); abriu = await j.js(() => { let f; __jogo.player.group.traverse((o) => { if (o.name === 'flap') f = o; }); return f.rotation.x > 1; }); await j.foto('04-bolsa'); }
       }
       if (!pego) await j.passo(0.6);
     }
@@ -423,16 +441,18 @@ const CENARIOS = {
     await j.js(() => { __jogo.state.minutes = 600; });
     const lista = await j.js(() => {
       const w = __jogo.world, caixa = w.objects.find((o) => o.type === 'sellbox');
-      return [...w.buildings.filter((b) => b.def.acao === 'loja').map((b) => [b.def.loja, b.door.cx, b.door.cz]), ['lojinha', caixa.cx, caixa.cz + 1]];
+      return [...w.buildings.filter((b) => b.def.acao === 'loja').map((b) => [b.def.loja, b.door.cx, b.door.cz, __jogo.rooms.has(b.obj.type) && b.obj.type]), ['lojinha', caixa.cx, caixa.cz + 1]];
     });
     deve(lista.length === 6, `${lista.length} lojas no mapa`);
     const ruins = [];
     // prêmio de objetivo também dá moedas: contamos pelos eventos da loja
     await j.js(() => { T.loja = []; for (const e of ['buy', 'sell']) __jogo.events.on(e, (d) => T.loja.push(`${e} ${d.qtd}`)); });
-    for (const [id, cx, cz] of lista) {
+    for (const [id, cx, cz, sala] of lista) {
       try {
         await j.js(([x, z]) => { __jogo.state.coins = 1000; T.loja.length = 0; T.ir(x, z, Math.PI); }, [cx, cz]);
+        if (sala) { await j.entrar(sala); await j.foto(`06-sala-${id}`); }
         const dica = await j.agir();
+        if (sala) deve(dica.startsWith('Conversar com'), `ninguém atende (dica: "${dica}")`);
         if (await j.vis('#conversa')) await j.conversar(/Ver a loja/);
         await j.passo(0.2);
         deve(await j.titulo(), `E em ${cx},${cz} não abriu nada (dica: "${dica}")`);
@@ -445,6 +465,7 @@ const CENARIOS = {
       } catch (e) { ruins.push(`${id}: ${e.message.split('\n')[0]}`); }
       await j.page.keyboard.press('Escape');
       await j.passo(0.3);
+      if (sala) await j.sair();
     }
     deve(!ruins.length, ruins.join('; '));
     await j.livre('depois das lojas');
@@ -456,10 +477,12 @@ const CENARIOS = {
     await j.js(() => {
       const c = __jogo;
       for (const id of ['fish_sardinha', 'fish_tilapia', 'bicho_sapo', 'bicho_pato']) c.systems.addCatch(id);
-      const { door } = c.world.building('townhall');
-      T.ir(door.cx, door.cz, Math.PI);
+      c.state.minutes = 600;
     });
-    await j.agir();
+    await j.passo(1);
+    await j.entrar('townhall');
+    const dica = await j.agir();
+    deve(dica === 'Conversar com Prefeito Barnabé', `o prefeito não está na mesa (dica: "${dica}")`);
     if (await j.vis('#conversa')) await j.conversar(/coleção/);
     await j.passo(0.2);
     deve(await j.titulo() === 'Coleção', `abriu "${await j.titulo()}"`);
@@ -473,15 +496,62 @@ const CENARIOS = {
     return j;
   },
 
+  /** Expediente: o dono chega e vai embora pela porta, e fora do horário o balcão continua servindo. */
+  async expediente() {
+    const j = await abrir();
+    const dono = () => j.js(() => { const n = __jogo.npcs.list.find((o) => o.id === 'coruja'); return { sala: n.sala, x: n.pos.x, z: n.pos.z, staff: __jogo.interior.staff?.id }; });
+    await j.js(() => { __jogo.state.minutes = 17 * 60 + 50; });
+    await j.passo(1);
+    await j.entrar('pharmacy');
+    deve((await dono()).staff === 'coruja', 'a farmacêutica não está no balcão às 17h50');
+    await j.js(() => { __jogo.player.teleport(-1.2, 1.3, 0); __jogo.state.minutes = 18 * 60; });
+    await j.passo(1);
+    const saindo = await dono();
+    deve(saindo.sala === 'pharmacy' && !saindo.staff && saindo.x > 0.3, `não saiu andando: ${JSON.stringify(saindo)}`);
+    await j.foto('16-saindo');
+    deve(await j.ate((c) => !c.npcs.list.find((o) => o.id === 'coruja').sala, 8) >= 0, 'não chegou à porta');
+    deve(await j.js(() => { const c = __jogo, n = c.npcs.list.find((o) => o.id === 'coruja'); return n.group.parent === c.scene && c.world.h(T.cel(n.pos.x), T.cel(n.pos.z)) > 0; }), 'não voltou para o mapa');
+    // sem ninguém: o cliente se serve
+    await j.js(() => { __jogo.player.teleport(0, -0.12, Math.PI); });
+    const dica = await j.agir();
+    deve(await j.titulo() === 'Farmacinha', `balcão vazio não abriu a loja (dica: "${dica}")`);
+    await j.page.keyboard.press('Escape');
+    await j.passo(0.3);
+    // com o jogador dentro, a dona chega andando de manhã
+    await j.js(() => { __jogo.player.teleport(-1.2, 1.3, 0); __jogo.state.minutes = 1440 + 7 * 60 + 25; });
+    let chegou = -1, viu = false;
+    for (let t = 0; t < 60 && chegou < 0; t++) {
+      await j.passo(1);
+      const d = await dono();
+      if (d.sala && !d.staff) viu = true;
+      if (d.staff) chegou = t;
+    }
+    deve(chegou >= 0, 'a dona não voltou ao balcão em 60 s');
+    deve(viu, 'a dona apareceu no balcão sem entrar pela porta');
+    await j.sair();
+    await j.livre('depois da farmácia');
+    deve(await j.js(() => { const { door } = __jogo.world.building('pharmacy'), p = __jogo.player.pos; return Math.hypot(p.x - T.X(door.cx), p.z - T.X(door.cz)) < 2.5; }), 'saiu em outra porta');
+    // "Voltar para casa" funciona de dentro de uma loja; e recarregar lá dentro também
+    await j.entrar('townhall');
+    await j.js(() => { __jogo.goHome(); });
+    deve(await j.ate((c) => c.mode === 'fora' && !c.switching && !c.ui.isOpen, 4) >= 0, 'Voltar para casa falhou na prefeitura');
+    await j.entrar('grocer');
+    await j.recarregar();
+    deve(await j.js(() => { const { door } = __jogo.world.building('grocer'), p = __jogo.player.pos; return __jogo.mode === 'fora' && Math.hypot(p.x - T.X(door.cx), p.z - T.X(door.cz)) < 1; }), 'recarregar na loja não voltou à porta dela');
+    await j.livre('depois de recarregar');
+    return j;
+  },
+
   async conversas() {
     const j = await abrir();
     await j.js(() => { __jogo.state.minutes = 600; });
     const ruins = [];
     for (const id of NPCS) {
       try {
-        const perto = await j.js(async (npc) => {
+        let perto = await j.js(async (npc) => {
           const c = __jogo, n = c.npcs.list.find((o) => o.id === npc);
           if (!n) return 'não existe';
+          if (n.sala) return `sala ${n.sala}`;
           for (let i = 0; i < 12; i++) {
             const cx = T.cel(n.pos.x), cz = T.cel(n.pos.z), w = c.world;
             const v = [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]].map(([x, z]) => [cx + x, cz + z]).filter(([x, z]) => w.canStep(cx, cz, x, z) && !w.blocked(x, z)).find((_, k, l) => k === i % l.length);
@@ -492,6 +562,8 @@ const CENARIOS = {
           }
           return `dica: "${document.getElementById('dicaTexto').textContent}"`;
         }, id);
+        const sala = perto.startsWith('sala ') && perto.slice(5);
+        if (sala) { await j.entrar(sala); perto = ''; }
         deve(!perto, perto);
         deve(await j.js((n) => __jogo.npcs.list.find((o) => o.id === n).rig.group.visible, id), 'está invisível de perto');
         await j.page.keyboard.press('KeyE');
@@ -502,6 +574,7 @@ const CENARIOS = {
         await j.passo(0.2);
         const s = await j.js((n) => ({ dia: __jogo.state.talkedDay[n], amizade: __jogo.state.friendship[n], preso: __jogo.player.locked }), id);
         deve(s.dia === 1 && s.amizade > 0 && !s.preso, `depois da conversa: ${JSON.stringify(s)}`);
+        if (sala) await j.sair();
       } catch (e) {
         ruins.push(`${id}: ${e.message.split('\n')[0]}`);
         await j.conversar(/./).catch(() => {});

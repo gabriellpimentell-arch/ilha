@@ -661,7 +661,7 @@ export function createUI(ctx) {
   let holding = null; // seta apertada: { dx, dz, t }
 
   function startEdit() {
-    if (!inside() || editing || talk || win || veil.active || ctx.switching || ctx.player.busy) return;
+    if (!inside() || !ctx.interior.edit || editing || talk || win || veil.active || ctx.switching || ctx.player.busy) return;
     if (ctx.player.rig.playing === 'sleep') return;
     releaseTouch();
     ctx.interior.edit.onChange = drawEditor;
@@ -761,7 +761,7 @@ export function createUI(ctx) {
 
     if (changed('place', inside())) {
       $('ferragem').hidden = inside();
-      $('btEditar').hidden = !inside();
+      $('btEditar').hidden = !inside() || !ctx.interior.edit; // só a sua casa
       if (inside()) panelOpen = false;
     }
     if (changed('panel', panelOpen)) {

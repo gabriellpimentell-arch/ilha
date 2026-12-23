@@ -1,5 +1,6 @@
 // Construções que ocupam várias células. (cx,cz) = canto noroeste; a frente é sempre +Z.
 // w x d: pegada em células. porta: coluna da porta ou balcão (0..w-1); a célula de uso é (cx+porta, cz+d).
+// As que têm sala em data/rooms.js atendem do lado de dentro.
 // loja: id em SHOPS (data/items.js). acao: 'casa' | 'loja' | 'prefeitura' | 'bater' | null.
 export const BUILDINGS = {
   house: { w: 5, d: 4, porta: 2, nome: 'Sua casa', acao: 'casa' },

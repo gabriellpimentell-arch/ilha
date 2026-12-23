@@ -60,7 +60,7 @@ export function createInteract(ctx) {
 
   /** Está no meio de algo que não pode ser interrompido? */
   function blocked() {
-    if (talking || ui.isOpen || player.busy || ctx.switching || ctx.bag?.busy || fishing()) return true;
+    if (talking || ui.isOpen || player.busy || ctx.switching || fishing()) return true;
     if (!player.locked) return false;
     return !(ctx.mode === 'dentro' && seated()); // no sofá, E serve para levantar
   }
@@ -104,7 +104,7 @@ export function createInteract(ctx) {
     if (ctx.mode === 'dentro') { findInside(); return; }
     if (seated()) { target = { label: 'Levantar', run: standUp }; return; }
 
-    for (const n of ctx.npcs.list) consider(n.pos.x, n.pos.z, NPC_REACH, `Conversar com ${n.data.nome}`, () => talkTo(n));
+    for (const n of ctx.npcs.list) if (!n.sala) consider(n.pos.x, n.pos.z, NPC_REACH, `Conversar com ${n.data.nome}`, () => talkTo(n));
     for (const b of world.buildings) considerBuilding(b);
     const [cx, cz] = player.cell();
     for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) considerObject(world.objectAt(x, z));
@@ -119,12 +119,12 @@ export function createInteract(ctx) {
     return false;
   }
 
-  function considerBuilding({ def, door }) {
+  function considerBuilding({ obj: { type }, def, door }) {
     if (!def.acao || !door) return;
     const add = (label, run) => consider(cellX(door.cx), cellZ(door.cz) - 0.5, DOOR_REACH, label, run);
     if (def.acao === 'casa') add('Entrar', () => ctx.enterHouse());
+    else if (ctx.rooms.has(type)) add(`${def.nome}: entrar`, () => ctx.enterRoom(type));
     else if (def.acao === 'loja') add(`${def.nome}: ver a loja`, () => ctx.shop.open(def.loja));
-    else if (def.acao === 'prefeitura') add('Ver a coleção', () => ui.collection());
     else if (def.acao === 'bater') {
       add('Bater na porta', () => {
         ctx.audio.play('step_madeira', { pitch: 1.4 });
@@ -142,6 +142,8 @@ export function createInteract(ctx) {
       best = d;
       return true;
     };
+    const npc = ctx.npcs.nearest(x, z, NPC_REACH);
+    if (npc) { best = Math.hypot(npc.pos.x - x, npc.pos.z - z) - 0.5; target = { label: `Conversar com ${npc.data.nome}`, run: () => talkTo(npc) }; }
     for (const it of ctx.interior.interactables) if (near(it)) target = { label: it.label, run: () => it.run() };
     if (!seated() && near(ctx.interior.exit)) target = { label: 'Sair', run: () => ctx.leaveHouse() };
   }
@@ -179,13 +181,14 @@ export function createInteract(ctx) {
   /** De costas para a câmera o jogador taparia o vizinho: dá um passinho e fica ao lado dele. */
   let aside = null; // { x0, z0, x, z, k, done }: passinho em curso, no tempo do jogo
   async function stepAside(npc) {
+    if (npc.sala) return; // tem um balcão no meio
     const { pos } = player, dx = pos.x - npc.pos.x, dz = pos.z - npc.pos.z;
     if (Math.abs(dx) > Math.abs(dz) * 1.2) return;
     const own = player.cell(), near = dx < 0 ? -1 : 1;
     const free = (x, z) => {
       const c = [toCell(x), toCell(z)];
       return world.path(...own, ...c, 60) && world.topY(...c) === world.topY(...own)
-        && !ctx.npcs.list.some((n) => n !== npc && Math.hypot(n.pos.x - x, n.pos.z - z) < 0.6);
+        && !ctx.npcs.list.some((n) => n !== npc && !n.sala && Math.hypot(n.pos.x - x, n.pos.z - z) < 0.6);
     };
     for (const side of [near, -near]) {
       const x = npc.pos.x + side * 0.95, z = npc.pos.z + 0.3;
@@ -256,7 +259,7 @@ export function createInteract(ctx) {
 
   // ---------- usar itens da mochila ----------
   const giftKey = (npc) => `presente:${npc.id}`;
-  const npcNear = () => (ctx.mode === 'fora' ? ctx.npcs.nearest(player.pos.x, player.pos.z, GIFT_REACH) : null);
+  const npcNear = () => ctx.npcs.nearest(player.pos.x, player.pos.z, GIFT_REACH);
 
   /** Vizinho que receberia este item agora, ou null (1 presente por vizinho por dia). */
   function giftFor(id) {
@@ -273,7 +276,7 @@ export function createInteract(ctx) {
     };
     const item = ITEMS[id];
     if (!item) return no('Isso não dá para usar.');
-    if (talking || ctx.switching || player.busy || ctx.bag?.busy) return no('Um instante...');
+    if (talking || ctx.switching || player.busy) return no('Um instante...');
     if (fishing()) ctx.fishing.cancel();
 
     const npc = giftFor(id);

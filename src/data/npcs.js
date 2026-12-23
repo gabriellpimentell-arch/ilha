@@ -27,6 +27,7 @@ const BALCAO = ['atender', 'atender', 'atender', 'acenar'];
  * agenda: vale a partir da hora `h` até o próximo item (em ordem crescente; o último atravessa
  * a madrugada). `fazer`: lista de atividades sorteadas. `ou`: variação usada em alguns dias.
  * `posto`: fica parado no ponto (lojistas; saem 7h30 para abrir às 8h). `pontual`: sem atraso sorteado.
+ * `sala`: entra no prédio (data/rooms.js) e atende lá dentro.
  * `naMao`: modelo que carrega o tempo todo nesse item.
  * `corre`: anda sempre correndo. `loja`: id em SHOPS.
  */
@@ -80,12 +81,8 @@ export const NPCS = [
     casa: 'casaCapivara',
     surpresas: ['acenar', 'cheirar', 'sentar'],
     agenda: [
-      { h: 7, ponto: 'prefeitura', fazer: ['atender', 'acenar', 'passear'], pontual: true },
-      { h: 10, ponto: 'vila', fazer: ['conversar', 'acenar', 'passear', 'atender'] },
-      { h: 12, ponto: 'lanches', fazer: ['conversar', 'passear', 'sentar'] },
-      { h: 13.5, ponto: 'prefeitura', fazer: ['atender', 'acenar', 'passear'] },
-      { h: 16, ponto: 'vila', fazer: ['conversar', 'conversar', 'acenar', 'passear'], ou: { ponto: 'praca', fazer: ['conversar', 'acenar', 'passear'] } },
-      { h: 18, ponto: 'prefeitura', fazer: ['atender', 'passear'] },
+      { h: 7, ponto: 'prefeitura', sala: 'townhall', pontual: true, fazer: ['atender'] },
+      { h: 19, ponto: 'vila', fazer: ['conversar', 'conversar', 'acenar', 'passear'] },
       { h: 20, ponto: 'casaCapivara', fazer: ['sentar', 'acenar', 'passear'] },
       { h: 22, ponto: 'casaCapivara', fazer: ['dormir'] },
     ],
@@ -118,7 +115,7 @@ export const NPCS = [
     loja: 'farmacia',
     surpresas: ['cheirar', 'olharMar', 'acenar'],
     agenda: [
-      { h: 7.5, ponto: 'farmacia', posto: true, fazer: BALCAO },
+      { h: 7.5, ponto: 'farmacia', sala: 'pharmacy', posto: true, fazer: BALCAO },
       { h: 18, ponto: 'bosque', pontual: true, fazer: ['passear', 'cheirar', 'passear'], ou: { ponto: 'lago', fazer: ['olharMar', 'passear'] } },
       { h: 20.5, ponto: 'casaCoruja', fazer: ['passear', 'sentar', 'acenar'] }, // fica acordada até tarde
       { h: 23.5, ponto: 'casaCoruja', fazer: ['dormir'] },
@@ -136,7 +133,7 @@ export const NPCS = [
     surpresas: ['acenar', 'sentar', 'cheirar'],
     agenda: [
       { h: 6, ponto: 'casaOvelha', fazer: ['regar', 'cheirar', 'passear'] },
-      { h: 7.5, ponto: 'floricultura', posto: true, fazer: BALCAO },
+      { h: 7.5, ponto: 'floricultura', sala: 'florist', posto: true, fazer: BALCAO },
       { h: 18, ponto: 'lago', pontual: true, fazer: ['cheirar', 'regar', 'passear', 'olharMar'], ou: { ponto: 'jardim', fazer: ['cheirar', 'regar', 'passear'] } },
       { h: 20, ponto: 'casaOvelha', fazer: ['cheirar', 'sentar', 'passear'] },
       { h: 21.5, ponto: 'casaOvelha', fazer: ['dormir'] },
@@ -154,7 +151,7 @@ export const NPCS = [
     surpresas: ['acenar', 'cheirar', 'sentar'],
     agenda: [
       { h: 5.5, ponto: 'casaPorco', fazer: ['passear', 'acenar', 'regar'] },
-      { h: 7.5, ponto: 'hortifruti', posto: true, fazer: ['atender', 'atender', 'acenar'] },
+      { h: 7.5, ponto: 'hortifruti', sala: 'grocer', posto: true, fazer: ['atender', 'atender', 'acenar'] },
       { h: 18, ponto: 'vila', pontual: true, fazer: ['conversar', 'conversar', 'sentar', 'passear'] },
       { h: 20, ponto: 'casaPorco', fazer: ['sentar', 'passear'] },
       { h: 21, ponto: 'casaPorco', fazer: ['dormir'] },

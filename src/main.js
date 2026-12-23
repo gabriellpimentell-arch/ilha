@@ -19,6 +19,7 @@ import { createCritters } from './critters.js';
 import { createShop } from './shop.js';
 import { createProgress } from './progress.js';
 import { createInterior } from './interior.js';
+import { createRooms } from './rooms.js';
 import { createInteract } from './interact.js';
 import { createBag } from './bag.js';
 import { createFishing } from './fishing.js';
@@ -102,7 +103,7 @@ async function start() {
   ctx = {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(35, 1, 0.5, 150), renderer, assets,
     state, events: makeEvents(), mode: 'fora', input: { x: 0, z: 0, run: false, use: false },
-    switching: false, enterHouse, leaveHouse, goHome,
+    switching: false, enterHouse, enterRoom, leaveHouse, goHome,
   };
   resize();
 
@@ -117,11 +118,13 @@ async function start() {
   ctx.player = createPlayer(ctx);
   if (!ctx.player.group.parent) ctx.scene.add(ctx.player.group);
   ctx.cam = createCam(ctx);
+  ctx.rooms = createRooms(ctx); // antes dos vizinhos: alguns já começam no balcão
   ctx.npcs = createNpcs(ctx);
   ctx.critters = createCritters(ctx);
   ctx.shop = createShop(ctx);
   ctx.progress = createProgress(ctx);
-  ctx.interior = createInterior(ctx);
+  ctx.home = createInterior(ctx);
+  ctx.interior = ctx.home; // a sala em que o jogador está (ou esteve por último)
   ctx.bag = createBag(ctx);
   ctx.fishing = createFishing(ctx);
   ctx.interact = createInteract(ctx);
@@ -133,8 +136,9 @@ async function start() {
   bindInput();
   window.addEventListener('resize', resize);
 
-  // Prepara os shaders da sala já na carga, para a primeira entrada não engasgar.
-  renderer.compile(ctx.interior.scene, ctx.camera);
+  // Prepara os shaders das salas já na carga, para a primeira entrada não engasgar.
+  renderer.compile(ctx.home.scene, ctx.camera);
+  for (const r of ctx.rooms.list) renderer.compile(r.scene, ctx.camera);
   ctx.cam.snap();
   ctx.ui.show();
   if (TEST) startTestMode();
@@ -154,7 +158,7 @@ async function start() {
 /** Posição guardada no save: sempre do lado de fora. */
 function savedPos() {
   if (ctx.mode === 'fora') return { x: ctx.player.pos.x, z: ctx.player.pos.z };
-  const { door } = ctx.world.house;
+  const { door } = ctx.world.building(ctx.interior.id);
   return { x: cellX(door.cx), z: cellZ(door.cz) };
 }
 
@@ -181,40 +185,49 @@ function setMode(mode, x, z, rot) {
   ctx.cam.snap();
 }
 
-async function enterHouse() {
-  if (ctx.mode === 'dentro' || ctx.switching) return;
-  ctx.props.openDoor(true);
+const enterHouse = () => enter(ctx.home);
+/** Loja ou prefeitura: `type` é o tipo do prédio. */
+const enterRoom = (type) => enter(ctx.rooms.get(type));
+
+async function enter(room) {
+  if (ctx.mode === 'dentro' || ctx.switching || !room) return;
+  const home = room === ctx.home; // só a porta da casa tem animação
+  if (home) ctx.props.openDoor(true);
   ctx.audio.play('door');
   await transition(() => {
-    const s = ctx.interior.spawn;
+    const s = room.spawn;
+    ctx.interior = room;
     setMode('dentro', s.x, s.z, s.rot);
-    ctx.props.openDoor(false);
-    ctx.events.emit('enter');
+    if (home) ctx.props.openDoor(false);
+    ctx.events.emit('enter', { onde: room.id });
   });
 }
 
 async function leaveHouse() {
   if (ctx.mode !== 'dentro' || ctx.switching) return;
+  const home = ctx.interior === ctx.home;
   ctx.audio.play('door');
   await transition(() => {
-    ctx.props.openDoor(true);
+    if (home) ctx.props.openDoor(true);
     const p = savedPos();
     setMode('fora', p.x, p.z, 0);
     ctx.events.emit('exit');
   });
-  ctx.props.openDoor(false);
+  if (home) ctx.props.openDoor(false);
 }
 
 /** Botão "Voltar para casa": tira o jogador de qualquer aperto. */
 async function goHome() {
   if (ctx.ui.isOpen || ctx.switching) return;
   if (ctx.player.rig.playing === 'sleep') return; // já vai acordar sozinho
-  if (ctx.mode === 'dentro') { await leaveHouse(); return; }
+  const inside = ctx.mode === 'dentro';
+  if (inside && ctx.interior === ctx.home) { await leaveHouse(); return; }
   await transition(() => {
     const { spawn, house: { door } } = ctx.world;
     // O ponto inicial só serve se ainda estiver ligado à porta; a frente da porta não pode ser cavada.
     const c = ctx.world.path(door.cx, door.cz, spawn.cx, spawn.cz) ? spawn : door;
     setMode('fora', cellX(c.cx), cellZ(c.cz), 0);
+    if (inside) ctx.events.emit('exit'); // estava numa loja
   });
 }
 

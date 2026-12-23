@@ -14,6 +14,7 @@ const ATRASO = 8; // s a caminho antes de poder saltar (só escondido)
 const PERTO = 2; // m: olha para o jogador
 const LONGE = 4; // m: só volta a acenar depois que o jogador se afasta
 const RAIO = 3; // células em volta do ponto
+const ATENDE = 3; // m: dentro da loja, vira-se para quem chega
 const PASSO_LONGE = 0.25; // s entre atualizações de quem ninguém vê
 const DIRS = [[0, 1], [1, 0], [-1, 0], [0, -1]]; // sul primeiro (lado da câmera)
 
@@ -66,7 +67,7 @@ export function createNpcs(ctx) {
   const postos = new Set();
   for (const { agenda } of NPCS) {
     for (const a of agenda) {
-      const p = a.posto && world.points[a.ponto];
+      const p = a.posto && !a.sala && world.points[a.ponto];
       if (p) postos.add(idx(p.cx, p.cz));
     }
   }
@@ -271,10 +272,104 @@ export function createNpcs(ctx) {
     n.falhas = 0;
     n.travas = 0;
     n.fora = false;
+    if (n.plano.sala) entra(n);
+  }
+
+  // ---------- dentro das lojas e da prefeitura ----------
+  /** O jogador está vendo a sala onde este vizinho está? */
+  const vista = (n) => ctx.mode === 'dentro' && !!ctx.interior && ctx.interior === ctx.rooms.get(n.sala);
+
+  /** Sai do mapa e aparece no balcão; se o jogador já está na sala, vem andando da porta. */
+  function entra(n, jaLa = false) {
+    paraAcao(n);
+    paraRota(n);
+    n.sala = n.plano.sala;
+    n.andando = n.pulo = n.saindo = false;
+    n.cx = n.nx = n.cz = n.nz = -99; // não ocupa célula do mapa
+    n.group.visible = true;
+    n.oculto = false;
+    const room = ctx.rooms.get(n.sala);
+    room.scene.add(n.group);
+    n.trilho = !jaLa && vista(n) ? [...room.trail] : null;
+    const { x, z, rot } = room.keeper;
+    if (n.trilho) n.pos.set(room.exit.x, 0, room.exit.z);
+    else n.pos.set(x, 0, z);
+    n.rot = n.quer = n.trilho ? Math.PI : rot;
+    n.espera = rand(6, 12);
+    room.setKeeper(n.trilho ? null : n);
+  }
+
+  /** Volta para o mapa, na frente da porta. */
+  function sai(n) {
+    const { door } = world.building(n.sala);
+    ctx.rooms.get(n.sala).setKeeper(null);
+    n.sala = n.trilho = null;
+    n.saindo = n.andando = false;
+    ctx.scene.add(n.group);
+    const c = maisProxima(n, door.cx, door.cz) || [door.cx, door.cz];
+    poe(n, c[0], c[1]);
+    n.chegou = false;
+    n.retry = 0;
+  }
+
+  function naSala(n, dt) {
+    const room = ctx.rooms.get(n.sala), vendo = vista(n);
+    if (!n.talking) {
+      const i = itemAtual(n);
+      if (i !== n.item) trocaPlano(n, i);
+      if (n.plano.sala !== n.sala && !n.saindo) { // fim do expediente
+        if (!vendo) { sai(n); return; }
+        paraAcao(n);
+        room.setKeeper(null);
+        n.saindo = true;
+        n.trilho = [...room.trail.slice(0, -1).reverse(), [room.exit.x, room.exit.z]];
+      }
+    }
+    if (!vendo) { // ninguém vê: termina o trajeto na hora
+      if (n.saindo) { sai(n); return; }
+      if (n.trilho) entra(n, true);
+      n.acenou = false;
+      return;
+    }
+    const { x, z } = ctx.player.pos;
+    const d = Math.hypot(x - n.pos.x, z - n.pos.z);
+    n.andando = !!n.trilho && !n.talking;
+    if (n.talking) olhaPara(n, x, z);
+    else if (n.trilho) {
+      n.vel = VEL;
+      const [tx, tz] = n.trilho[0], falta = Math.hypot(tx - n.pos.x, tz - n.pos.z), passo = VEL * dt;
+      olhaPara(n, tx, tz);
+      if (falta > passo) {
+        n.pos.x += ((tx - n.pos.x) / falta) * passo;
+        n.pos.z += ((tz - n.pos.z) / falta) * passo;
+      } else {
+        n.pos.set(tx, 0, tz);
+        n.trilho.shift();
+        if (!n.trilho.length) {
+          if (n.saindo) { sai(n); return; }
+          n.trilho = null;
+          n.andando = false;
+          n.quer = room.keeper.rot;
+          room.setKeeper(n);
+        }
+      }
+    } else if (n.acao) {
+      n.acaoT -= dt;
+      if (n.acaoT <= 0) paraAcao(n);
+    } else if (d < ATENDE && !n.acenou) {
+      n.acenou = true;
+      comeca(n, 'acenar', { x, z });
+    } else {
+      if (d < ATENDE) olhaPara(n, x, z);
+      else n.quer = room.keeper.rot;
+      n.espera -= dt;
+      if (n.espera <= 0) { n.espera = rand(9, 16); comeca(n, 'cheirar', d < ATENDE ? { x, z } : null); }
+    }
+    anima(n, dt);
   }
 
   function vaiAoPonto(n) {
-    const p = world.points[n.plano.ponto];
+    const p = n.plano.sala ? world.building(n.plano.sala)?.door : world.points[n.plano.ponto];
     if (!p) { n.chegou = true; return; }
     const c = livrePerto(n, p.cx, p.cz, RAIO, n.falhas ? 3 : 0);
     if (c && c[0] === n.cx && c[1] === n.cz) { chega(n); return; }
@@ -425,7 +520,7 @@ export function createNpcs(ctx) {
     else if (def.alvo === 'planta') ok = naPlanta(n, nome);
     else if (def.alvo === 'agua') ok = naAgua(n, nome);
     else if (def.alvo === 'vizinho') {
-      const o = list.find((v) => v !== n && !v.andando && !v.talking && !v.rota && (!v.acao || v.acao === 'atender')
+      const o = list.find((v) => v !== n && !v.sala && !v.andando && !v.talking && !v.rota && (!v.acao || v.acao === 'atender')
         && Math.hypot(v.pos.x - n.pos.x, v.pos.z - n.pos.z) < 3.2);
       ok = !!o;
       if (o) { comeca(n, nome, o.pos); comeca(o, nome, n.pos); o.acaoT = n.acaoT; }
@@ -522,6 +617,7 @@ export function createNpcs(ctx) {
 
   function update(dt) {
     dentro = ctx.mode === 'dentro';
+    for (const n of list) if (n.sala) naSala(n, dt);
     if (dentro) {
       acc += dt;
       if (acc < PASSO_LONGE) return;
@@ -546,6 +642,7 @@ export function createNpcs(ctx) {
     vez = (vez + 1) % list.length;
     for (let i = 0; i < list.length; i++) {
       const n = list[(vez + i) % list.length];
+      if (n.sala) continue;
       const d = dentro ? Infinity : Math.hypot(px - n.pos.x, pz - n.pos.z);
       n.oculto = d > (n.oculto ? VOLTA : SOME) && !n.talking;
       n.group.visible = !n.oculto;
@@ -573,6 +670,8 @@ export function createNpcs(ctx) {
   }
 
   function coloca(n, ponto) {
+    if (n.plano.sala) { entra(n, true); return; }
+    if (n.sala) sai(n);
     const p = world.points[ponto] || world.spawn;
     const c = maisProxima(n, p.cx, p.cz) || [p.cx, p.cz];
     poe(n, c[0], c[1]);
@@ -599,6 +698,7 @@ export function createNpcs(ctx) {
       id: data.id, data, rig, group, pos: group.position, rot: 0, talking: false,
       semente: 11 + k * 17, quer: 0, cx: 0, cz: 0, nx: 0, nz: 0,
       andando: false, pulo: false, t: 0, len: 1, sx: 0, sy: 0, sz: 0, tx: 0, ty: 0, tz: 0,
+      sala: null, trilho: null, saindo: false, // dentro de um prédio
       item: -1, plano: null, chegou: false, falhas: 0, retry: 0, espera: 0,
       rota: null, ri: 0, depois: null, indo: false, preso: 0, travas: 0, vel: VEL, atraso: 0,
       acao: null, acaoT: 0, fora: false, acenou: false, itens: {},
@@ -615,8 +715,11 @@ export function createNpcs(ctx) {
     trocaPlano(n, itemAtual(n));
     coloca(n, n.plano.ponto); // já começa onde a agenda manda
     list.push(n);
-    ctx.scene.add(group);
+    if (!n.sala) ctx.scene.add(group);
   });
+
+  /** Está no mesmo lugar que o jogador (lá fora ou na mesma sala)? */
+  const aqui = (n) => (n.sala ? vista(n) : ctx.mode === 'fora');
 
   const marca = () => { sujo = true; };
   for (const e of ['terrain', 'object:add', 'object:remove', 'object:change']) events.on(e, marca);
@@ -627,10 +730,11 @@ export function createNpcs(ctx) {
   return {
     list,
     update,
+    here: aqui,
     nearest(x, z, r) {
       let best = null, bd = r;
       for (const n of list) {
-        const d = Math.hypot(n.pos.x - x, n.pos.z - z);
+        const d = aqui(n) ? Math.hypot(n.pos.x - x, n.pos.z - z) : Infinity;
         if (d <= bd) { bd = d; best = n; }
       }
       return best;
@@ -639,6 +743,7 @@ export function createNpcs(ctx) {
     cells() {
       const out = [];
       for (const n of list) {
+        if (n.sala) continue;
         out.push([n.cx, n.cz]);
         if (n.andando && (n.nx !== n.cx || n.nz !== n.cz)) out.push([n.nx, n.nz]);
       }
@@ -653,7 +758,7 @@ export function createNpcs(ctx) {
     },
     endTalk(n) {
       n.talking = false;
-      n.espera = rand(1, 2);
+      n.espera = n.sala ? rand(9, 16) : rand(1, 2);
     },
   };
 }

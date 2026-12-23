@@ -87,3 +87,10 @@ Entradas novas vão no fim. Nunca apague as antigas.
 - `frustumCulled = false` em instâncias desenha tudo, também na sombra: compacte pelo que a câmera vê.
 
 **Pendências:** testar em celular e computador fraco de verdade; ouvir os sons; andar por trás de prédio alto depende do furo.
+
+## Versão 0.4: lojas por dentro e mochila nas costas (2026-12-23)
+**Pedido do criador:** interiores nas lojas e na prefeitura, com atendimento dentro e o prefeito lá dentro; a bolsa vira "uma bolsa normal", atrás, que abre nas costas e recebe o item sem o boneco abri-la na frente.
+- Quatro salas próprias, com dono que entra e sai pela porta no horário. Balcão vazio vira autoatendimento.
+- Mochila com alças; coletar não trava mais o jogador.
+- Testes: seção `salas` em `check.mjs`; cenário `expediente` em `jogo.cjs`; `lojas`, `prefeitura` e `conversas` passam por dentro.
+- Regra aprendida: peça sobre a roupa (alça) precisa de folga para a roupa mais grossa (moletom, vestido); conferir em todas.
