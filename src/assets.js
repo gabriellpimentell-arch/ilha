@@ -7,18 +7,20 @@ import { faceMaterial } from './face.js';
 import personagens from '../assets/personagens.glb';
 import objetos from '../assets/objetos.glb';
 import moveis from '../assets/moveis.glb';
+import bichos from '../assets/bichos.glb';
 
 // Nomes repetidos: o Blender gera "head.001" e o Three "head_1"; cortamos os dois sufixos.
 const clean = (o) => (o.userData.name ?? o.name).replace(/_\d+$/, '').replace(/\.?\d{3}$/, '');
 
-const CRITTERS = new Set(['pato', 'borboleta', 'caranguejo', 'passarinho']);
+const CRITTERS = new Set(['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula',
+  'besouro', 'vagalume', 'sapo', 'caracol', 'abelha']);
 const NO_SHADOW = new Set(['face', 'legL', 'legR', 'door', 'windows', 'bulb', 'screen']);
 
 export async function loadAssets() {
   const models = new Map();
   const merged = new Map();
   const loader = new GLTFLoader();
-  for (const bytes of [personagens, objetos, moveis]) {
+  for (const bytes of [personagens, objetos, moveis, bichos]) {
     const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const gltf = await loader.parseAsync(buf, '');
     for (const root of [...gltf.scene.children]) {

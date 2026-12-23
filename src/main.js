@@ -20,6 +20,8 @@ import { createShop } from './shop.js';
 import { createProgress } from './progress.js';
 import { createInterior } from './interior.js';
 import { createInteract } from './interact.js';
+import { createBag } from './bag.js';
+import { createFishing } from './fishing.js';
 import { loadState, newState, createSave, clearSave } from './save.js';
 
 const CURVE = curveUniform.value;   // curvatura do lado de fora
@@ -120,6 +122,8 @@ async function start() {
   ctx.shop = createShop(ctx);
   ctx.progress = createProgress(ctx);
   ctx.interior = createInterior(ctx);
+  ctx.bag = createBag(ctx);
+  ctx.fishing = createFishing(ctx);
   ctx.interact = createInteract(ctx);
   ctx.save = createSave(ctx, savedPos);
 
@@ -297,6 +301,8 @@ function tick(dt) {
     ctx.terrain.update(dt);
     ctx.props.update(dt);
   } else ctx.interior.update(dt); // depois do jogador: segura a pose no sofá e na cama
+  ctx.bag.update(dt);
+  ctx.fishing.update(dt);
   ctx.systems.update(dt);
   ctx.interact.update(dt);
   ctx.sky.update(dt);
