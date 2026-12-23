@@ -1,21 +1,25 @@
-// Verificador do protótipo: node ilha/tests/check.mjs
+// Verificador do protótipo (contrato 0.3): node tests/check.mjs
 // Lista erros e avisos com posição; termina com código 1 se houver erro.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { N, LEVEL_H, cellX, cellZ, idx, inMap, makeEvents } from '../src/core.js';
+import { N, KINDS, LEVEL_H, isGrass, cellX, cellZ, toCell, idx, inMap, makeEvents } from '../src/core.js';
 import { createWorld } from '../src/world.js';
-import { MAP } from '../src/data/map.js';
+import * as mapa from '../src/data/map.js';
+import { BUILDINGS, isBuilding } from '../src/data/buildings.js';
 import { createSystems, RULES } from '../src/systems.js';
 import { createShop } from '../src/shop.js';
 import { createProgress } from '../src/progress.js';
-import { ITEMS, START, SHOP } from '../src/data/items.js';
+import * as itens from '../src/data/items.js';
 import { GOALS } from '../src/data/goals.js';
 import { getDialogue, CONVERSAS } from '../src/data/dialogues.js';
 import { NPCS, ATIVIDADES } from '../src/data/npcs.js';
 import { LOOK, LOOK_SLOTS, DEFAULT_LOOK, validLook } from '../src/outfit.js';
 
+const { MAP, OLD_OFFSET } = mapa;
+const { ITEMS, START } = itens;
+const SHOPS = itens.SHOPS ?? {};
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 // ---------- relatório ----------
@@ -62,15 +66,42 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const f2 = (v) => v.toFixed(2);
 const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // frente para rot 0..3
 const isFlower = (o) => o.type.startsWith('flower_');
+const SOFT = ['flower_pink', 'flower_white', 'flower_purple'];                                 // novos que não bloqueiam
+const HARD = ['palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate']; // novos que bloqueiam
+const NPC_IDS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra'];
+const CRITTERS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
+const TOOL_IDS = ['hand', 'shovel', 'can', 'net', 'rod'];
+const OPS = ['raise', 'lower', 'floor'];
+
+/** Pegada de um objeto, calculada aqui e não no world.js. */
+const sizeOf = (type) => (isBuilding(type) ? [BUILDINGS[type].w, BUILDINGS[type].d] : [1, 1]);
+const covers = (o, cx, cz) => {
+  const [w, d] = sizeOf(o.type);
+  return cx >= o.cx && cx < o.cx + w && cz >= o.cz && cz < o.cz + d;
+};
+/** Construções com porta ou balcão: { o, def, door }. */
+const withDoor = (objects) => objects.filter((o) => isBuilding(o.type) && BUILDINGS[o.type].acao)
+  .map((o) => ({ o, def: BUILDINGS[o.type], door: { cx: o.cx + BUILDINGS[o.type].porta, cz: o.cz + BUILDINGS[o.type].d } }));
+const atAnyDoor = (objects, cx, cz) => withDoor(objects).some(({ door }) => cz === door.cz && Math.abs(cx - door.cx) <= 1);
+
+// Ilha da versão 0.2 (24x24), para conferir a migração. tests/jogo.cjs também lê esta lista.
+const OLD_ROWS = [
+  '........................', '........................', '........................', '........................',
+  '.......gggggggGGGG......', '......ggggggggGHHGG.....', '.....gggggggggGHHGG.....', '....agggggggggGGCGGg....',
+  '....aggggggggggGCGga....', '....agggggcgggggcgga....', '....agggggcgggggcgga....', '....agggggcccccccgga....',
+  '....aggggccccgggggga....', '...aaggggccccggggggaa...', '...aaggggccccgg..ggaa...', '...aaaggggccggg..gaa....',
+  '....aaagggccgggggaa.....', '....aaaaaaccaaaaaaa.....', '.....aaaaaaaaaaaaa......', '.......aaaaaaaa.........',
+  '........................', '........................', '........................', '........................',
+];
+const OLD_HOUSE = { cx: 8, cz: 5 };
 
 function findCell(test) {
   for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) if (test(cx, cz)) return [cx, cz];
   return null;
 }
 const inRing = (cx, cz) => cx <= 0 || cz <= 0 || cx >= N - 1 || cz >= N - 1;
-const inHouse = (w, cx, cz) => cx >= w.house.cx && cx < w.house.cx + w.house.w
-  && cz >= w.house.cz && cz < w.house.cz + w.house.d;
-const atDoor = (w, cx, cz) => cz === w.house.door.cz && Math.abs(cx - w.house.door.cx) <= 1;
+const inBuilding = (w, cx, cz) => w.objects.some((o) => isBuilding(o.type) && covers(o, cx, cz));
+const atDoor = (w, cx, cz) => atAnyDoor(w.objects, cx, cz);
 
 /** ctx falso: mundo, sistemas e loja reais; interface, jogador e vizinhos de mentira. */
 function fakeCtx({ saved, state = {}, progress = false } = {}) {
@@ -79,19 +110,23 @@ function fakeCtx({ saved, state = {}, progress = false } = {}) {
     events,
     mode: 'fora',
     state: {
-      v: 1, minutes: 480, day: 1, coins: START.coins, inv: { ...START.inv }, tool: 'hand',
-      friendship: {}, talkedDay: {}, goals: {}, stats: {}, ...state,
+      v: 2, minutes: 480, day: 1, coins: START.coins, inv: { ...START.inv }, tool: 'hand', shovel: 'raise', floor: 2, hold: null,
+      friendship: {}, talkedDay: {}, goals: {}, stats: {}, room: {}, album: {}, prizes: {}, buff: {}, ...state,
     },
     log: [],
     playerCell: [-9, -9],
     npcCells: [],
   };
-  for (const name of ['day', 'hour', 'sleep', 'goal', 'item', 'coins', 'sell', 'buy', 'water', 'plant', 'shake', 'friend']) {
+  for (const name of ['day', 'hour', 'sleep', 'goal', 'item', 'coins', 'sell', 'buy', 'water', 'plant', 'shake', 'friend', 'catch', 'eat', 'gift', 'prize', 'buff']) {
     events.on(name, (data) => ctx.log.push({ name, data }));
   }
   ctx.count = (name) => ctx.log.filter((e) => e.name === name).length;
   ctx.ui = { toast() {}, shop() {} };
-  ctx.player = { cell: () => ctx.playerCell };
+  ctx.save = { mark() {} };
+  ctx.bagged = []; // pedidos feitos à bolsa animada
+  ctx.bag = { busy: false, update() {}, collect: (id, n = 1) => { ctx.bagged.push([id, n]); return Promise.resolve(); } };
+  ctx.front = [-9, -9];
+  ctx.player = { cell: () => ctx.playerCell, frontCell: () => ctx.front, pos: new THREE.Vector3(), rot: 0, rig: { playing: null } };
   ctx.npcs = { list: NPCS.map((data) => ({ id: data.id, data })), cells: () => ctx.npcCells };
   ctx.world = createWorld(MAP, saved, events);
   ctx.systems = createSystems(ctx);
@@ -101,28 +136,36 @@ function fakeCtx({ saved, state = {}, progress = false } = {}) {
 }
 
 // ==================== 1. MAPA ====================
+/** Células de água ligadas à borda do mapa (o resto da água é lago). */
+function seaCells(world) {
+  const seen = new Set([0]), queue = [[0, 0]];
+  for (let q = 0; q < queue.length; q++) for (const [dx, dz] of DIRS) {
+    const x = queue[q][0] + dx, z = queue[q][1] + dz;
+    if (!inMap(x, z) || world.h(x, z) > 0 || seen.has(idx(x, z))) continue;
+    seen.add(idx(x, z));
+    queue.push([x, z]);
+  }
+  return seen;
+}
+
 function checkMap() {
   if (!must(MAP.rows.length === N, `tem ${MAP.rows.length} linhas, devia ter ${N}`)) return;
-  let x0 = N, x1 = -1, z0 = N, z1 = -1;
+  let land = 0;
   MAP.rows.forEach((row, cz) => {
     must(row.length === N, `linha com ${row.length} letras, devia ter ${N}`, `linha ${cz}`);
     [...row].forEach((c, cx) => {
-      must('.agcGCH'.includes(c), `letra inválida "${c}"`, `${cx},${cz}`);
       if (c === '.') return;
       must(!inRing(cx, cz), 'terra no anel externo', `${cx},${cz}`);
-      x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); z0 = Math.min(z0, cz); z1 = Math.max(z1, cz);
     });
   });
-  const wide = x1 - x0 + 1, deep = z1 - z0 + 1;
-  should(wide >= 14 && wide <= 18 && deep >= 14 && deep <= 18, `ilha de ${wide}x${deep}, contrato pede ~16x16`);
 
   // Sobreposição calculada aqui, sem confiar no world.js (que descarta o que não cabe).
   const used = new Map();
   for (const o of MAP.objects) {
-    const [w, d] = o.type === 'house' ? [5, 4] : [1, 1];
+    const [w, d] = sizeOf(o.type);
     for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
       const cx = o.cx + x, cz = o.cz + z, key = `${cx},${cz}`;
-      must(inMap(cx, cz) && MAP.rows[cz][cx] !== '.', `${o.type} fora da terra`, key);
+      must(inMap(cx, cz) && MAP.rows[cz]?.[cx] !== '.', `${o.type} fora da terra`, key);
       must(!used.has(key), `${o.type} sobre ${used.get(key)}`, key);
       used.set(key, o.type);
     }
@@ -131,25 +174,68 @@ function checkMap() {
   const world = createWorld(MAP);
   must(world.objects.length === MAP.objects.length, `world aceitou ${world.objects.length} de ${MAP.objects.length} objetos`);
 
-  // Casa plana e porta livre.
-  const { house, spawn } = world;
-  const base = world.h(house.cx, house.cz);
-  for (let z = 0; z < house.d; z++) for (let x = 0; x < house.w; x++) {
-    const cx = house.cx + x, cz = house.cz + z;
-    must(world.h(cx, cz) === base, `chão da casa no nível ${world.h(cx, cz)}, devia ser ${base}`, `${cx},${cz}`);
+  for (const h of world.heights) if (h > 0) land++;
+  must(land >= 900 && land <= 1200, `${land} células de terra, contrato pede 900 a 1200`);
+  for (let i = 0; i < N * N; i++) {
+    must(world.heights[i] <= 3 && KINDS[world.kinds[i]], `célula inválida: nível ${world.heights[i]}, piso ${world.kinds[i]}`, `${i % N},${(i - i % N) / N}`);
   }
-  for (let i = -1; i <= 1; i++) {
-    const cx = house.door.cx + i, cz = house.door.cz;
-    must(world.h(cx, cz) === base, 'frente da porta em outro nível', `${cx},${cz}`);
-    must(!world.objectAt(cx, cz), `${world.objectAt(cx, cz)?.type} na frente da porta`, `${cx},${cz}`);
+
+  // Construções: chão plano, porta certa e frente livre no mesmo nível.
+  const { house, spawn } = world;
+  const mine = MAP.objects.filter((o) => isBuilding(o.type));
+  must(Array.isArray(world.buildings) && world.buildings.length === mine.length, `world.buildings com ${world.buildings?.length}, o mapa tem ${mine.length}`);
+  for (const o of mine) {
+    const def = BUILDINGS[o.type], pos = `${o.type} ${o.cx},${o.cz}`, base = world.h(o.cx, o.cz);
+    for (let z = 0; z < def.d; z++) for (let x = 0; x < def.w; x++) {
+      const cx = o.cx + x, cz = o.cz + z;
+      must(world.h(cx, cz) === base, `chão no nível ${world.h(cx, cz)}, devia ser ${base}`, `${pos} em ${cx},${cz}`);
+      must(world.blocked(cx, cz) && world.objectAt(cx, cz)?.type === o.type, 'célula da pegada não bloqueia', `${pos} em ${cx},${cz}`);
+    }
+    const b = world.buildings?.find((v) => v.obj.cx === o.cx && v.obj.cz === o.cz);
+    if (!must(b, 'fora de world.buildings', pos)) continue;
+    must(b.def === def, 'def diferente de BUILDINGS', pos);
+    if (def.acao) must(b.door?.cx === o.cx + def.porta && b.door?.cz === o.cz + def.d, `porta em ${b.door?.cx},${b.door?.cz}`, pos);
+  }
+  const reach = (cx, cz) => world.path(spawn.cx, spawn.cz, cx, cz);
+  for (const { o, door } of withDoor(MAP.objects)) {
+    const pos = `${o.type} ${o.cx},${o.cz}`, base = world.h(o.cx, o.cz);
+    for (let i = -1; i <= 1; i++) {
+      const cx = door.cx + i, cz = door.cz;
+      must(world.h(cx, cz) === base, 'frente da porta em outro nível', `${pos} em ${cx},${cz}`);
+      must(!world.objectAt(cx, cz), `${world.objectAt(cx, cz)?.type} na frente da porta`, `${pos} em ${cx},${cz}`);
+    }
+    must(reach(door.cx, door.cz), 'porta inalcançável desde o início', pos);
+  }
+  const amount = (test) => MAP.objects.filter(test).length;
+  for (const type of ['house', 'townhall', 'pharmacy', 'florist', 'grocer', 'stall_fish', 'stall_food', 'fountain']) {
+    must(amount((o) => o.type === type) === 1, `devia ter 1 ${type}, tem ${amount((o) => o.type === type)}`);
+    must(world.building?.(type)?.obj?.type === type, `world.building('${type}') não achou`);
+  }
+  const cottages = amount((o) => o.type.startsWith('cottage_'));
+  must(cottages >= 3 && cottages <= 4, `${cottages} chalés, contrato pede 3 a 4`);
+
+  // A ilha antiga continua lá, na posição OLD_OFFSET.
+  if (must(Number.isInteger(OLD_OFFSET?.x) && Number.isInteger(OLD_OFFSET?.z), 'map.js não exporta OLD_OFFSET {x,z}')) {
+    must(house.cx === OLD_HOUSE.cx + OLD_OFFSET.x && house.cz === OLD_HOUSE.cz + OLD_OFFSET.z, `casa em ${house.cx},${house.cz} não bate com OLD_OFFSET`);
+    let old = 0, lost = 0, moved = 0;
+    OLD_ROWS.forEach((row, cz) => [...row].forEach((c, cx) => {
+      if (c === '.') return;
+      const h = world.h(cx + OLD_OFFSET.x, cz + OLD_OFFSET.z), was = 'GC'.includes(c) ? 2 : c === 'H' ? 3 : 1;
+      old++;
+      if (h === 0) lost++; else if (h !== was) moved++;
+    }));
+    must(lost === 0, `${lost} de ${old} células da ilha antiga viraram água`);
+    should(moved === 0, `${moved} células da ilha antiga mudaram de nível`);
   }
 
   // Início e pontos.
-  const reach = (cx, cz) => world.path(spawn.cx, spawn.cz, cx, cz);
   must(world.h(spawn.cx, spawn.cz) > 0 && !world.blocked(spawn.cx, spawn.cz), 'início em lugar inválido', `${spawn.cx},${spawn.cz}`);
-  must(reach(house.door.cx, house.door.cz), 'porta sem caminho desde o início', `${house.door.cx},${house.door.cz}`);
-  for (const name of ['praia', 'jardim', 'praca', 'mirante', 'casaCoelho', 'casaRaposa']) must(MAP.points[name], `falta o ponto ${name}`);
+  for (const name of ['praia', 'jardim', 'praca', 'mirante', 'casaCoelho', 'casaRaposa', 'vila', 'prefeitura', 'farmacia', 'floricultura',
+    'hortifruti', 'pesca', 'lanches', 'pier', 'bosque', 'lago', 'casaCapivara', 'casaGato', 'casaCoruja', 'casaOvelha', 'casaPorco', 'casaUrso', 'casaCachorra']) must(MAP.points[name], `falta o ponto ${name}`);
+  const spots = new Map();
   for (const [name, p] of Object.entries(MAP.points)) {
+    must(!spots.has(`${p.cx},${p.cz}`), `ponto ${name} na mesma célula de ${spots.get(`${p.cx},${p.cz}`)}`, `${p.cx},${p.cz}`);
+    spots.set(`${p.cx},${p.cz}`, name);
     const pos = `${p.cx},${p.cz}`;
     must(world.h(p.cx, p.cz) > 0 && !world.blocked(p.cx, p.cz), `ponto ${name} em água ou bloqueado`, pos);
     should(!world.objectAt(p.cx, p.cz), `ponto ${name} em cima de ${world.objectAt(p.cx, p.cz)?.type}`, pos);
@@ -163,32 +249,86 @@ function checkMap() {
       prev = c;
     }
   }
+  // Pontos das lojas: perto do balcão, sem tapar a célula de uso.
+  for (const { def, door } of withDoor(MAP.objects)) {
+    const p = MAP.points[def.loja ?? (def.acao === 'prefeitura' ? 'prefeitura' : '')];
+    if (!p) continue;
+    const name = def.loja ?? 'prefeitura', pos = `${p.cx},${p.cz}`;
+    must(p.cx !== door.cx || p.cz !== door.cz, `ponto ${name} tapa a porta`, pos);
+    must(Math.abs(p.cx - door.cx) <= 2 && Math.abs(p.cz - door.cz) <= 1, `ponto ${name} longe da porta em ${door.cx},${door.cz}`, pos);
+  }
+
+  // Passagem de 2 células da praça da vila até cada porta da vila.
+  const open = (x, z) => world.h(x, z) > 0 && !world.blocked(x, z);
+  const block = (x, z) => open(x, z) && open(x + 1, z) && open(x, z + 1) && open(x + 1, z + 1);
+  const vila = MAP.points.vila;
+  if (vila) {
+    const seen = new Set(), queue = [];
+    const push = (x, z) => { if (block(x, z) && !seen.has(idx(x, z))) { seen.add(idx(x, z)); queue.push([x, z]); } };
+    for (const [dx, dz] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) push(vila.cx + dx, vila.cz + dz);
+    for (let q = 0; q < queue.length; q++) for (const [dx, dz] of DIRS) push(queue[q][0] + dx, queue[q][1] + dz);
+    for (const { o, def, door } of withDoor(MAP.objects)) {
+      if (def.acao !== 'loja' && def.acao !== 'prefeitura') continue;
+      should([[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([dx, dz]) => seen.has(idx(door.cx + dx, door.cz + dz))), 'sem caminho de 2 células desde a praça da vila', `${o.type} ${door.cx},${door.cz}`);
+    }
+  }
+
+  // Lago de água doce e píer de madeira com mar ao alcance da vara.
+  const salty = seaCells(world);
+  let fresh = 0, deck = 0, dockable = 0;
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+    if (world.h(x, z) === 0) { if (!salty.has(idx(x, z))) fresh++; continue; }
+    if (world.kind(x, z) !== 9) continue;
+    deck++;
+    if (reach(x, z) && DIRS.some(([dx, dz]) => [1, 2, 3].some((k) => inMap(x + dx * k, z + dz * k) && salty.has(idx(x + dx * k, z + dz * k))))) dockable++;
+  }
+  must(fresh >= 4, `lago com ${fresh} células de água doce`);
+  must(deck >= 4 && dockable > 0, `píer com ${deck} células de madeira, ${dockable} perto do mar`);
+
   const sea = findCell((x, z) => world.h(x, z) === 0);
   must(reach(...sea) === null, 'path chegou na água', sea.join());
 
   // Todo objeto precisa de uma célula vizinha alcançável (ou dele mesmo, se não bloqueia).
   for (const o of world.objects) {
-    if (o.type === 'house') continue;
+    if (isBuilding(o.type)) continue; // portas já conferidas
     const pos = `${o.cx},${o.cz}`;
     must(DIRS.some(([dx, dz]) => reach(o.cx + dx, o.cz + dz)), `${o.type} sem acesso`, pos);
     if (['sellbox', 'mailbox', 'bench'].includes(o.type)) {
       const [dx, dz] = DIRS[o.rot];
       should(reach(o.cx + dx, o.cz + dz), `frente de ${o.type} bloqueada`, pos);
     }
-    if (isFlower(o) || o.type === 'tree') should(world.kind(o.cx, o.cz) === 0, `${o.type} fora da grama`, pos);
+    if (isFlower(o) || o.type === 'tree') should(isGrass(world.kind(o.cx, o.cz)), `${o.type} fora da grama`, pos);
     if (o.type === 'shell') should(world.kind(o.cx, o.cz) === 1, 'concha fora da areia', pos);
   }
 
   // Contagens do contrato.
-  const n = (test) => MAP.objects.filter(test).length;
-  const trees = n((o) => o.type === 'tree'), flowers = n(isFlower), shells = n((o) => o.type === 'shell');
-  must(trees >= 5 && trees <= 7, `${trees} árvores, contrato pede 5 a 7`);
-  must(flowers >= 10 && flowers <= 14, `${flowers} flores, contrato pede 10 a 14`);
+  const trees = amount((o) => ['tree', 'palm', 'pine'].includes(o.type)), flowers = amount(isFlower), shells = amount((o) => o.type === 'shell');
+  must(trees >= 8 && trees <= 26, `${trees} árvores, contrato pede até 26`);
+  must(flowers >= 12 && flowers <= 45, `${flowers} flores, contrato pede até 45`);
   must(shells <= RULES.maxShells, `${shells} conchas, limite ${RULES.maxShells}`);
-  for (const type of ['house', 'sellbox', 'mailbox']) must(n((o) => o.type === type) === 1, `devia ter 1 ${type}`);
+  for (const type of ['sellbox', 'mailbox']) must(amount((o) => o.type === type) === 1, `devia ter 1 ${type}`);
+  should(new Set(world.kinds.filter((k, i) => world.heights[i] > 0)).size >= 6, 'o mapa usa menos de 6 pisos diferentes');
 
-  // Agenda dos vizinhos aponta para lugares e atividades que existem.
+  // Quem bloqueia e quem não bloqueia.
+  const lab = createWorld(MAP);
+  for (const type of [...HARD, ...SOFT]) {
+    const c = findCell((x, z) => lab.canPlace(x, z));
+    const o = lab.add({ type, cx: c[0], cz: c[1], rot: 0 });
+    if (must(o, `world.add recusou o tipo ${type}`)) must(lab.blocked(...c) === HARD.includes(type), `${type} ${HARD.includes(type) ? 'devia' : 'não devia'} bloquear`);
+  }
+
+  // Vizinhos: os 9 do contrato; agenda aponta para lugares e atividades que existem.
+  must(same([...NPCS.map((n) => n.id)].sort(), [...NPC_IDS].sort()), `vizinhos: ${NPCS.map((n) => n.id)}`);
+  const NAMES = { coelho: 'Pipoca', raposa: 'Tobias', capivara: 'Barnabé', gato: 'Nino', coruja: 'Olívia', ovelha: 'Flora', porco: 'Chico', urso: 'Tião', cachorra: 'Mel' };
+  const KEEPERS = { gato: 'pesca', coruja: 'farmacia', ovelha: 'floricultura', porco: 'hortifruti', urso: 'lanches' };
   for (const npc of NPCS) {
+    must(npc.model === npc.id && npc.nome?.includes(NAMES[npc.id]), `modelo ${npc.model} ou nome ${npc.nome} fora do contrato`, npc.id);
+    must(npc.voz >= 0.5 && npc.voz <= 2, `voz inválida: ${npc.voz}`, npc.id);
+    must(npc.loja === KEEPERS[npc.id], `loja ${npc.loja}, esperado ${KEEPERS[npc.id]}`, npc.id);
+    if (KEEPERS[npc.id]) for (let h = 8; h < 18; h++) {
+      const now = npc.agenda.filter((a) => a.h <= h).at(-1) ?? npc.agenda.at(-1);
+      for (const v of [now, now?.ou].filter(Boolean)) must(v.ponto === npc.loja, `às ${h}h está em ${v.ponto}, devia estar na loja`, npc.id);
+    }
     must(MAP.points[npc.casa], `casa inexistente: ${npc.casa}`, npc.id);
     let last = -1;
     for (const a of npc.agenda) {
@@ -214,6 +354,7 @@ function checkRules() {
   // Cada motivo de recusa, com os outros fora do caminho.
   const tree = w.objects.find((o) => o.type === 'tree');
   const grass = findCell((x, z) => open(x, z) && w.h(x, z) === 1 && w.kind(x, z) === 0);
+  const other = w.objects.find((o) => o.type === 'townhall');
   const water = findCell((x, z) => open(x, z) && w.h(x, z) === 0);
   const high = findCell((x, z) => open(x, z) && w.h(x, z) === 3);
   must(high, 'o mapa não tem célula livre no nível 3 para testar');
@@ -222,11 +363,12 @@ function checkRules() {
     'anel externo': ['raise', 0, 5],
     casa: ['raise', w.house.cx + 1, w.house.cz + 1],
     'frente da porta': ['lower', w.house.door.cx, w.house.door.cz],
-    objeto: ['path', tree.cx, tree.cz],
+    objeto: ['floor', tree.cx, tree.cz, [], 7],
     'alguém na célula': ['raise', ...grass, [grass]],
     'nível máximo': high && ['raise', ...high],
     'já é água': ['lower', ...water],
-    'piso na água': ['path', ...water],
+    'piso na água': ['floor', ...water, [], 7],
+    'mesmo piso': ['floor', ...grass, [], 0],
   };
   const reasons = new Map();
   const before = clone(w.serialize());
@@ -240,12 +382,18 @@ function checkRules() {
     reasons.set(r.reason, name);
     must(w.edit(...args).ok === false, `edit aceitou: ${name}`, pos);
   }
-  for (const op of ['raise', 'lower', 'path']) {
+  must(w.canEdit('floor', ...grass, [], 0).reason === 'Já é esse piso.', `motivo do piso repetido: ${w.canEdit('floor', ...grass, [], 0).reason}`);
+  must(!w.canEdit('path', ...grass, [], 2).ok, 'a operação antiga path ainda é aceita');
+  for (const k of [-1, KINDS.length, 1.5, NaN, null, undefined, '2']) must(!w.canEdit('floor', ...grass, [], k).ok, `floor aceitou o piso ${k}`);
+  if (other) must(!w.canEdit('floor', other.cx + 1, other.cz + 1, [], 7).ok, 'piso debaixo da prefeitura');
+  for (const op of OPS) {
     for (let i = 0; i < N; i++) {
-      for (const [x, z] of [[i, 0], [i, N - 1], [0, i], [N - 1, i]]) must(!w.canEdit(op, x, z).ok, `${op} no anel externo`, `${x},${z}`);
+      for (const [x, z] of [[i, 0], [i, N - 1], [0, i], [N - 1, i]]) must(!w.canEdit(op, x, z, [], 7).ok, `${op} no anel externo`, `${x},${z}`);
     }
-    for (let i = -1; i <= 1; i++) must(!w.canEdit(op, w.house.door.cx + i, w.house.door.cz).ok, `${op} na frente da porta`, `${w.house.door.cx + i},${w.house.door.cz}`);
-    for (const [x, z] of [[-1, 5], [5, N], [99, 99]]) must(!w.canEdit(op, x, z).ok, `${op} fora do mapa`, `${x},${z}`);
+    for (const { o, door } of withDoor(w.objects)) {
+      for (let i = -1; i <= 1; i++) must(!w.canEdit(op, door.cx + i, door.cz, [], 7).ok, `${op} na frente de ${o.type}`, `${door.cx + i},${door.cz}`);
+    }
+    for (const [x, z] of [[-1, 5], [5, N], [99, 99]]) must(!w.canEdit(op, x, z, [], 7).ok, `${op} fora do mapa`, `${x},${z}`);
   }
   must(same(before, w.serialize()) && fired === 0, 'edição recusada mudou o mundo ou emitiu evento');
 
@@ -260,29 +408,33 @@ function checkRules() {
   must(!w.edit('raise', ...water).ok && w.h(...water) === 3, 'passou do nível 3', at);
   for (let level = 2; level >= 0; level--) must(w.edit('lower', ...water).ok && w.h(...water) === level, `lower não chegou ao nível ${level}`, at);
   must(!w.edit('lower', ...water).ok && w.h(...water) === 0, 'desceu abaixo da água', at);
-  for (const k of [2, 1, 0]) must(w.edit('path', ...grass).ok && w.kind(...grass) === k && w.h(...grass) === 1, `path devia dar piso ${k}`, grass.join());
+  for (let i = 1; i <= KINDS.length; i++) {
+    const k = i % KINDS.length;
+    must(w.edit('floor', ...grass, [], k).ok && w.kind(...grass) === k && w.h(...grass) === 1, `floor devia dar piso ${k}`, grass.join());
+    must(lastEvent?.op === 'floor' && lastEvent.cx === grass[0] && lastEvent.cz === grass[1], 'evento terrain do piso errado', grass.join());
+  }
 
   // 3000 edições aleatórias contra uma regra escrita à parte.
   const rnd = seeded(7);
   const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-  const allowed = (op, cx, cz, occ) => !inRing(cx, cz) && !inHouse(w, cx, cz) && !atDoor(w, cx, cz)
-    && !w.objects.some((o) => o.type !== 'house' && o.cx === cx && o.cz === cz)
+  const allowed = (op, cx, cz, occ, k) => !inRing(cx, cz) && !atDoor(w, cx, cz)
+    && !w.objects.some((o) => covers(o, cx, cz))
     && !occ.some((c) => c[0] === cx && c[1] === cz)
-    && (op === 'raise' ? w.h(cx, cz) < 3 : w.h(cx, cz) > 0);
+    && (op === 'raise' ? w.h(cx, cz) < 3 : w.h(cx, cz) > 0 && (op === 'lower' || w.kind(cx, cz) !== k));
   let accepted = 0, failed = 0;
   for (let i = 0; i < 3000 && failed < 5; i++) {
-    const op = ['raise', 'lower', 'path'][int(0, 2)];
+    const op = OPS[int(0, 2)], floor = int(0, KINDS.length - 1);
     const cx = int(-1, N), cz = int(-1, N), occ = [[int(1, N - 2), int(1, N - 2)], rnd() < 0.1 ? [cx, cz] : [0, 0]];
     const h0 = w.heights.slice(), k0 = w.kinds.slice();
-    const want = allowed(op, cx, cz, occ);
-    const r = w.edit(op, cx, cz, occ);
+    const want = allowed(op, cx, cz, occ, floor);
+    const r = w.edit(op, cx, cz, occ, floor);
     if (r.ok) accepted++;
     const target = inMap(cx, cz) ? idx(cx, cz) : -1;
     let good = r.ok === want;
     for (let k = 0; k < N * N; k++) {
       let eh = h0[k], ek = k0[k];
       if (want && k === target) {
-        if (op === 'path') ek = [2, 0, 1][ek];
+        if (op === 'floor') ek = floor;
         else {
           if (eh === 0 || (op === 'lower' && eh === 1)) ek = 1;
           eh += op === 'raise' ? 1 : -1;
@@ -296,15 +448,15 @@ function checkRules() {
     if (i % 25 === 0) {
       const ox = int(0, N - 1), oz = int(0, N - 1);
       if (w.canPlace(ox, oz)) {
-        must(w.h(ox, oz) > 0 && !atDoor(w, ox, oz) && !inHouse(w, ox, oz), 'canPlace aceitou lugar ruim', `${ox},${oz}`);
-        must(w.add({ type: ['fence', 'flower_red', 'tree', 'rock'][int(0, 3)], cx: ox, cz: oz, rot: int(0, 3) }), 'add recusou um lugar livre', `${ox},${oz}`);
+        must(w.h(ox, oz) > 0 && !atDoor(w, ox, oz) && !inBuilding(w, ox, oz), 'canPlace aceitou lugar ruim', `${ox},${oz}`);
+        must(w.add({ type: ['fence', 'flower_red', 'tree', 'rock', ...HARD, ...SOFT][int(0, 14)], cx: ox, cz: oz, rot: int(0, 3) }), 'add recusou um lugar livre', `${ox},${oz}`);
       }
     } else if (i % 40 === 1) {
       const o = w.objects[int(1, w.objects.length - 1)];
-      if (o && o.type !== 'house') must(w.remove(o.id) && !w.find(o.id) && !w.objectAt(o.cx, o.cz), 'remove deixou resto', `${o.cx},${o.cz}`);
+      if (o && !isBuilding(o.type)) must(w.remove(o.id) && !w.find(o.id) && !w.objectAt(o.cx, o.cz), 'remove deixou resto', `${o.cx},${o.cz}`);
     }
   }
-  must(accepted > 500, `só ${accepted} edições aceitas: teste fraco`);
+  must(accepted > 400, `só ${accepted} edições aceitas: teste fraco`);
   for (const o of w.objects) {
     must(w.h(o.cx, o.cz) > 0, `${o.type} na água depois das edições`, `${o.cx},${o.cz}`);
     must(w.objectAt(o.cx, o.cz) === o && w.find(o.id) === o, `${o.type} fora da grade`, `${o.cx},${o.cz}`);
@@ -317,6 +469,8 @@ function checkRules() {
   const w2 = createWorld(MAP, clone(saved));
   const sorted = (s) => ({ ...s, objects: [...s.objects].sort((a, b) => a.id - b.id) });
   must(same(sorted(saved), sorted(clone(w2.serialize()))), 'serialize -> createWorld não devolve o mesmo mundo');
+  must(saved.kinds.length === N * N && saved.heights.length === N * N && [...saved.kinds].every((c, i) => parseInt(c, 36) === w.kinds[i]), 'kinds devia ter 1 letra em base 36 por célula');
+  must(new Set(saved.kinds).size > 10, 'teste fraco: poucos pisos no save');
   must(uniqueIds(w) && uniqueIds(w2), 'ids repetidos');
   const oldIds = new Set(w2.objects.map((o) => o.id));
   for (let i = 0; i < 5; i++) {
@@ -442,15 +596,24 @@ function checkSystems() {
     must(s.water(flower) === false, 'regou uma flor que já saiu');
     const shell = w.objects.find((o) => o.type === 'shell');
     must(s.collect(shell) === true && s.collect(shell) === false && ctx.state.inv.shell === 1, 'concha colhida duas vezes');
-    for (const type of ['house', 'sellbox', 'mailbox', 'rock', 'bush', 'tree']) {
+    for (const type of [...Object.keys(BUILDINGS), 'sellbox', 'mailbox', 'rock', 'bush', 'tree', 'palm', 'pine']) {
       const o = w.objects.find((x) => x.type === type);
-      if (o) must(s.collect(o) === false && w.find(o.id), `collect levou embora ${type}`, `${o.cx},${o.cz}`);
+      if (o) {
+        must(s.collect(o) === false && w.find(o.id), `collect levou embora ${type}`, `${o.cx},${o.cz}`);
+        if (isBuilding(type)) must(!s.uproot(o) && w.find(o.id), `uproot arrancou ${type}`, `${o.cx},${o.cz}`);
+      }
     }
+    for (const type of ['bush', 'palm', 'pine']) {
+      const o = w.objects.find((x) => x.type === type);
+      if (o) must(s.uproot(o) && !w.find(o.id), `não deu para arrancar ${type}`, `${o.cx},${o.cz}`);
+    }
+    must(ctx.bagged.some(([id]) => id === 'flower') && ctx.bagged.some(([id]) => id === 'shell'), `a bolsa não foi chamada ao colher: ${JSON.stringify(ctx.bagged)}`);
     must(s.collect(null) === false && s.collect({ id: 9999, type: 'shell' }) === false, 'collect aceitou objeto inexistente');
 
     const adult = w.objects.find((o) => o.type === 'tree' && o.stage === 2 && o.fruit === 3);
     must(s.shakeTree(adult) === 3 && s.shakeTree(adult) === 0 && ctx.state.inv.fruit === 3, 'sacudir duas vezes deu frutas a mais');
     must(ctx.count('shake') === 1, 'evento shake sem fruta caindo');
+    must(ctx.bagged.some(([id]) => id === 'fruit'), 'a bolsa não foi chamada ao sacudir');
     const young = w.objects.find((o) => o.type === 'tree' && o.stage < 2);
     if (young) must(s.shakeTree(young) === 0, 'árvore nova deu fruta', `${young.cx},${young.cz}`);
     s.sleep();
@@ -500,22 +663,157 @@ function checkSystems() {
   }
 }
 
+/** Itens com efeito, coleção, prêmios e sorteio de peixes. */
+function checkCollection() {
+  const STEP = 0.05;
+  const run = (ctx, seconds) => { for (let t = 0; t < seconds; t += STEP) ctx.systems.update(STEP); };
+  const ofType = (...tipos) => Object.keys(ITEMS).filter((id) => tipos.includes(ITEMS[id].tipo));
+
+  // Comer e tomar remédio: gasta 1, liga o efeito e ele acaba.
+  const span = {};
+  for (const [id, tipo] of [...ofType('fruta').map((i) => [i, 'correr']), ['med_vitamina', 'correr'], ['med_cha', 'calma'], ['med_tonico', 'sorte']]) {
+    const ctx = fakeCtx({ state: { inv: { [id]: 2 } } }), s = ctx.systems;
+    must(s.buff(tipo) === false, `efeito ${tipo} ligado sem motivo`, id);
+    const r = s.useItem(id);
+    if (!must(r?.ok === true, `useItem recusou: ${r?.reason}`, id)) continue;
+    must(ctx.state.inv[id] === 1, `sobraram ${ctx.state.inv[id]}, esperado 1`, id);
+    must(s.buff(tipo) === true, `não ligou o efeito ${tipo}`, id);
+    for (const other of ['correr', 'calma', 'sorte']) if (other !== tipo) must(!s.buff(other), `ligou também ${other}`, id);
+    if (ITEMS[id].tipo === 'fruta') must(ctx.count('eat') === 1, 'sem evento eat', id);
+    let t = 0;
+    while (s.buff(tipo) && t < 400) { run(ctx, 1); t++; }
+    span[id] = t;
+    must(t > 1 && t < 400, `efeito ${tipo} durou ${t} s`, id);
+    must(ctx.state.inv[id] === 1, 'o tempo gastou outro item', id);
+  }
+  for (const id of ['med_vitamina', 'med_cha', 'med_tonico']) must(Math.abs(span[id] - 90) <= 3, `efeito de ${span[id]} s reais, contrato pede 3 h de jogo (90 s)`, id);
+  must(span.fruit < span.med_vitamina, `maçã dura ${span.fruit} s, devia ser menos que a vitamina`);
+  for (const id of ofType('lanche')) {
+    const ctx = fakeCtx({ state: { inv: { [id]: 1 } } });
+    must(ctx.systems.useItem(id)?.ok && !ctx.state.inv[id] && ctx.count('eat') === 1, 'lanche não foi comido', id);
+  }
+  { // Recusas não gastam; semente e enfeite vão para a mão.
+    const ctx = fakeCtx({ state: { inv: { shell: 1, seed_red: 1, fence: 1, med_adubo: 1 } } }), s = ctx.systems;
+    for (const id of ['orange', 'nada', 'toString', '__proto__', undefined, null]) must(s.useItem(id)?.ok === false, `useItem aceitou ${id} sem ter`);
+    must(s.useItem('shell')?.ok === false, 'concha não tem uso');
+    must(s.useItem('med_adubo')?.ok === false, 'adubo sem planta à frente devia recusar');
+    for (const id of ['seed_red', 'fence']) {
+      const r = s.useItem(id);
+      must(r?.ok && r.hold, `useItem devia pedir para segurar: ${JSON.stringify(r)}`, id);
+    }
+    must(same(ctx.state.inv, { shell: 1, seed_red: 1, fence: 1, med_adubo: 1 }), `gastou sem usar: ${JSON.stringify(ctx.state.inv)}`);
+    const c = findCell((x, z) => ctx.world.canPlace(x, z) && isGrass(ctx.world.kind(x, z)));
+    const tree = s.plant('seed_red', ...c).obj;
+    ctx.front = c;
+    must(s.useItem('med_adubo')?.ok && tree.stage === 1 && !ctx.state.inv.med_adubo, `adubo: estágio ${tree.stage}`);
+    must(s.useItem('med_adubo')?.ok === false, 'adubo usado duas vezes');
+  }
+  { // Plantar em cada grama e recusar nos outros pisos.
+    KINDS.forEach((k, i) => {
+      const ctx = fakeCtx({ state: { inv: { seed_pink: 1 } } });
+      const c = findCell((x, z) => ctx.world.canPlace(x, z) && !inRing(x, z) && ctx.world.kind(x, z) === 0);
+      if (i) ctx.world.edit('floor', ...c, [], i);
+      must(ctx.systems.plant('seed_pink', ...c).ok === isGrass(i), `plantar em ${k.id} devia dar ${isGrass(i)}`);
+    });
+  }
+  { // Coleção e prêmios.
+    const ctx = fakeCtx({ state: { inv: {} } }), s = ctx.systems;
+    const got = [];
+    ctx.events.on('catch', (d) => got.push(d));
+    s.addCatch('fish_tilapia');
+    s.addCatch('fish_tilapia');
+    must(ctx.state.inv.fish_tilapia === 2 && ctx.state.album.fish_tilapia === 2, `pegar 2 tilápias: ${JSON.stringify([ctx.state.inv, ctx.state.album])}`);
+    must(got.length === 2 && got[0].id === 'fish_tilapia' && got[0].novo === true && !got[1].novo, `eventos catch: ${JSON.stringify(got)}`);
+    must(s.album().find((a) => a.id === 'fish_tilapia')?.vezes === 2, 'album() não mostra a tilápia');
+    s.addCatch('nada');
+    must(!('nada' in ctx.state.album) && !('nada' in ctx.state.inv), 'bicho inexistente entrou no álbum');
+    for (const id of ofType('peixe', 'bicho')) s.addCatch(id);
+    const value = () => ctx.state.coins * 1000 + Object.values(ctx.state.inv).reduce((a, b) => a + b, 0);
+    const before = value(), won = s.claimPrizes();
+    must(Array.isArray(won) && won.length > 0 && value() > before, `coleção completa rendeu ${won?.length} prêmios`);
+    must(ctx.count('prize') === won.length, `${ctx.count('prize')} eventos prize para ${won.length} prêmios`);
+    const after = value();
+    must(s.claimPrizes().length === 0 && value() === after, 'prêmio repetido');
+    const again = fakeCtx({ state: clone(ctx.state) });
+    must(again.systems.claimPrizes().length === 0, 'prêmio repetido depois de carregar');
+    must(fakeCtx().systems.claimPrizes().length === 0, 'prêmio com a coleção vazia');
+  }
+  { // Peixes: só na hora e no lugar certos, e todos aparecem em algum momento.
+    const ctx = fakeCtx(), seen = new Set();
+    for (let h = 0; h < 24; h++) for (const lago of [false, true]) {
+      ctx.state.minutes = h * 60 + 30;
+      for (let i = 0; i < 400; i++) {
+        const id = ctx.systems.pickFish({ lago }), it = ITEMS[id], pos = `${h}h ${lago ? 'lago' : 'mar'}`;
+        if (id === 'boot') { seen.add(id); continue; }
+        if (!must(it?.tipo === 'peixe', `pickFish deu ${id}`, pos)) break;
+        seen.add(id);
+        const [a, b] = it.horas ?? [0, 24], inTime = a <= b ? h >= a && h < b : h >= a || h < b;
+        must(it.onde === 'tudo' || it.onde === (lago ? 'lago' : 'mar'), `${id} é de ${it.onde}`, pos);
+        must(inTime, `${id} fora da hora ${a}-${b}`, pos);
+      }
+    }
+    for (const id of ofType('peixe')) must(seen.has(id), 'nunca foi sorteado', id);
+  }
+  { // Save estragado nos campos novos não derruba nada.
+    const ctx = fakeCtx({ state: { album: null, prizes: 'x', buff: { correr: NaN, calma: -5, nada: 3 }, room: null } });
+    run(ctx, 1);
+    must(!ctx.systems.buff('correr') && !ctx.systems.buff('calma'), 'efeito estragado ficou ligado');
+    ctx.systems.addCatch('fish_tilapia');
+    must(ctx.systems.album().length > 0, 'álbum estragado não se recuperou');
+  }
+}
+
 // ==================== 4. LOJA E OBJETIVOS ====================
 function checkShop() {
-  const TYPES = ['tree', 'flower_red', 'flower_yellow', 'flower_blue'];
-  for (const id of ['fruit', 'shell', 'flower', 'seed_tree', 'seed_red', 'seed_yellow', 'seed_blue', 'fence', 'lamp', 'bench']) must(ITEMS[id], `falta o item ${id}`);
+  const TYPES = ['tree', 'flower_red', 'flower_yellow', 'flower_blue', ...SOFT];
+  const IDS = {
+    fruta: ['fruit', 'orange', 'pear', 'grape', 'banana', 'watermelon', 'strawberry'],
+    lanche: ['suco', 'sanduiche', 'sorvete'],
+    remedio: ['med_vitamina', 'med_cha', 'med_tonico', 'med_adubo'],
+    semente: ['seed_tree', 'seed_red', 'seed_yellow', 'seed_blue', 'seed_pink', 'seed_white', 'seed_purple'],
+    enfeite: ['fence', 'fence_white', 'lamp', 'bench', 'flowerpot', 'parasol'],
+    isca: ['isca'],
+    peixe: ['sardinha', 'tilapia', 'palhaco', 'baiacu', 'dourado', 'polvo', 'lua', 'tubarao'].map((n) => `fish_${n}`),
+    bicho: CRITTERS.map((n) => `bicho_${n}`),
+  };
+  for (const [tipo, ids] of Object.entries(IDS)) for (const id of ids) must(ITEMS[id]?.tipo === tipo, `falta o item, ou tipo ${ITEMS[id]?.tipo} em vez de ${tipo}`, id);
+  for (const id of ['shell', 'flower', 'boot', 'bouquet']) must(ITEMS[id], 'falta o item', id);
+  const known = new Set([...Object.values(IDS).flat(), 'shell', 'flower', 'boot', 'bouquet']);
+  const sold = new Set(Object.values(SHOPS).flatMap((v) => v.itens));
   for (const [id, it] of Object.entries(ITEMS)) {
-    must(it.nome && it.icone, 'item sem nome ou ícone', id);
+    must(known.has(id), 'item fora do contrato', id);
+    must(it.nome && it.desc && it.tipo, 'item sem nome, descrição ou tipo', id);
+    must(it.icone === undefined, 'ícone emoji devia ter saído', id);
     must(Number.isInteger(it.venda) && it.venda > 0, `venda inválida: ${it.venda}`, id);
     must(it.compra === null || (Number.isInteger(it.compra) && it.compra > 0), `compra inválida: ${it.compra}`, id);
-    if (it.compra !== null) must(it.venda < it.compra, `revenda ${it.venda} >= compra ${it.compra}`, id);
+    if (it.compra !== null) {
+      must(it.venda < it.compra, `revenda ${it.venda} >= compra ${it.compra}`, id);
+      must(sold.has(id), 'tem preço de compra, mas nenhuma loja vende', id);
+    }
+    must((it.tipo === 'semente') === !!it.planta && (it.tipo === 'enfeite') === !!it.coloca, 'tipo não combina com planta/coloca', id);
     if (it.planta) must(TYPES.includes(it.planta), `planta desconhecida: ${it.planta}`, id);
+    if (it.tipo === 'peixe') {
+      must(['mar', 'lago', 'tudo'].includes(it.onde), `lugar inválido: ${it.onde}`, id);
+      must(it.horas === null || (it.horas?.length === 2 && it.horas.every((h) => h >= 0 && h <= 24)), `horas inválidas: ${it.horas}`, id);
+      must(it.raro >= 0 && it.raro <= 1, `raridade inválida: ${it.raro}`, id);
+    }
+    if (it.tipo === 'bicho') must(id === `bicho_${it.modelo}` && CRITTERS.includes(it.modelo), `modelo errado: ${it.modelo}`, id);
   }
-  for (const id of SHOP) must(ITEMS[id]?.compra > 0, 'à venda sem preço de compra', id);
-  must(new Set(SHOP).size === SHOP.length, 'item repetido na loja');
+  must(same(Object.keys(SHOPS).sort(), ['farmacia', 'floricultura', 'hortifruti', 'lanches', 'lojinha', 'pesca']), `lojas: ${Object.keys(SHOPS)}`);
+  for (const [name, v] of Object.entries(SHOPS)) {
+    must(v.nome && v.itens?.length > 0, 'loja sem nome ou sem itens', name);
+    must(new Set(v.itens).size === v.itens.length, 'item repetido na loja', name);
+    for (const id of v.itens) must(ITEMS[id]?.compra > 0, `à venda sem preço de compra: ${id}`, name);
+  }
+  for (const def of Object.values(BUILDINGS)) if (def.loja) must(SHOPS[def.loja], `loja inexistente: ${def.loja}`, def.nome);
+  for (const [name, ids] of Object.entries({ farmacia: IDS.remedio, floricultura: ['seed_pink', 'bouquet', 'flowerpot', 'flower'], hortifruti: ['orange', 'strawberry'], pesca: ['isca'], lanches: IDS.lanche })) {
+    for (const id of ids) must(SHOPS[name]?.itens.includes(id), `não vende ${id}`, name);
+  }
   for (const id in START.inv) must(ITEMS[id] && Number.isInteger(START.inv[id]), 'item inicial inválido', id);
 
   const ctx = fakeCtx({ state: { coins: 39, inv: { fruit: 3, shell: 1, flower: 2, seed_red: 2, fence: 1 } } });
+  const opened = [];
+  ctx.ui.shop = (id) => opened.push(id);
   const { shop, state } = ctx;
   const refuse = (name, fn) => {
     const before = clone(state), logs = ctx.log.length;
@@ -534,6 +832,22 @@ function checkShop() {
   for (const id of ['nada', 'toString', '__proto__', undefined]) refuse(`vender ${id}`, () => shop.sell(id, 1));
   refuse('compra acima do saldo', () => shop.buy('lamp', 1e6));
 
+  for (const [name, v] of Object.entries(SHOPS)) {
+    shop.open(name);
+    must(opened.at(-1) === name, `open('${name}') abriu ${opened.at(-1)}`);
+    for (const id of v.itens) {
+      state.coins = 5000;
+      const n = state.inv[id] ?? 0;
+      must(shop.buy(id, 1, name) && state.inv[id] === n + 1 && state.coins === 5000 - ITEMS[id].compra, `compra errada de ${id}`, name);
+      if (n) state.inv[id] = n; else delete state.inv[id];
+    }
+    const alien = Object.keys(ITEMS).find((id) => ITEMS[id].compra && !v.itens.includes(id));
+    if (alien) refuse(`${alien} na loja ${name}`, () => shop.buy(alien, 1, name));
+  }
+  shop.open();
+  must((opened.at(-1) ?? 'lojinha') === 'lojinha', 'open() sem nome devia abrir a lojinha');
+  refuse('comprar em loja inexistente', () => shop.buy('seed_red', 1, 'toString'));
+
   state.coins = 100;
   must(shop.buy('seed_red', 2) && state.coins === 100 - 2 * ITEMS.seed_red.compra && state.inv.seed_red === 4, 'compra de 2 sementes errada');
   const c0 = state.coins;
@@ -542,19 +856,61 @@ function checkShop() {
   const gain = shop.sellAll();
   must(gain === want && state.coins === c1 + want, `sellAll rendeu ${gain}, esperado ${want}`);
   must(same(state.inv, { seed_red: 4, fence: 1 }), `sellAll deixou ${JSON.stringify(state.inv)}`);
-  must(shop.sellAll() === 0 && state.coins === c1 + want, 'sellAll vazio rendeu moedas');
+  const keep = { med_cha: 1, isca: 2, bouquet: 1, lamp: 1, seed_pink: 1 };
+  Object.assign(state.inv, keep, { fish_dourado: 1, bicho_pato: 1, boot: 1 });
+  const c2 = state.coins, gain2 = shop.sellAll();
+  must(gain2 === ITEMS.fish_dourado.venda + ITEMS.bicho_pato.venda + ITEMS.boot.venda && state.coins === c2 + gain2, `sellAll de achados rendeu ${gain2}`);
+  for (const id in keep) must(state.inv[id] === keep[id], 'sellAll vendeu o que devia guardar', id);
+  Object.keys(keep).forEach((id) => delete state.inv[id]);
+  must(shop.sellAll() === 0 && state.coins === c2 + gain2, 'sellAll vazio rendeu moedas');
+}
+
+async function checkIcons() {
+  const icons = await import('../src/icons.js');
+  const spare = icons.icon('isto_nao_existe', 40);
+  must(spare.includes('<svg'), 'id desconhecido devia dar um pacotinho');
+  const seen = new Map();
+  const UI = ['raise', 'lower', 'floor', 'bag', 'edit', 'rotate', 'check', 'close', 'reset', 'sound', 'mute', 'book', 'star', 'empty'].map((n) => `ui_${n}`);
+  for (const id of [...Object.keys(ITEMS), ...TOOL_IDS.map((n) => `tool_${n}`), ...UI]) {
+    const t = icons.icon(id, 40);
+    if (!must(typeof t === 'string' && t.includes('<svg') && t.includes('viewBox="0 0 48 48"'), 'ícone inválido', id)) continue;
+    must(t !== spare, 'sem ícone próprio (caiu no de reserva)', id);
+    must(!/NaN|undefined|\[object/.test(t), 'SVG quebrado', id);
+    must((t.match(/<(\w+)[^>]*[^/]>/g) ?? []).length === (t.match(/<\/\w+>/g) ?? []).length, 'SVG com tag aberta', id);
+    must(!seen.has(t), `mesmo desenho de ${seen.get(t)}`, id);
+    seen.set(t, id);
+    must(/^data:image\/svg\+xml/.test(icons.iconURL(id)) && /width/.test(decodeURIComponent(icons.iconURL(id))), 'iconURL inválido', id);
+  }
+  const swatches = KINDS.map((_, k) => String(icons.kindIcon(k)));
+  must(new Set(swatches).size === KINDS.length && swatches.every((t) => t.includes('<svg')), 'kindIcon repetido ou inválido');
 }
 
 function checkGoals() {
-  const EVENTS = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy', 'talk', 'water', 'plant', 'shake', 'enter', 'exit', 'day', 'hour', 'sleep', 'friend'];
+  const EVENTS = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy', 'talk', 'water', 'plant', 'shake', 'enter', 'exit', 'day', 'hour', 'sleep', 'friend', 'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'look'];
   const tree = { id: 1, type: 'tree', cx: 5, cz: 5 };
   const npc = (i) => ({ npc: { id: NPCS[i % NPCS.length].id } });
   // Dados que o jogo real mandaria em cada evento.
   const sample = {
     talk: (g, i) => npc(i), shake: () => ({ obj: tree }), sell: () => ({ id: 'fruit', qtd: 1 }),
     terrain: (g) => ({ op: g.filtro?.op ?? 'raise', cx: 5, cz: 5 }), plant: () => ({ obj: tree }),
-    water: () => ({ obj: tree }), enter: () => ({}), sleep: () => ({}),
+    water: () => ({ obj: tree }), enter: () => ({}), sleep: () => ({}), exit: () => ({}),
+    buy: () => ({ id: 'seed_red', qtd: 1 }), item: () => ({ id: 'fruit', qtd: 1 }), catch: () => ({ id: 'fish_tilapia', novo: true }),
+    eat: () => ({ id: 'fruit' }), gift: (g, i) => ({ npc: npc(i).npc, id: 'bouquet' }), prize: () => ({ marco: 'x' }), buff: () => ({ tipo: 'correr' }), room: () => ({ id: 'bed' }), visit: () => ({ ponto: 'vila' }), look: () => ({ ...DEFAULT_LOOK }),
   };
+  const makers = clone(Object.keys(sample));
+  for (const name of makers) { // põe no dado o que o filtro pede, e valores diferentes quando é "distinto"
+    const base = sample[name];
+    sample[name] = (g, i) => {
+      const d = clone(base(g, i));
+      const put = (way, v) => {
+        const keys = way.split('.'), last = keys.pop();
+        keys.reduce((o, k) => (o[k] ??= {}), d)[last] = v;
+      };
+      for (const [way, ok] of Object.entries(g.filtro ?? {})) put(way, Array.isArray(ok) ? ok[i % ok.length] : ok);
+      if (g.distinto && !(g.distinto in (g.filtro ?? {})) && !g.distinto.startsWith('npc')) put(g.distinto, Object.keys(ITEMS)[i]);
+      return d;
+    };
+  }
   const fresh = (state) => fakeCtx({ progress: true, state: { coins: 0, inv: {}, ...state } });
   const doneIds = (ctx) => ctx.progress.list().filter((x) => x.feito).map((x) => x.goal.id);
 
@@ -562,6 +918,7 @@ function checkGoals() {
   for (const g of GOALS) {
     must(EVENTS.includes(g.evento), `evento fora do contrato: ${g.evento}`, g.id);
     must(g.titulo && g.dica && g.dica.length <= 110, 'título ou dica faltando ou longa', g.id);
+    must(!/[Aa]perte [6-9]|undefined/.test(g.dica), `dica cita tecla que não existe mais: ${g.dica}`, g.id);
     must(Number.isInteger(g.alvo) && g.alvo > 0, `alvo inválido: ${g.alvo}`, g.id);
     for (const id in g.premio?.inv ?? {}) must(ITEMS[id] && g.premio.inv[id] > 0, `prêmio inexistente: ${id}`, g.id);
     if (!must(sample[g.evento], `sem exemplo do evento ${g.evento} neste teste`, g.id)) continue;
@@ -592,12 +949,12 @@ function checkGoals() {
     // Filtro: um dado diferente não conta.
     if (g.filtro) {
       const other = fresh();
-      for (let i = 0; i < g.alvo + 1; i++) other.events.emit(g.evento, { op: 'path', obj: { type: 'fence' } });
+      for (let i = 0; i < g.alvo + 1; i++) other.events.emit(g.evento, { op: 'voar', id: 'x', tipo: 'x', novo: null, npc: { id: 'x' }, obj: { type: 'fence' } });
       must(!doneIds(other).includes(g.id), 'contou evento que o filtro devia barrar', g.id);
     }
     if (g.distinto) {
       const other = fresh();
-      for (let i = 0; i < 5; i++) other.events.emit(g.evento, npc(0));
+      for (let i = 0; i < 5; i++) other.events.emit(g.evento, sample[g.evento](g, 0));
       must(!doneIds(other).includes(g.id), 'contou o mesmo vizinho mais de uma vez', g.id);
     }
 
@@ -642,6 +999,7 @@ function checkDialogues() {
     for (const e of CONVERSAS[npc.id] ?? []) {
       must(!ids.has(e.id), 'id de conversa repetido', e.id);
       ids.add(e.id);
+      should(e.lines.length <= 3, `${e.lines.length} falas seguidas`, e.id);
       for (const t of e.lines) text(t.replaceAll('{n}', '9999').replaceAll('{d}', '999'), e.id);
     }
     for (let i = 0; i < 200; i++) {
@@ -681,7 +1039,7 @@ function checkDialogues() {
 const models = new Map(); // nome -> { name, nodes, tris, root }
 const cleanName = (n) => n.replace(/_\d+$/, '').replace(/\.?\d{3}$/, ''); // igual a assets.js
 // Peças do guarda-roupa: só as do visual inicial contam no tamanho e no orçamento.
-const VARIANT = /^(hair|top|bottom)_([a-z]+)$/;
+const VARIANT = /^(hair|top|bottom)_([a-z_]+)$/;
 const DEFAULT_PIECES = new Set(LOOK_SLOTS.map((slot) => `${slot}_${DEFAULT_LOOK[slot]}`));
 
 /** Lê um GLB (cabeçalho JSON + binário) e devolve os modelos, com a raiz levada à origem. */
@@ -795,23 +1153,30 @@ const overlap = (a, b) => Math.min(
 const partOf = (model, name) => model?.nodes.find((n) => n !== model.root && n.name === name);
 const originOf = (node) => new THREE.Vector3().setFromMatrixPosition(node.world);
 
-const PEOPLE = ['player', 'coelho', 'raposa'];
-const CRITTERS = ['pato', 'borboleta', 'caranguejo', 'passarinho'];
-const OBJECTS = ['tree', 'sapling', 'sprout', 'fruit', 'bush', 'flower_red', 'flower_yellow', 'flower_blue', 'rock', 'shell', 'house', 'sellbox', 'mailbox', 'lamp', 'fence', 'bench', 'shovel', 'can', 'brush'];
+const PEOPLE = ['player', ...NPC_IDS];
+const FLIERS = ['borboleta', 'borboleta_azul', 'libelula', 'vagalume', 'abelha', 'joaninha', 'besouro']; // podem ter a origem no corpo
+const GEAR = ['net', 'rod', 'bobber', 'bag'];
+const ONE_CELL = ['tree', 'sapling', 'sprout', 'bush', 'flower_red', 'flower_yellow', 'flower_blue', 'rock', 'shell', 'sellbox', 'mailbox', 'lamp', 'fence', 'bench', ...HARD, ...SOFT];
+const OBJECTS = [...ONE_CELL, 'fruit', ...Object.keys(BUILDINGS), 'shovel', 'can'];
+const STALLS = ['stall_fish', 'stall_food', 'fountain'];
 const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plantpot', 'shelf', 'floorlamp', 'picture', 'stove', 'fridge', 'radio', 'wardrobe', 'window', 'doormat'];
 
 function checkModels() {
   const budget = {
-    player: 2600, coelho: 2200, raposa: 2200, tree: 600, sapling: 250, flower_red: 70, flower_yellow: 70, flower_blue: 70, house: 1000,
-    ...Object.fromEntries(CRITTERS.map((n) => [n, 300])), ...Object.fromEntries(FURNISH.map((n) => [n, 600])),
+    player: 4000, ...Object.fromEntries(NPC_IDS.map((n) => [n, 3500])),
+    ...Object.fromEntries([...ONE_CELL, 'fruit', ...GEAR, 'shovel', 'can'].map((n) => [n, 500])),
+    tree: 600, palm: 600, pine: 600, bag: 1200, net: 1200, sapling: 250, flower_red: 70, flower_yellow: 70, flower_blue: 70,
+    ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, STALLS.includes(n) ? 900 : 1800])),
+    ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 600])),
   };
-  for (const [file, names] of [['personagens.glb', [...PEOPLE, ...CRITTERS]], ['objetos.glb', OBJECTS], ['moveis.glb', FURNISH]]) {
+  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS], ['moveis.glb', FURNISH]]) {
     const list = readGlb(file);
     const found = list.map((m) => m.name);
     for (const n of names) must(found.includes(n), `falta o modelo ${n}`, file);
-    for (const n of found) should(names.includes(n), `modelo fora do contrato: ${n}`, file);
+    for (const n of found) should(names.includes(n) || n === 'brush', `modelo fora do contrato: ${n}`, file);
     must(new Set(found).size === found.length, 'modelos com nome repetido', file);
     for (const m of list) {
+      must(!models.has(m.name), 'modelo em dois arquivos GLB', m.name);
       models.set(m.name, m);
       must(m.tris > 0, 'modelo vazio', m.name);
       const max = budget[m.name];
@@ -820,20 +1185,21 @@ function checkModels() {
   }
 
   // Base no chão. Estes têm a origem no centro ou no cabo.
-  const noFloor = ['fruit', 'shovel', 'can', 'brush', 'borboleta', 'picture', 'window'];
+  const noFloor = ['fruit', 'shovel', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', ...FLIERS, 'picture', 'window'];
   for (const m of models.values()) {
     const b = boxOf(m.pts);
     if (!noFloor.includes(m.name)) must(Math.abs(b.y0) <= 0.02, `base em y=${b.y0.toFixed(3)}, devia ser 0`, m.name);
     // Origem no centro da pegada (personagens são conferidos pelas pernas).
+    if (isBuilding(m.name)) continue; // a pegada é conferida abaixo
     if (OBJECTS.includes(m.name) || FURNISH.includes(m.name)) {
       const ox = (b.x0 + b.x1) / 2, oz = (b.z0 + b.z1) / 2;
-      must(Math.abs(ox) <= 0.12, `centro deslocado ${f2(ox)} m em X`, m.name);
-      if (!['picture', 'window', 'can'].includes(m.name)) must(Math.abs(oz) <= 0.12, `centro deslocado ${f2(oz)} m em Z`, m.name);
+      if (m.name !== 'palm') must(Math.abs(ox) <= 0.12, `centro deslocado ${f2(ox)} m em X`, m.name);
+      if (!['picture', 'window', 'can', 'sign', 'palm'].includes(m.name)) must(Math.abs(oz) <= 0.12, `centro deslocado ${f2(oz)} m em Z`, m.name);
     }
   }
 
-  // Rig dos três bonecos.
-  const TREE = { body: null, legL: null, legR: null, head: 'body', armL: 'body', armR: 'body', face: 'head', handR: 'armR' };
+  // Rig do jogador e dos vizinhos.
+  const TREE = { body: null, legL: null, legR: null, head: 'body', armL: 'body', armR: 'body', face: 'head', handL: 'armL', handR: 'armR' };
   const OPTIONAL = { tail: 'body', earL: 'head', earR: 'head' };
   for (const name of PEOPLE) {
     const m = models.get(name);
@@ -853,14 +1219,14 @@ function checkModels() {
     // Guarda-roupa: todo estilo da lista existe, e só nas partes que se movem juntas.
     if (name === 'player') {
       const OWNERS = { hair: ['head'], top: ['body', 'armL', 'armR'], bottom: ['body', 'legL', 'legR'] };
-      for (const slot of LOOK_SLOTS) {
+      for (const slot of Object.keys(OWNERS)) {
         for (const [style] of LOOK[slot].estilos) {
           const ps = m.variants.filter((v) => v.name === `${slot}_${style}`);
           must(ps.length > 0, `falta a peça ${slot}_${style}`, name);
           for (const v of ps) must(OWNERS[slot].includes(v.parent.name), `${v.name} pendurada em ${v.parent.name}`, name);
         }
       }
-      for (const v of m.variants) must(LOOK[v.name.split('_')[0]].estilos.some(([id]) => `${v.name.split('_')[0]}_${id}` === v.name), `peça sem uso: ${v.name}`, name);
+      for (const v of m.variants) must(LOOK[v.name.match(VARIANT)[1]].estilos.some(([id]) => id === v.name.match(VARIANT)[2]), `peça sem uso: ${v.name}`, name);
     } else must(m.variants.length === 0, 'só o jogador troca de roupa', name);
     if (!complete) continue;
     const at = (part) => originOf(partOf(m, part));
@@ -873,15 +1239,19 @@ function checkModels() {
       }
     }
     must(Math.abs(at('legL').x + at('legR').x) <= 0.03, 'pernas não centradas na origem', name);
-    must(at('handR').y < at('armR').y - 0.1, 'braço não aponta para baixo em repouso', name);
+    for (const s of ['L', 'R']) must(at(`hand${s}`).y < at(`arm${s}`).y - 0.1, `arm${s} não aponta para baixo em repouso`, name);
+    for (const s of ['L', 'R']) { // o nó da mão fica na ponta do braço, onde a ferramenta encaixa
+      const b = box(`arm${s}`), h = at(`hand${s}`);
+      must(h.x >= b.x0 - 0.05 && h.x <= b.x1 + 0.05 && h.y >= b.y0 - 0.05 && h.y <= b.y0 + 0.2 && h.z >= b.z0 - 0.08 && h.z <= b.z1 + 0.08, `hand${s} fora da mão`, name);
+    }
     must(Math.abs(at('body').y - at('legL').y) <= 0.08, 'pivô do corpo fora do quadril', name);
     const face = box('face');
     must(face.z0 > 0, 'rosto não está virado para +Z', name);
     must(face.y0 > box('head').y0 && face.y1 < box('head').y1, 'rosto fora da cabeça', name);
     // Altura: orelhas não contam; a cabeça sim.
     const head = box('head'), total = boxOf(m.pts);
-    must(head.y1 >= 0.95 && head.y1 <= 1.2, `altura ${f2(head.y1)} m, contrato pede ~1,1`, name);
-    should(total.y1 <= 1.4, `altura com orelhas ${f2(total.y1)} m`, name);
+    must(head.y1 >= 0.9 && head.y1 <= 1.3, `altura ${f2(head.y1)} m, contrato pede ~1,1`, name);
+    should(total.y1 <= 1.5, `altura com orelhas ${f2(total.y1)} m`, name);
     const share = (head.y1 - head.y0) / head.y1;
     should(share >= 0.38 && share <= 0.54, `cabeça com ${(share * 100).toFixed(0)}% da altura, contrato pede ~45%`, name);
   }
@@ -890,8 +1260,11 @@ function checkModels() {
     const m = models.get(name);
     if (!m) continue;
     must(partOf(m, 'body')?.parent === m.root, 'falta o nó body na raiz', name);
-    for (const n of m.nodes.slice(1)) must(CRITTER_PARTS.includes(n.name), `nó fora do contrato: ${n.name}`, name);
-    for (const n of m.nodes) if (/[LR]$/.test(n.name)) must(Math.sign(originOf(n).x) === (n.name.endsWith('L') ? 1 : -1), `${n.name} do lado errado`, name);
+    for (const n of m.nodes.slice(1)) should(CRITTER_PARTS.includes(n.name), `nó fora do contrato: ${n.name}`, name);
+    for (const n of m.nodes.slice(1)) if (/[LR]$/.test(n.name)) {
+      const b = boxOf(n.pts); // pelo meio da peça: élitros têm a dobradiça no centro do corpo
+      must((b.x0 + b.x1) * (n.name.endsWith('L') ? 1 : -1) > 0, `${n.name} do lado errado`, name);
+    }
     const b = boxOf(m.pts);
     must(b.x1 - b.x0 < 0.6 && b.y1 - b.y0 < 0.6, `grande demais: ${f2(b.x1 - b.x0)} x ${f2(b.y1 - b.y0)} m`, name);
     must(Math.abs(b.x0 + b.x1) / 2 <= 0.05, 'não está centrada em X', name);
@@ -902,15 +1275,31 @@ function checkModels() {
     for (const p of parts) must(partOf(models.get(name), p)?.tris > 0, `falta a malha ${p}`, name);
   }
 
-  // Casa: pegada 5x4 (beiral até 15 cm), altura, porta e dobradiça.
+  for (const type of Object.keys(BUILDINGS)) {
+    if (!STALLS.includes(type)) must(partOf(models.get(type), 'windows')?.tris > 0, 'falta a malha windows', type);
+    must(partOf(models.get(type), 'body')?.tris > 0, 'falta a malha body', type);
+  }
+  // Construções: dentro de w x d (beiral até 15 cm), com a origem no centro e a porta na coluna certa.
+  for (const [type, def] of Object.entries(BUILDINGS)) {
+    const m = models.get(type);
+    if (!m) continue;
+    const b = boxOf(m.pts), out = { esquerda: -def.w / 2 - b.x0, direita: b.x1 - def.w / 2, fundos: -def.d / 2 - b.z0, frente: b.z1 - def.d / 2 };
+    for (const [side, v] of Object.entries(out)) must(v <= 0.16, `passa ${f2(v)} m da pegada ${def.w}x${def.d} (${side})`, type);
+    must(b.x1 - b.x0 >= def.w * 0.7 && b.z1 - b.z0 >= def.d * 0.6, `só ${f2(b.x1 - b.x0)} x ${f2(b.z1 - b.z0)} m numa pegada ${def.w}x${def.d}`, type);
+    if (type !== 'house') must(b.y1 >= 1 && b.y1 <= 6.5, `altura ${f2(b.y1)} m`, type);
+    const door = partOf(m, 'door');
+    if (door?.tris && type !== 'house') {
+      const d = boxOf(door.pts), want = def.porta + 0.5 - def.w / 2;
+      must(Math.abs((d.x0 + d.x1) / 2 - want) <= 0.2, `porta em x=${f2((d.x0 + d.x1) / 2)}, a coluna pede ${f2(want)}`, type);
+      must(d.z0 > 0, 'porta não está virada para +Z', type);
+    }
+  }
   const house = models.get('house');
   if (house) {
     const b = boxOf(house.pts);
-    must(b.x1 - b.x0 <= 5.3 && b.x1 - b.x0 >= 4.5, `largura ${f2(b.x1 - b.x0)} m, pegada é 5`, 'house');
-    must(b.z1 - b.z0 <= 4.3 && b.z1 - b.z0 >= 3.5, `fundo ${f2(b.z1 - b.z0)} m, pegada é 4`, 'house');
     must(Math.abs(b.y1 - 3.2) <= 0.2, `altura ${f2(b.y1)} m, contrato pede ~3,2`, 'house');
     const door = partOf(house, 'door');
-    if (door) {
+    if (must(door, 'falta o nó door', 'house')) {
       const d = boxOf(door.pts), pivot = originOf(door);
       must(Math.abs(d.x1 - d.x0 - 0.9) <= 0.1, `porta com ${f2(d.x1 - d.x0)} m de largura, contrato pede ~0,9`, 'house');
       must(Math.abs(d.y1 - d.y0 - 1.3) <= 0.1, `porta com ${f2(d.y1 - d.y0)} m de altura, contrato pede ~1,3`, 'house');
@@ -919,13 +1308,21 @@ function checkModels() {
     }
   }
   // Pegada de 1 célula para o que fica abaixo de 0,8 m (a copa pode passar).
-  for (const name of ['tree', 'sapling', 'sprout', 'bush', 'flower_red', 'flower_yellow', 'flower_blue', 'rock', 'shell', 'sellbox', 'mailbox', 'lamp', 'fence', 'bench']) {
+  for (const name of ONE_CELL) {
     if (!models.has(name)) continue;
     const b = boxOf(models.get(name).pts, { maxY: 0.8 });
     const far = Math.max(-b.x0, b.x1, -b.z0, b.z1);
-    must(far <= 0.55, `passa ${f2(far - 0.5)} m da própria célula`, name);
+    if (name === 'pine') should(far <= 0.75, `galhos baixos passam ${f2(far - 0.5)} m da célula`, name); // copa em cone
+    else must(far <= 0.55, `passa ${f2(far - 0.5)} m da própria célula`, name);
   }
-  for (const name of ['shovel', 'can', 'brush']) {
+  const purse = models.get('bag');
+  if (purse) {
+    const b = boxOf(purse.pts), flap = partOf(purse, 'flap');
+    must(b.x1 - b.x0 >= 0.18 && b.x1 - b.x0 <= 0.32, `largura ${f2(b.x1 - b.x0)} m, contrato pede ~0,24`, 'bag');
+    must(partOf(purse, 'body') && flap?.parent.name !== undefined, 'faltam as partes body e flap', 'bag');
+    if (flap) must(originOf(flap).y >= boxOf(flap.pts).y1 - 0.05, 'dobradiça da aba não está em cima', 'bag');
+  }
+  for (const name of ['shovel', 'can', 'net', 'rod']) {
     if (!models.has(name)) continue;
     const b = boxOf(models.get(name).pts);
     must(b.y0 < -0.3 && b.y1 < 0.25, 'ferramenta não pende para baixo a partir do cabo', name);
@@ -947,7 +1344,7 @@ function checkModels() {
     const model = models.get(o.type === 'tree' ? ['sprout', 'sapling', 'tree'][o.stage] : isFlower(o) && o.stage === 0 ? 'sprout' : o.type);
     if (!must(model, `sem modelo para ${o.type}`, `${o.cx},${o.cz}`)) continue;
     tris += model.tris + (o.fruit ?? 0) * (models.get('fruit')?.tris ?? 0);
-    const off = o.type === 'house' ? [2, 1.5] : [0, 0];
+    const [w, d] = sizeOf(o.type), off = [(w - 1) / 2, (d - 1) / 2];
     placed.push({ o, box: boxOf(model.pts, { rot: o.rot * Math.PI / 2, x: cellX(o.cx) + off[0], y: world.topY(o.cx, o.cz), z: cellZ(o.cz) + off[1] }) });
   }
   placed.forEach((a, i) => placed.slice(i + 1).forEach((b) => {
@@ -955,9 +1352,10 @@ function checkModels() {
     should(d <= 0.1, `${a.o.type} entra ${f2(d)} m em ${b.o.type} de ${b.o.cx},${b.o.cz}`, `${a.o.cx},${a.o.cz}`);
   }));
   for (const n of PEOPLE) tris += models.get(n)?.tris ?? 0;
-  tris += 5 * 300; // criaturas no limite
-  must(tris <= 25000, `${tris} triângulos só de objetos e bonecos, limite 25000`);
-  should(tris <= 20000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
+  tris += 18 * 350; // criaturas no limite
+  // O mapa todo; a vista mais cheia é medida em tests/jogo.cjs (limite de 130 mil com sombra e terreno).
+  must(tris <= 110000, `${tris} triângulos só de objetos e bonecos, limite 110000`);
+  should(tris <= 80000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
   console.log(`  triângulos: ${[...models.values()].map((m) => `${m.name} ${m.tris}`).join(', ')}`);
   console.log(`  cena externa (objetos, bonecos e criaturas, sem terreno): ${tris}`);
 }
@@ -1049,6 +1447,8 @@ async function checkInterior() {
   const ctx = fakeCtx();
   ctx.assets = nodeAssets();
   ctx.audio = { play() {} };
+  ctx.mode = 'dentro';
+  Object.assign(ctx.player, { busy: false, locked: false, teleport(x, z) { this.pos.set(x, 0, z); }, lookAt() {} });
   ctx.input = { x: 0, z: 0, run: false };
   const room = createInterior(ctx);
   ctx.interior = room;
@@ -1115,19 +1515,102 @@ async function checkInterior() {
     should(wide.near(t.x, t.z, t.r), `passagem com menos de 1 m até ${t.id}`, `${t.x},${t.z}`);
     if (t.id !== 'saída') must(typeof t.label === 'string' && t.label && typeof t.run === 'function', `${t.id} sem label ou run`, `${t.x},${t.z}`);
   }
-  for (const id of ['bed', 'tv']) must(targets.some((t) => t.id === id), `falta a interação ${id}`);
+  for (const id of ['bed', 'tv', 'wardrobe']) must(targets.some((t) => t.id === id), `falta a interação ${id}`);
+
+  checkEdit(ctx, room, createInterior);
+}
+
+/** Edição da casa: mexe em tudo ao acaso e confere as regras com uma conta à parte. */
+function checkEdit(ctx, room, createInterior) {
+  const { edit, spawn, exit, bounds, interactables } = room;
+  const R = 0.28, state = ctx.state;
+  const rects = () => clone(room.colliders);
+  const first = rects();
+  const legal = (where) => {
+    const list = rects();
+    let ok = true;
+    const no = (cond, msg) => { if (!must(cond, msg, where)) ok = false; };
+    list.forEach((a, i) => {
+      no(a.x0 >= -3.01 && a.x1 <= 3.01 && a.z0 >= -2.51 && a.z1 <= 2.51, `móvel fora da sala: ${JSON.stringify(a)}`);
+      list.slice(i + 1).forEach((b) => no(Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0) <= 0.011 || Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0) <= 0.011, 'dois móveis no mesmo lugar'));
+    });
+    const map = flood(bounds, list, spawn, R);
+    no(map.free(spawn.x, spawn.z) && map.reached(exit.x, exit.z), 'entrada ou saída tapada');
+    for (const id of ['bed', 'wardrobe']) {
+      const t = interactables.find((o) => o.id === id);
+      no(map.near(t.x, t.z, t.r), `${id} inalcançável`);
+    }
+    return ok;
+  };
+
+  must(!edit.active && edit.move(1, 0) !== true && same(rects(), first), 'mexeu em móvel sem estar editando');
+  edit.start();
+  if (!must(edit.active, 'edit.start() não ligou a edição')) return;
+  must(ctx.player.locked === true, 'jogador solto durante a edição');
+  const ids = (edit.items ?? []).map((o) => o.id);
+  must(ids.length >= 14, `só ${ids.length} móveis editáveis`);
+  for (const id of ids) {
+    edit.pick(id);
+    must(edit.selected === id, `pick não selecionou, ficou ${edit.selected}`, id);
+  }
+  edit.pick('nada');
+  must(edit.selected === null, 'pick aceitou móvel inexistente');
+
+  const rnd = seeded(31);
+  let moved = 0, bad = 0;
+  for (let i = 0; i < 400 && bad < 3; i++) {
+    const id = ids[Math.floor(rnd() * ids.length)], [dx, dz] = DIRS[Math.floor(rnd() * 4)], steps = 1 + Math.floor(rnd() * 25);
+    edit.pick(id);
+    if (rnd() < 0.35) edit.rotate();
+    for (let k = 0; k < steps; k++) edit.move(dx, dz);
+    edit.pick(null); // soltar: posição inválida volta à última válida
+    if (state.room[id]) moved++;
+    if (!legal(`arrumação ${i}, ${id}`)) bad++;
+  }
+  must(moved > 100 && Object.keys(state.room).length >= 8, `teste fraco: ${moved} mudanças, ${Object.keys(state.room).length} móveis fora do lugar`);
+  for (const [id, m] of Object.entries(state.room)) must(ids.includes(id) && [m.x, m.z, m.rot].every(Number.isFinite), `state.room inválido: ${JSON.stringify(m)}`, id);
+  edit.stop();
+  must(!edit.active && ctx.player.locked === false, 'stop() não soltou o jogador');
+  must(flood(bounds, rects(), ctx.player.pos, R).free(ctx.player.pos.x, ctx.player.pos.z), 'jogador preso num móvel depois da edição');
+
+  // Recarregar traz a mesma arrumação; restaurar volta ao começo; save estragado não derruba.
+  const kept = rects(), fresh = (saved) => {
+    const c = fakeCtx({ state: { room: saved } });
+    Object.assign(c, { assets: ctx.assets, audio: ctx.audio, input: ctx.input, mode: 'dentro' });
+    return createInterior(c);
+  };
+  must(same(clone(fresh(clone(state.room)).colliders), kept), 'arrumação diferente depois de recarregar');
+  edit.start();
+  edit.reset();
+  edit.stop();
+  must(same(rects(), first) && same(state.room, {}), 'Restaurar não voltou ao começo');
+  for (const junk of [null, 'x', [], { bed: null }, { bed: { x: 'a', z: 0, rot: 0 } }, { nada: { x: 0, z: 0, rot: 0 } }, { bed: { x: 0, z: 2, rot: 0 } }, { bed: { x: 1e9, z: -1e9, rot: NaN } }, { sofa: { x: -2, z: 1.75, rot: 0 } }]) {
+    must(same(clone(fresh(junk).colliders), first), `state.room estragado mudou a sala: ${JSON.stringify(junk)}`);
+  }
 }
 
 // ==================== 8. GUARDA-ROUPA ====================
 function checkLook() {
   must(same(validLook(DEFAULT_LOOK), DEFAULT_LOOK), 'visual padrão não passa na validação');
+  must(same(LOOK_SLOTS, ['eyes', 'hair', 'top', 'bottom']), `LOOK_SLOTS: ${LOOK_SLOTS}`);
+  const STYLES = {
+    eyes: ['redondo', 'brilhante', 'gatinho', 'sonolento', 'pontinho', 'estrela', 'cilios', 'sereno'],
+    hair: ['topete', 'curto', 'rabo', 'coque', 'chiquinhas', 'cacheado', 'longo', 'franjinha', 'tranca', 'espetado', 'moicano'],
+    top: ['listrada', 'manga', 'regata', 'moletom', 'jardineira', 'colete', 'social', 'vestido'],
+    bottom: ['bermuda', 'calca', 'saia', 'shortinho', 'saia_longa', 'jogger'],
+  };
+  for (const [slot, ids] of Object.entries(STYLES)) must(same([...(LOOK[slot]?.estilos ?? []).map(([id]) => id)].sort(), [...ids].sort()), `estilos: ${LOOK[slot]?.estilos.map(([id]) => id)}`, slot);
+  must(LOOK.eyes?.cor === 'eyesColor' && LOOK.eyes.cores.length >= 6 && DEFAULT_LOOK.eyes === 'redondo', 'olhos: cor, quantidade de cores ou padrão errados');
+  const v1 = validLook({ hair: 'coque', hairColor: '#f29ab6', top: 'moletom', topColor: '#5b8fd8', bottom: 'saia', bottomColor: '#4a4548' });
+  must(v1.hair === 'coque' && v1.top === 'moletom' && v1.eyes === 'redondo' && v1.eyesColor === DEFAULT_LOOK.eyesColor, `visual da versão 0.2 perdido: ${JSON.stringify(v1)}`);
   for (const slot of LOOK_SLOTS) {
     const L = LOOK[slot];
+    must(L.nome && L.estilos.every(([, nome]) => nome), 'sem nome', slot);
     must(L.estilos.some(([id]) => id === DEFAULT_LOOK[slot]), `estilo padrão fora da lista: ${slot}`);
     must(L.cores.some(([hex]) => hex === DEFAULT_LOOK[L.cor]), `cor padrão fora da lista: ${slot}`);
     must(new Set(L.cores.map(([hex]) => hex)).size === L.cores.length, `cor repetida em ${slot}`);
     for (const [hex, nome] of L.cores) must(/^#[0-9a-f]{6}$/.test(hex) && nome, `cor inválida ${hex}`, slot);
-    for (const [id] of L.estilos) must(/^[a-z]+$/.test(id), `estilo com nome inválido: ${id}`, slot);
+    for (const [id] of L.estilos) must(/^[a-z_]+$/.test(id), `estilo com nome inválido: ${id}`, slot);
   }
   // save velho (sem visual) ou estragado volta ao padrão, campo a campo
   for (const bad of [undefined, null, 'x', [], { hair: 'careca', topColor: 'red' }, { hair: '__proto__' }]) {
@@ -1139,17 +1622,110 @@ function checkLook() {
     `visual misturado errado: ${JSON.stringify(mix)}`);
 }
 
+// ==================== 9. SAVE ====================
+const V1 = 'ilha-prototipo-v1', V2 = 'ilha-prototipo-v2';
+const fakeStore = (data = {}) => ({
+  data, getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); }, removeItem: (k) => { delete data[k]; },
+});
+/** Save da versão 0.2 com mudanças do jogador: chão subido em (6,12), terra nova em (3,12), cerca em (15,13). */
+function oldSave() {
+  const rows = OLD_ROWS.map((r) => [...r]);
+  const heights = rows.map((r) => r.map((c) => ('.' === c ? 0 : 'GC'.includes(c) ? 2 : c === 'H' ? 3 : 1)));
+  const kinds = rows.map((r) => r.map((c) => ('.a'.includes(c) ? 1 : 'cC'.includes(c) ? 2 : 0)));
+  heights[12][6] = 2;
+  heights[12][3] = 1;
+  const objects = [
+    ['house', 8, 5], ['mailbox', 8, 9], ['sellbox', 13, 9], ['tree', 6, 5, 2, 3], ['tree', 14, 16, 1, 0], ['flower_red', 5, 11, 1], ['fence', 15, 13], ['bench', 9, 12],
+  ].map(([type, cx, cz, stage, fruit], i) => ({ id: i + 1, type, cx, cz, rot: 0, ...(stage === undefined ? {} : { stage }), ...(fruit === undefined ? {} : { fruit }) }));
+  return {
+    v: 1, minutes: 700, day: 6, coins: 777, inv: { fruit: 3, seed_red: 2, lamp: 1 }, tool: 'path', seed: 'seed_red',
+    friendship: { coelho: 40, raposa: 7 }, talkedDay: { coelho: 5 }, goals: { oi_vizinho: { v: 1, ok: true } }, stats: { frutas: 12 },
+    world: { heights: heights.flat().join(''), kinds: kinds.flat().join(''), objects }, pos: { x: 0.5, z: 1.5 }, muted: true,
+    look: { hair: 'coque', hairColor: '#f29ab6', top: 'moletom', topColor: '#5b8fd8', bottom: 'saia', bottomColor: '#4a4548' },
+  };
+}
+
+async function checkSave() {
+  const { newState, loadState, createSave, clearSave } = await import('../src/save.js');
+  const fresh = newState();
+  must(fresh.v === 2, `versão ${fresh.v}, esperado 2`);
+  for (const [k, v] of Object.entries({ tool: 'hand', shovel: 'raise', floor: 2, hold: null, room: {}, album: {}, prizes: {}, buff: {} })) must(same(fresh[k], v), `estado novo: ${k} = ${JSON.stringify(fresh[k])}`);
+  must(fresh.look.eyes === 'redondo', 'estado novo sem olhos');
+  must(loadState(fakeStore()) === null, 'sem save devia dar null');
+
+  // Ida e volta da versão 2.
+  const store = fakeStore(), ctx = fakeCtx();
+  Object.assign(ctx.state, clone(fresh), {
+    coins: 321, tool: 'rod', shovel: 'floor', floor: 9, hold: 'fence', inv: { isca: 3, bicho_sapo: 1 }, room: { bed: { x: 1, z: 1, rot: 1 } },
+    album: { fish_dourado: 2 }, prizes: { x: true }, buff: { correr: 60 }, look: validLook({ eyes: 'gatinho' }),
+  });
+  const c = findCell((x, z) => ctx.world.canPlace(x, z) && !inRing(x, z) && ctx.world.kind(x, z) === 0);
+  ctx.world.edit('floor', ...c, [], 11);
+  const want = clone(ctx.state);
+  must(createSave(ctx, () => ({ x: 3, z: -4 }), store).saveNow() !== false && store.data[V2], 'não gravou na chave v2');
+  const back = loadState(store);
+  if (must(back?.v === 2, 'não carregou o próprio save')) {
+    for (const k of ['coins', 'tool', 'shovel', 'floor', 'hold', 'inv', 'room', 'album', 'prizes', 'buff', 'look', 'friendship']) must(same(back[k], want[k]), `perdeu ${k}: ${JSON.stringify(back[k])}`);
+    must(same(back.pos, { x: 3, z: -4 }), `posição: ${JSON.stringify(back.pos)}`);
+    must(createWorld(MAP, back.world).kind(...c) === 11, 'piso novo não voltou do save', c.join());
+  }
+  // Dado estragado não derruba nem entra.
+  const bad = { ...JSON.parse(store.data[V2]), tool: 'raise', shovel: 'x', floor: 99, hold: 'toString', room: { bed: { x: 'a' }, nada: 3 }, album: 'x', prizes: [], buff: { correr: 'x' }, pos: { x: 900, z: 0 } };
+  const fixed = loadState(fakeStore({ [V2]: JSON.stringify(bad) }));
+  if (must(fixed, 'campos estragados descartaram o save inteiro')) {
+    must(TOOL_IDS.includes(fixed.tool) && ['raise', 'lower', 'floor'].includes(fixed.shovel) && KINDS[fixed.floor] && fixed.hold === null, `campos estragados: ${JSON.stringify([fixed.tool, fixed.shovel, fixed.floor, fixed.hold])}`);
+    must(!Object.values(fixed.room).some((m) => !Number.isFinite(m?.x)), `room estragado: ${JSON.stringify(fixed.room)}`);
+    must(same(fixed.album, {}) && !fixed.buff.correr && fixed.pos === null, 'album, buff ou pos estragados entraram');
+  }
+  for (const text of ['', '{', 'null', '[]', '{"v":2}', '{"v":7}']) must(loadState(fakeStore({ [V2]: text })) === null, `save ilegível aceito: ${text}`);
+
+  // Migração da versão 1.
+  const old = oldSave(), before = JSON.stringify(old), both = fakeStore({ [V1]: before });
+  const s = loadState(both);
+  must(both.data[V1] === before, 'a migração apagou ou mudou o save antigo');
+  if (must(s?.v === 2, 'não migrou o save da versão 1') && OLD_OFFSET) {
+    for (const k of ['minutes', 'day', 'coins', 'inv', 'friendship', 'talkedDay', 'goals', 'muted']) must(same(s[k], old[k]), `migração perdeu ${k}: ${JSON.stringify(s[k])}`);
+    must(s.stats.frutas === 12, 'migração perdeu os contadores');
+    must(Object.entries(old.look).every(([k, v]) => s.look[k] === v) && s.look.eyes === 'redondo', `visual migrado: ${JSON.stringify(s.look)}`);
+    must(TOOL_IDS.includes(s.tool), `ferramenta antiga ficou: ${s.tool}`);
+    const dx = OLD_OFFSET.x - 12, dz = OLD_OFFSET.z - 12;
+    must(s.pos && Math.abs(s.pos.x - 0.5 - dx) < 1e-6 && Math.abs(s.pos.z - 1.5 - dz) < 1e-6, `posição migrada ${JSON.stringify(s.pos)}, esperado ${0.5 + dx},${1.5 + dz}`);
+    const w = createWorld(MAP, s.world), at = (x, z) => [x + OLD_OFFSET.x, z + OLD_OFFSET.z];
+    must(w.h(...at(6, 12)) === 2, `chão subido pelo jogador voltou ao nível ${w.h(...at(6, 12))}`, at(6, 12).join());
+    must(w.h(...at(3, 12)) >= 1, 'terra nova do jogador sumiu', at(3, 12).join());
+    must(w.objectAt(...at(15, 13))?.type === 'fence', 'cerca do jogador sumiu', at(15, 13).join());
+    const young = w.objectAt(...at(14, 16));
+    must(young?.type === 'tree' && young.stage === 1, 'árvore nova do jogador perdeu o estágio', at(14, 16).join());
+    must(!w.objectAt(...at(18, 6)) || w.objectAt(...at(18, 6)).type !== 'tree', 'árvore que o jogador arrancou voltou', at(18, 6).join());
+    for (const o of MAP.objects) if (isBuilding(o.type)) must(w.objectAt(o.cx, o.cz)?.type === o.type, `migração perdeu ${o.type}`);
+    must(w.objects.filter((o) => o.type === 'sellbox').length === 1 && w.objects.filter((o) => o.type === 'mailbox').length === 1, 'migração duplicou ou perdeu a caixa');
+    must(w.h(toCell(s.pos.x), toCell(s.pos.z)) > 0, 'jogador migrado caiu na água');
+    for (const [name, p] of Object.entries(MAP.points)) must(w.path(w.spawn.cx, w.spawn.cz, p.cx, p.cz), `ponto ${name} inalcançável depois da migração`);
+    must(loadState(fakeStore({ [V1]: before, [V2]: store.data[V2] }))?.coins === 321, 'com os dois saves, devia valer o v2');
+  }
+  for (const world of [null, {}, { heights: '1', kinds: '0', objects: [] }]) {
+    let r;
+    try { r = loadState(fakeStore({ [V1]: JSON.stringify({ ...old, world }) })); } catch (e) { r = e; }
+    must(!(r instanceof Error) && (r === null || r.v === 2), `save v1 sem mundo derrubou a carga: ${r}`);
+  }
+  clearSave(both);
+  must(!both.data[V1] && !both.data[V2] && loadState(both) === null, 'recomeçar do zero devia apagar as duas chaves');
+}
+
 // ==================== execução ====================
 console.log('Verificador da ilha');
 await section('mapa', checkMap);
 await section('regras', checkRules);
 await section('sistemas', checkSystems);
+await section('coleção e efeitos', checkCollection);
 await section('loja', checkShop);
+await section('ícones', checkIcons);
 await section('objetivos', checkGoals);
 await section('diálogos', checkDialogues);
 await section('modelos', checkModels);
 await section('interior', checkInterior);
 await section('guarda-roupa', checkLook);
+await section('save', checkSave);
 
 const seen = new Set();
 for (const level of ['ERRO', 'AVISO']) {

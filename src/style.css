@@ -85,6 +85,8 @@ kbd {
   width: max-content; max-width: min(440px, calc(100vw - 24px));
   display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
 }
+/* com janela aberta, os avisos descem para não tapar o título */
+#ui:has(> #fundo:not([hidden])) > #avisos { top: auto; bottom: calc(var(--b) + 8px); }
 .aviso {
   padding: 8px 16px; border-radius: 18px; background: var(--tinta); color: var(--creme);
   font-size: 15px; text-align: center; box-shadow: var(--sombra); animation: surgir .18s ease-out;
@@ -94,61 +96,85 @@ kbd {
 @keyframes surgir { from { opacity: 0; transform: translateY(8px) scale(.96); } }
 
 /* ---------- parte de baixo ---------- */
+#ui { --usar: 72px; --agir: 64px; --lado: 104px; } /* tamanhos dos controles (menores fora do toque) */
+#ui.toque { --usar: 78px; --agir: 72px; --lado: 124px; }
 #ui > #baixo {
-  position: absolute; left: 50%; bottom: var(--b); transform: translateX(-50%);
-  width: max-content; max-width: calc(100vw - 16px);
-  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+  position: absolute; bottom: calc(var(--b) + 6px); pointer-events: none;
+  left: calc(var(--l) + 170px); right: calc(var(--r) + 170px); display: flex; justify-content: center;
 }
-#baixo > * { pointer-events: auto; }
 #dica {
-  display: flex; align-items: center; gap: 8px; border-radius: 22px; max-width: 100%;
-  background: var(--creme); box-shadow: var(--sombra); animation: surgir .14s ease-out;
+  display: flex; align-items: center; gap: 8px; border-radius: 22px; max-width: 100%; pointer-events: auto;
+  background: var(--creme); box-shadow: var(--sombra); animation: surgir .14s ease-out; line-height: 1.2;
 }
-#dicaTexto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ferramentas {
-  display: flex; gap: 4px; padding: 6px; border-radius: 22px; background: var(--creme); box-shadow: var(--sombra);
+.toque #dica kbd, .toque .ferramenta kbd { display: none; }
+
+#direcional {
+  position: absolute; left: calc(var(--l) + 6px); bottom: calc(var(--b) + 6px); width: var(--lado); height: var(--lado);
+  border-radius: 50%; touch-action: none; display: flex; align-items: center; justify-content: center; cursor: grab;
+  background: rgba(255, 250, 240, .45); box-shadow: inset 0 0 0 3px rgba(255, 250, 240, .85);
 }
+#pino { width: 44%; height: 44%; border-radius: 50%; background: var(--creme); box-shadow: var(--sombra); pointer-events: none; }
+#acoes { position: absolute; right: var(--r); bottom: calc(var(--b) + 6px); display: flex; align-items: flex-end; gap: 10px; }
+#acoes button { border-radius: 50%; padding: 0; background: var(--creme); box-shadow: var(--sombra); touch-action: none; transition: opacity .15s; }
+#btUsar {
+  width: var(--usar); height: var(--usar); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: 11px; line-height: 1.1; overflow: hidden;
+}
+#btUsar * { pointer-events: none; }
+#btUsarIcone { height: 40px; }
+#btUsarTexto { max-width: 86%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#btAgir { width: var(--agir); height: var(--agir); }
+#acoes #btAgir:not(.apagado) { background: var(--ouro); }
+#acoes .apagado { opacity: .55; }
+
+/* ---------- ferramentas ---------- */
+#ui > #ferragem {
+  position: absolute; right: var(--r); bottom: calc(var(--b) + var(--usar) + 18px); pointer-events: none;
+  display: grid; grid-template-columns: 1fr auto; justify-items: end; align-items: center; gap: 8px;
+}
+#ferragem > * { pointer-events: auto; }
+#pisos { grid-column: 1 / -1; }
+#btFerramentas { grid-column: 2; }
+.barra, #pisos, #naMao { border-radius: 22px; background: var(--creme); box-shadow: var(--sombra); }
+.barra { display: flex; gap: 2px; padding: 5px; }
 .ferramenta {
-  position: relative; width: 52px; height: 54px; padding: 3px 0 2px; border-radius: 16px; background: transparent;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  font-size: 11px; line-height: 1.1;
+  position: relative; width: 56px; height: 54px; padding: 3px 0 2px; border-radius: 16px; background: transparent; flex: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-size: 11px; line-height: 1.1;
 }
+.ferramenta svg { display: block; }
 .ferramenta:hover { background: var(--creme2); }
 .ferramenta.ativa { background: var(--ouro); box-shadow: inset 0 0 0 2px #c98f1e; }
 .ferramenta kbd { position: absolute; top: -9px; right: -1px; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 3px; }
-#sementes {
-  display: flex; gap: 4px; padding: 5px; max-width: 100%; overflow-x: auto; scrollbar-width: none;
-  border-radius: 20px; background: var(--creme); box-shadow: var(--sombra); touch-action: pan-x;
-}
-.semente { position: relative; flex: none; width: 46px; height: 46px; padding: 0; font-size: 22px; background: transparent; }
-.semente.ativa { background: var(--ouro); box-shadow: inset 0 0 0 2px #c98f1e; }
-.semente i {
-  position: absolute; right: 1px; bottom: 0; min-width: 17px; padding: 0 3px; border-radius: 8px;
-  font: 700 11px/16px system-ui, sans-serif; background: var(--tinta); color: var(--creme);
-}
-#sementes .nota { margin: 0; padding: 8px 12px; }
+#btFerramentas { width: 82px; height: 62px; border-radius: 20px; background: var(--creme); box-shadow: var(--sombra); }
+#btFerramentas[aria-expanded=true] { background: var(--ouro); }
+#pisos { padding: 6px 8px 8px; font-size: 13px; text-align: center; }
+#pisos b { display: block; margin-bottom: 3px; }
+#pisos div { display: grid; grid-template-columns: repeat(6, 44px); gap: 4px; }
+.piso { width: 44px; height: 44px; padding: 3px; border-radius: 13px; background: transparent; overflow: hidden; }
+.piso svg { display: block; width: 100%; height: 100%; border-radius: 9px; }
+.piso.ativa { background: var(--tinta); }
+#naMao { display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 14px; font-size: 14px; line-height: 1.2; font-weight: 700; max-width: 250px; }
+#naMao button { flex: none; }
 
-/* Na conversa, o resto da parte de baixo some. */
-.falando > #baixo, .falando > #acoes, .falando > #direcional { visibility: hidden; }
-.falando > #baixo * { pointer-events: none; }
-
-/* ---------- toque ---------- */
-#direcional, #acoes { display: none; }
-.toque #direcional, .toque #acoes { position: absolute; bottom: calc(var(--b) + 142px); display: flex; }
-.toque #direcional {
-  left: calc(var(--l) + 6px); width: 124px; height: 124px; border-radius: 50%; touch-action: none;
-  align-items: center; justify-content: center;
-  background: rgba(255, 250, 240, .45); box-shadow: inset 0 0 0 3px rgba(255, 250, 240, .85);
+/* ---------- editor da casa ---------- */
+#btEditar {
+  position: absolute; right: var(--r); bottom: calc(var(--b) + var(--usar) + 18px);
+  display: flex; align-items: center; gap: 6px; background: var(--creme); box-shadow: var(--sombra);
 }
-#pino { width: 54px; height: 54px; border-radius: 50%; background: var(--creme); box-shadow: var(--sombra); pointer-events: none; }
-.toque #acoes { right: calc(var(--r) + 4px); flex-direction: column; align-items: flex-end; gap: 12px; }
-#acoes button { border-radius: 50%; padding: 0; background: var(--creme); box-shadow: var(--sombra); touch-action: none; }
-#btUsar { width: 70px; height: 70px; display: grid; place-items: center; }
-#btUsar svg { width: 36px; height: 36px; pointer-events: none; }
-#btAgir { width: 60px; height: 60px; opacity: .75; }
-#acoes #btAgir.aceso { opacity: 1; background: var(--ouro); }
-.toque .ferramenta kbd, .toque #dica kbd { display: none; }
-.toque #dica { max-width: min(100%, calc(100vw - 226px)); font-size: 14px; }
+#ui > #editor {
+  position: absolute; left: 50%; bottom: var(--b); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 16px);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px;
+  border-radius: 24px; background: var(--creme); box-shadow: var(--sombra);
+}
+#editorDica { flex: 1 0 100%; text-align: center; font-size: 14px; color: var(--tinta2); }
+#editor button { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 10px; touch-action: none; }
+#editor button:disabled { opacity: .4; cursor: default; }
+#editor .setas { display: flex; gap: 4px; }
+#editor #btPronto { background: var(--ouro); }
+
+/* Na conversa e na edição, os controles somem; no guarda-roupa também. */
+#ui:is(.falando, .editando, .vestindo) > :is(#baixo, #acoes, #direcional, #ferragem, #btEditar) { display: none; }
+#ui.editando > :is(#topo, #objetivo) { display: none; }
 
 /* ---------- conversa ---------- */
 #ui > #conversa {
@@ -183,20 +209,56 @@ kbd {
 #janela h3 { margin: 14px 0 6px; font-size: 16px; }
 #corpo { padding: 12px 18px 18px; overflow-y: auto; overscroll-behavior: contain; }
 #janela button.sel { outline: 3px solid #1f7f92; outline-offset: 1px; }
-.saldo { margin: 0; font-weight: 700; }
 .nota { margin: 8px 0; color: var(--tinta2); font-size: 15px; }
 .linha { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 2px dotted #e6d6b8; }
-.linha .icone { width: 30px; font-size: 23px; text-align: center; flex: none; }
+.linha .desenho { flex: none; line-height: 0; }
 .linha .texto { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
 .linha small { color: var(--tinta2); font-size: 14px; }
-.linha button { flex: none; font-size: 14px; min-width: 104px; }
 .linha .conta { font-weight: 700; font-variant-numeric: tabular-nums; }
-.linha .compra { background: #cfe8b8; }
-.linha .caro { background: #eee5d6; color: #75605a; }
-.linha.feito .icone { color: #b77a0c; }
+.linha:not(.feito) .desenho { filter: grayscale(1); opacity: .45; }
 .linha.feito b { color: var(--verde); }
 .cheio { display: block; width: 100%; margin-top: 10px; }
 .perigo { background: #fbdcd4; color: var(--telha); }
+.acao { background: #cfe8b8; }
+.caro { background: #eee5d6; color: #75605a; }
+.suave { background: var(--creme2); }
+.botoes .preco { margin-left: 4px; }
+.botoes button { padding: 6px; font-size: 14px; }
+.preco { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---------- blocos: mochila, lojas e coleção ---------- */
+#janela.blocos #corpo { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.rola { overflow-y: auto; overscroll-behavior: contain; min-height: 0; flex: 1 1 auto; padding: 5px; margin: 0 -5px; }
+.abas { display: flex; align-items: center; gap: 6px; flex: none; margin-bottom: 6px; }
+.abas button { flex: 1 1 0; min-width: 0; padding: 6px 4px; font-size: 14px; }
+.abas .ativo { background: var(--tinta); color: var(--creme); }
+.abas .saldo { flex: none; padding: 0 4px 0 8px; }
+.painel { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.grade { display: grid; grid-template-columns: repeat(6, minmax(44px, 1fr)); gap: 6px; }
+.bloco {
+  position: relative; min-width: 0; padding: 0; border-radius: 15px; aspect-ratio: 1; background: var(--creme2);
+  box-shadow: inset 0 0 0 2px #e6d6b8; display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.bloco svg { width: 70%; height: auto; display: block; flex: 0 1 auto; min-height: 0; }
+.bloco.ativo { background: #ffe9ad; box-shadow: inset 0 0 0 3px #c98f1e; }
+.bloco.vazio { background: #fbf3e2; box-shadow: inset 0 0 0 2px #efe3c9; }
+.bloco i {
+  position: absolute; right: 2px; bottom: 2px; min-width: 19px; padding: 0 4px; border-radius: 9px; text-align: center;
+  font: 700 12px/18px system-ui, sans-serif; background: var(--tinta); color: var(--creme);
+}
+.bloco .preco { font-size: 12px; line-height: 1.2; }
+.bloco .preco .moeda { width: 11px; height: 11px; vertical-align: -1px; }
+.bloco:has(.preco) { aspect-ratio: 1 / 1.16; }
+.bloco:has(.preco) i { top: 2px; bottom: auto; }
+.sombra svg { filter: brightness(0); opacity: .26; }
+.detalhe { flex: none; padding-top: 10px; border-top: 2px dotted #e6d6b8; }
+.sobre { display: flex; align-items: center; gap: 12px; min-height: 60px; }
+.sobre .desenho { flex: none; line-height: 0; }
+.sobre small { display: block; font-size: 14px; line-height: 1.3; color: var(--tinta2); }
+.botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.botoes button { flex: 1 1 0; white-space: nowrap; }
+.toque #janela button.sel { outline: none; }
+
 /* guarda-roupa: janela do lado, o jogo continua visível */
 #ui > #fundo.lado { place-items: center end; background: none; pointer-events: none; }
 #fundo.lado #janela { width: min(390px, 100%); max-height: 100%; pointer-events: auto; }
@@ -206,7 +268,7 @@ kbd {
 }
 .estilos, .cores { display: flex; flex-wrap: wrap; gap: 6px; }
 .cores { margin-top: 8px; }
-.estilos button { flex: 1 1 auto; font-size: 14px; padding: 6px 10px; }
+.estilos button { flex: 1 1 30%; font-size: 14px; padding: 6px; }
 .estilos .ativo { background: var(--ouro); box-shadow: inset 0 0 0 3px #c98f1e; }
 .cores .cor { width: 44px; min-width: 44px; padding: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .55); }
 .cores .cor.ativo { box-shadow: inset 0 0 0 3px #fff, 0 0 0 3px var(--tinta); }
@@ -235,26 +297,43 @@ kbd {
 }
 
 /* ---------- telas pequenas ---------- */
-@media (max-width: 480px) {
+/* Em pé: "Usar" em cima de "Agir", e o menu em duas linhas. */
+@media (max-width: 600px) and (orientation: portrait) {
   .pilula { padding: 0 10px; gap: 6px; }
   #relogio { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-content: center; line-height: 1.1; }
   #relogio #astro { grid-row: span 2; align-self: center; }
   #relogio span:last-child { font-size: 12px; grid-column: 2; }
-  .ferramenta { width: 50px; }
+  #ui > #topo { align-items: flex-start; }
+  #menu { display: grid; grid-template-columns: 44px 44px; }
+  #objetivo { max-width: calc(100vw - 126px); }
+  #ui > #avisos { top: calc(var(--t) + 112px); }
+  #acoes { flex-direction: column; align-items: center; }
+  #ui > #ferragem, #btEditar { bottom: calc(var(--b) + var(--usar) + var(--agir) + 26px); }
+  #ui > #baixo { left: calc(var(--l) + var(--lado) + 14px); right: calc(var(--r) + var(--usar) + 10px); }
+  #dica { font-size: 14px; }
+  .barra .ferramenta { width: 50px; }
+  #corpo { padding: 10px 14px 14px; }
   #fala { font-size: 17px; }
   #ui > #conversa { padding: 24px 20px 18px; }
-  #ui > #teste { top: calc(var(--t) + 104px); }
+  #ui > #teste { top: calc(var(--t) + 160px); }
 }
-/* Celular deitado: os controles ficam ao lado da barra. */
+/* Celular deitado: janelas largas, com o detalhe ao lado da grade. */
 @media (max-height: 480px) and (orientation: landscape) {
-  .toque #direcional, .toque #acoes { bottom: calc(var(--b) + 6px); }
-  .toque #acoes { flex-direction: row-reverse; align-items: flex-end; gap: 8px; }
-  #ui > #baixo { max-width: calc(100vw - 310px); }
-  .toque #dica { max-width: 100%; }
-  .ferramenta { width: 46px; height: 50px; }
-  #ui > #avisos { top: var(--t); }
+  #objetivo { max-width: 230px; }
+  #ui > #avisos { top: calc(var(--t) + 52px); max-width: calc(100vw - 500px); }
   #fala { min-height: 1.5em; }
   #ui > #conversa { min-height: 96px; }
+  #janela header { padding: 4px 10px 4px 20px; }
+  #corpo { padding: 8px 16px 12px; }
+  #fundo:not(.lado) #janela { width: min(720px, 100%); }
+  .painel { flex-direction: row; gap: 14px; }
+  .detalhe { width: 250px; padding: 4px 0 0 14px; border-top: 0; border-left: 2px dotted #e6d6b8; overflow-y: auto; }
+  .botoes { flex-direction: column; }
+  #pisos b { display: none; }
+  #pisos { padding: 7px 8px; }
+  .sobre { align-items: flex-start; }
+  #ui > #editor { flex-wrap: nowrap; }
+  #editorDica { flex: 0 1 130px; text-align: left; font-size: 13px; line-height: 1.2; }
 }
 @media (prefers-reduced-motion: reduce) {
   .aviso, #dica, #janela, #seguir, .ilhinha { animation: none; }

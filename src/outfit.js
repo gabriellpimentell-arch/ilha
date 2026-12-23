@@ -1,4 +1,5 @@
-// Visual do jogador (guarda-roupa): penteado, blusa e calça com cor.
+// Visual do jogador (guarda-roupa): olhos, penteado, blusa e calça com cor.
+// Os olhos são desenho (face.js): apply() devolve o look e quem chamou passa a rig.face.setStyle.
 // As peças vêm do GLB como filhos das partes do rig ("hair_<estilo>", "top_<estilo>", "bottom_<estilo>"),
 // pintadas em cinza. Aqui a peça escolhida é recolorida e juntada à malha da parte: o número de
 // desenhos por quadro não muda.
@@ -6,27 +7,41 @@ import { Color } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LOOK = {
+  eyes: {
+    nome: 'Olhos', cor: 'eyesColor',
+    estilos: [['redondo', 'Redondos'], ['brilhante', 'Brilhantes'], ['gatinho', 'Gatinho'], ['sonolento', 'Sonolentos'],
+      ['pontinho', 'Pontinhos'], ['estrela', 'Estrelas'], ['cilios', 'Cílios'], ['sereno', 'Serenos']],
+    cores: [['#6b4030', 'Castanho'], ['#a9742f', 'Mel'], ['#3f8f5b', 'Verde'], ['#3f7fc4', 'Azul'],
+      ['#7f62c4', 'Violeta'], ['#d0598a', 'Rosa'], ['#7d8794', 'Cinza'], ['#c4503c', 'Rubi']],
+  },
   hair: {
     nome: 'Cabelo', cor: 'hairColor',
-    estilos: [['topete', 'Topete'], ['curto', 'Curtinho'], ['rabo', 'Rabo de cavalo'], ['coque', 'Coque'], ['chiquinhas', 'Chiquinhas']],
+    estilos: [['topete', 'Topete'], ['curto', 'Curtinho'], ['rabo', 'Rabo de cavalo'], ['coque', 'Coque'], ['chiquinhas', 'Chiquinhas'],
+      ['cacheado', 'Cacheado'], ['longo', 'Longo'], ['franjinha', 'Franjinha'], ['tranca', 'Trança'], ['espetado', 'Espetado'], ['moicano', 'Moicano']],
     cores: [['#a9683f', 'Castanho'], ['#4a3a3c', 'Preto'], ['#f0c75e', 'Loiro'], ['#e0773d', 'Ruivo'],
-      ['#f29ab6', 'Rosa'], ['#6e9bd8', 'Azul'], ['#7fd1b0', 'Menta'], ['#dcd6cf', 'Grisalho']],
+      ['#f29ab6', 'Rosa'], ['#6e9bd8', 'Azul'], ['#7fd1b0', 'Menta'], ['#dcd6cf', 'Grisalho'],
+      ['#a583d8', 'Lilás'], ['#7a4632', 'Chocolate']],
   },
   top: {
     nome: 'Blusa', cor: 'topColor',
-    estilos: [['listrada', 'Listrada'], ['manga', 'Manga longa'], ['regata', 'Regata'], ['moletom', 'Moletom']],
+    estilos: [['listrada', 'Listrada'], ['manga', 'Manga longa'], ['regata', 'Regata'], ['moletom', 'Moletom'],
+      ['jardineira', 'Jardineira'], ['colete', 'Colete'], ['social', 'Social'], ['vestido', 'Vestido']],
     cores: [['#ffcf5a', 'Amarelo'], ['#f08a76', 'Coral'], ['#5b8fd8', 'Azul'], ['#7cc65a', 'Verde'],
-      ['#a58fd6', 'Lilás'], ['#f5a6c0', 'Rosa'], ['#f4efe6', 'Branco'], ['#5a5560', 'Grafite']],
+      ['#a58fd6', 'Lilás'], ['#f5a6c0', 'Rosa'], ['#f4efe6', 'Branco'], ['#5a5560', 'Grafite'],
+      ['#5fc0b8', 'Turquesa'], ['#d9574f', 'Vermelho']],
   },
   bottom: {
     nome: 'Calça', cor: 'bottomColor',
-    estilos: [['bermuda', 'Bermuda'], ['calca', 'Calça'], ['saia', 'Saia']],
+    estilos: [['bermuda', 'Bermuda'], ['calca', 'Calça'], ['saia', 'Saia'], ['shortinho', 'Shortinho'],
+      ['saia_longa', 'Saia longa'], ['jogger', 'Jogger']],
     cores: [['#4f7fb5', 'Jeans'], ['#3d4f78', 'Marinho'], ['#d8b48a', 'Bege'], ['#6f5140', 'Marrom'],
-      ['#7cc65a', 'Verde'], ['#f08a76', 'Coral'], ['#a58fd6', 'Lilás'], ['#4a4548', 'Preto']],
+      ['#7cc65a', 'Verde'], ['#f08a76', 'Coral'], ['#a58fd6', 'Lilás'], ['#4a4548', 'Preto'],
+      ['#f4efe6', 'Branco'], ['#d9574f', 'Vermelho']],
   },
 };
 export const LOOK_SLOTS = Object.keys(LOOK);
 export const DEFAULT_LOOK = {
+  eyes: 'redondo', eyesColor: '#6b4030',
   hair: 'topete', hairColor: '#a9683f', top: 'listrada', topColor: '#ffcf5a', bottom: 'bermuda', bottomColor: '#4f7fb5',
 };
 
@@ -42,7 +57,9 @@ export function validLook(raw) {
   return out;
 }
 
-const VARIANT = /^(hair|top|bottom)_([a-z]+)$/;
+const VARIANT = /^(hair|top|bottom)_([a-z_]+)$/;
+// O vestido já tem saia: por cima de outra saia, as duas se atravessariam.
+const HIDDEN = (L) => L.top === 'vestido' && L.bottom.startsWith('saia');
 const tmp = new Color(), white = new Color(1, 1, 1);
 
 /**
@@ -68,7 +85,7 @@ function recolor(geo, hex) {
 
 /**
  * Prepara um modelo feito por assets.make() com peças trocáveis.
- * Devolve { apply(look) } (ou null se o modelo não tiver peças).
+ * Devolve { apply(look) → look válido } (ou null se o modelo não tiver peças).
  */
 export function createOutfit(group) {
   const owners = new Map(); // parte do rig -> { base, pieces: { 'top_listrada': geo } }
@@ -99,6 +116,7 @@ export function createOutfit(group) {
     for (const [owner, { base, pieces }] of owners) {
       const list = [base];
       for (const slot of LOOK_SLOTS) {
+        if (slot === 'bottom' && HIDDEN(L)) continue;
         const name = `${slot}_${L[slot]}`;
         if (pieces[name]) list.push(piece(owner, name, L[LOOK[slot].cor], pieces[name]));
       }

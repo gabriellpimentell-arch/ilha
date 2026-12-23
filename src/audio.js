@@ -1,6 +1,6 @@
 // Som do jogo: tudo sintetizado em WebAudio, sem arquivos (receitas originais deste projeto).
 // Os dados (volumes, receitas, regras) ficam no topo; o tocador, embaixo.
-import { clamp, lerp, hash, toCell } from './core.js';
+import { KINDS, clamp, lerp, hash, toCell } from './core.js';
 
 // ---------------------------------------------------------------- DADOS
 
@@ -60,6 +60,30 @@ const SONS = {
   door: { bus: 'efeitos', gap: 1.2, varia: 0.04, c: [ruido('lowpass', 900, 500, 0.04, 0.6), tom(240, 310, 0.16, 0.09, { o: 'triangle', a: 0.05, t: 0.04 }), tom(140, 90, 0.11, 0.4, { t: 0.24 }), ruido('lowpass', 500, 260, 0.08, 0.6, { t: 0.24 })] },
   talk: { bus: 'interface', gap: 0.2, varia: 0.04, c: [tom(440, 0, 0.06, 0.18), tom(587, 0, 0.09, 0.18, { t: 0.06 })] },
 
+  // Pesca e rede.
+  cast: { bus: 'efeitos', gap: 0.3, varia: 0.05, c: [ruido('bandpass', 700, 2600, 0.2, 0.42, { a: 0.07, q: 1.2 }), ...[0, 1, 2, 3, 4].map((i) => tom(1500 - i * 90, 0, 0.018, 0.05, { o: 'triangle', t: 0.12 + i * 0.05 }))] },
+  bite: { bus: 'efeitos', gap: 0.25, varia: 0.03, c: [tom(300, 900, 0.07, 0.34), ruido('bandpass', 800, 1700, 0.16, 0.6, { a: 0.015 }), tom(880, 0, 0.08, 0.16, { o: 'triangle', t: 0.08 }), tom(1175, 0, 0.16, 0.16, { o: 'triangle', t: 0.16 })] },
+  reel: { bus: 'efeitos', gap: 0.3, varia: 0.05, c: [...Array.from({ length: 9 }, (_, i) => tom(620 + i * 55, 0, 0.022, 0.12, { o: 'triangle', t: i * 0.055 })), ruido('bandpass', 600, 1900, 0.4, 0.36, { a: 0.12 })] },
+  catch: { bus: 'efeitos', gap: 0.5, varia: 0, abaixa: 1.2, c: [...melodia(587.33, [0, 5, 9, 12], 0.085, 0.24, 0.15, { o: 'triangle' }), tom(1760, 0, 0.5, 0.04, { t: 0.27 })] },
+  net: { bus: 'efeitos', gap: 0.2, varia: 0.07, c: [ruido('bandpass', 600, 2300, 0.15, 0.6, { a: 0.05, q: 1.1 }), ruido('lowpass', 520, 260, 0.08, 0.6, { t: 0.17 })] },
+
+  // Bolsinha: fecho e tecido ao abrir; ao fechar, o item cai no fundo e o fecho estala.
+  bag_open: { bus: 'efeitos', gap: 0.2, varia: 0.04, c: [tom(900, 1250, 0.03, 0.12, { o: 'triangle' }), ruido('bandpass', 1300, 2600, 0.14, 0.36, { a: 0.04, t: 0.02 }), tom(330, 520, 0.11, 0.14, { t: 0.05 })] },
+  bag_close: { bus: 'efeitos', gap: 0.2, varia: 0.04, c: [tom(230, 120, 0.09, 0.34), ruido('bandpass', 2100, 1000, 0.1, 0.34, { a: 0.02 }), tom(1250, 850, 0.03, 0.12, { o: 'triangle', t: 0.12 }), tom(784, 0, 0.16, 0.1, { t: 0.14 })] },
+
+  // Três mordidinhas; goles de quem toma suco ou remédio.
+  eat: { bus: 'efeitos', gap: 0.4, varia: 0.05, c: [0, 0.17, 0.33].flatMap((t, i) => [ruido('bandpass', 1700 - i * 250, 700, 0.075, 0.46, { t }), tom(260 - i * 25, 150, 0.06, 0.18, { t })]) },
+  drink: { bus: 'efeitos', gap: 0.4, varia: 0.04, c: [...[0, 0.17, 0.34].map((t, i) => tom(240 + i * 25, 480 + i * 40, 0.09, 0.24, { t, a: 0.015 })), tom(784, 0, 0.25, 0.1, { t: 0.55 }), tom(1175, 0, 0.35, 0.08, { t: 0.63 })] },
+  gift: { bus: 'efeitos', gap: 0.5, varia: 0, abaixa: 1.2, c: [ruido('bandpass', 2600, 3400, 0.12, 0.2, { a: 0.03 }), ...melodia(659.25, [0, 3, 8], 0.12, 0.35, 0.14, { a: 0.012, t0: 0.08 })] },
+  prize: {
+    bus: 'efeitos', gap: 0.8, varia: 0, abaixa: 2.4,
+    c: [...melodia(392, [0, 0, 5, 9, 7, 12], 0.13, 0.32, 0.15, { o: 'triangle' }), tom(784, 0, 1, 0.09, { t: 0.78 }), tom(1174.7, 0, 1, 0.06, { t: 0.78 }), tom(196, 0, 0.9, 0.14, { t: 0.65 })],
+  },
+
+  camera: { bus: 'interface', gap: 0.2, varia: 0.02, c: [ruido('bandpass', 3400, 2400, 0.025, 0.8), tom(420, 260, 0.03, 0.2, { o: 'triangle' }), ruido('bandpass', 2500, 1500, 0.045, 0.7, { t: 0.09 })] },
+  place_furniture: { bus: 'efeitos', gap: 0.12, varia: 0.05, c: [tom(165, 85, 0.1, 0.44), tom(330, 220, 0.05, 0.14, { o: 'triangle' }), ruido('lowpass', 600, 300, 0.08, 0.7)] },
+  rotate: { bus: 'efeitos', gap: 0.08, varia: 0.04, c: [ruido('bandpass', 900, 1500, 0.1, 0.4, { a: 0.03 }), tom(420, 560, 0.06, 0.16, { o: 'triangle', t: 0.05 })] },
+
   ui_open: { bus: 'interface', gap: 0.06, varia: 0.02, c: [tom(380, 640, 0.1, 0.3)] },
   ui_close: { bus: 'interface', gap: 0.06, varia: 0.02, c: [tom(600, 350, 0.1, 0.28)] },
   ui_select: { bus: 'interface', gap: 0.04, varia: 0.03, c: [tom(620, 520, 0.05, 0.26)] },
@@ -92,20 +116,22 @@ const SONS = {
     ],
   },
 };
-const PISOS = ['step_grama', 'step_areia', 'step_caminho', 'step_madeira'];
+const PISO_CASA = 9; // dentro de casa é sempre madeira
+const BEBIDAS = /^(suco$|med_)/;
 
 /** Evita som duplo: o da esquerda não toca se um da lista tocou há menos de JANELA s. */
 const JANELA = 0.15;
 const CALADO_POR = {
-  pickup: ['goal', 'coin', 'sleep', 'plant'],
-  coin: ['goal'],
+  pickup: ['goal', 'coin', 'sleep', 'plant', 'prize', 'catch', 'bag_open'], // a bolsinha já faz o som de guardar
+  coin: ['goal', 'prize'],
+  catch: ['goal'],
   ui_select: ['ui_open', 'ui_close', 'coin', 'tv', 'radio', 'error'],
   ui_open: ['talk'],
   talk: ['ui_open'],
   step_grama: ['land'], step_areia: ['land'], step_caminho: ['land'], step_madeira: ['land'],
 };
 /** Ordem de saída quando vários eventos chegam juntos (os mais importantes primeiro). */
-const ORDEM = ['goal', 'sleep', 'coin', 'plant', 'shake', 'land'];
+const ORDEM = ['prize', 'goal', 'sleep', 'gift', 'catch', 'coin', 'plant', 'shake', 'land'];
 
 /** Paisagem sonora. Intervalos em segundos. */
 const AMBIENTE = {
@@ -460,7 +486,7 @@ export function createAudio(ctx) {
   }
 
   const ev = ctx.events;
-  ev.on('step', ({ kind, run }) => pedir(PISOS[kind ?? (ctx.mode === 'dentro' ? 3 : 0)] || PISOS[0], run ? { vol: 1.25, pitch: 1.06 } : {}));
+  ev.on('step', ({ kind, run }) => pedir(`step_${KINDS[ctx.mode === 'dentro' ? PISO_CASA : kind]?.som ?? 'grama'}`, run ? { vol: 1.25, pitch: 1.06 } : {}));
   ev.on('jump', () => pedir('jump'));
   ev.on('land', () => pedir('land'));
   ev.on('terrain', ({ op, cx, cz }) => {
@@ -485,6 +511,11 @@ export function createAudio(ctx) {
   ev.on('talk', () => pedir('talk'));
   ev.on('goal', () => pedir('goal'));
   ev.on('sleep', () => pedir('sleep'));
+  ev.on('eat', ({ id }) => pedir(BEBIDAS.test(id) ? 'drink' : 'eat'));
+  ev.on('gift', () => pedir('gift'));
+  ev.on('prize', () => pedir('prize'));
+  // Peixe: fishing.js já tocou `catch` ao mostrar; aqui só o bicho pego na rede.
+  ev.on('catch', ({ id }) => { if (String(id).startsWith('bicho_')) pedir('catch', { pitch: 1.12 }); });
 
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', sincronizar);
 

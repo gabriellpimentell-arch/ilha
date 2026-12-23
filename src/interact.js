@@ -1,9 +1,10 @@
-// Interação: E age no alvo mais próximo (gente, porta, objetos, móveis);
-// Espaço usa a ferramenta na célula à frente, marcada com um contorno.
+// Interação: Agir (E) usa o alvo mais próximo (gente, portas, objetos, móveis);
+// Usar (Espaço) usa a ferramenta ou o item na mão, na célula à frente, marcada com um contorno.
 import { Mesh, MeshBasicMaterial, RingGeometry } from 'three';
-import { cellX, cellZ, WATER_Y } from './core.js';
+import { cellX, cellZ, isGrass, pick, toCell, WATER_Y } from './core.js';
 import { curve } from './material.js';
-import { ITEMS } from './data/items.js';
+import { ITEMS, SHOPS } from './data/items.js';
+import { isBuilding } from './data/buildings.js';
 import { getDialogue } from './data/dialogues.js';
 
 const NPC_REACH = 1.7;     // m
@@ -12,7 +13,29 @@ const OBJ_REACH = 1.6;
 const SEAT_Y = 0.33;       // altura do assento do banco (ver blender/objetos.py)
 const FIRST_TALK = 3;      // amizade da primeira conversa do dia
 const SHAKE = 0.2;         // s de tremida do contorno quando não pode
-const GRASS = 0;
+const GIFT_REACH = 1.7;    // m até o vizinho que recebe o presente (igual em ui.js)
+const NET_FRONT = 0.9, NET_R = 1.1; // centro e raio do golpe da rede
+const VISIT_R = 4;         // m: chegou à vila
+const REPEATS = ['shovel', 'can']; // segurar Usar repete só estas
+const ANIM = { raise: 'build', lower: 'dig', floor: 'build' };
+const SHOVEL_LABEL = { raise: 'Subir', lower: 'Abaixar', floor: 'Trocar piso' };
+const UPROOT = ['bush', 'rock', 'palm', 'pine'];
+
+// Saudação de quem oferece algo antes da conversa.
+const HELLO = {
+  capivara: 'Ora, ora, que honra! Veio mostrar a sua coleção?',
+  gato: 'Chegou quem faltava! Vai uma isca fresquinha?',
+  coruja: 'Olá. Em que posso ajudar hoje?',
+  ovelha: 'Oi, oi... Sente só esse perfume!',
+  porco: 'Fruta boa é aqui! Pode escolher, freguesia!',
+  urso: 'Oi... Quer um lanchinho?',
+};
+const THANKS = [
+  'Para mim? Que surpresa boa! Muito obrigado mesmo!',
+  'Nossa, que carinho! Você acertou em cheio!',
+  'Um presente! Meu dia ficou muito melhor!',
+];
+const MISSES = ['Quase! Chegue mais perto.', 'Escapou! Tente devagarinho.', 'Só vento na rede. Tente de novo!'];
 
 const COLOR_OK = '#fff6d8', COLOR_NO = '#e2503f';
 
@@ -25,18 +48,19 @@ export function createInteract(ctx) {
   let target = null;       // { label, run }
   let talking = false;
   let seatFrom = null;     // lugar para onde volta ao levantar do banco
-  let lastPath = '';       // segurar Espaço não troca o piso da mesma célula sem parar
+  let inVila = false;
   let shakeT = 0;
 
   const outline = makeOutline();
   ctx.scene.add(outline);
 
   const seated = () => player.rig.playing === 'sit';
+  const fishing = () => !!ctx.fishing?.active;
   const occupied = () => [player.cell(), ...ctx.npcs.cells()];
 
   /** Está no meio de algo que não pode ser interrompido? */
   function blocked() {
-    if (talking || ui.isOpen || player.busy || ctx.switching) return true;
+    if (talking || ui.isOpen || player.busy || ctx.switching || ctx.bag?.busy || fishing()) return true;
     if (!player.locked) return false;
     return !(ctx.mode === 'dentro' && seated()); // no sofá, E serve para levantar
   }
@@ -61,14 +85,14 @@ export function createInteract(ctx) {
   }
 
   function considerObject(o) {
-    if (!o || o.type === 'house') return;
+    if (!o || isBuilding(o.type)) return;
     const x = cellX(o.cx), z = cellZ(o.cz);
     if (Math.abs(world.topY(o.cx, o.cz) - player.pos.y) > 0.8) return;
     const add = (label, run) => consider(x, z, OBJ_REACH, label, run);
     if (o.type === 'tree') { if (o.stage === 2) add('Sacudir', () => shakeTree(o)); }
     else if (isFlower(o)) { if (o.stage !== 0) add('Colher', () => collect(o)); }
     else if (o.type === 'shell') add('Pegar concha', () => collect(o));
-    else if (o.type === 'fence') add('Guardar cerca', () => collect(o));
+    else if (o.type === 'fence' || o.type === 'fence_white') add('Guardar cerca', () => collect(o));
     else if (o.type === 'bench') add('Sentar', () => sitOn(o));
     else if (o.type === 'sellbox') add('Abrir a lojinha', () => ctx.shop.open());
     else if (o.type === 'mailbox') add('Ver objetivos', () => ui.goals());
@@ -81,10 +105,32 @@ export function createInteract(ctx) {
     if (seated()) { target = { label: 'Levantar', run: standUp }; return; }
 
     for (const n of ctx.npcs.list) consider(n.pos.x, n.pos.z, NPC_REACH, `Conversar com ${n.data.nome}`, () => talkTo(n));
-    const { door } = world.house;
-    consider(cellX(door.cx), cellZ(door.cz) - 0.5, DOOR_REACH, 'Entrar', () => ctx.enterHouse());
+    for (const b of world.buildings) considerBuilding(b);
     const [cx, cz] = player.cell();
     for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) considerObject(world.objectAt(x, z));
+    if (!target && state.tool === 'rod' && waterAhead()) target = { label: 'Pescar', run: () => ctx.fishing.use() };
+  }
+
+  /** Tem água a até 3 células na direção do olhar? */
+  function waterAhead() {
+    for (let d = 1; d <= 3; d++) {
+      if (world.h(toCell(player.pos.x + Math.sin(player.rot) * d), toCell(player.pos.z + Math.cos(player.rot) * d)) === 0) return true;
+    }
+    return false;
+  }
+
+  function considerBuilding({ def, door }) {
+    if (!def.acao || !door) return;
+    const add = (label, run) => consider(cellX(door.cx), cellZ(door.cz) - 0.5, DOOR_REACH, label, run);
+    if (def.acao === 'casa') add('Entrar', () => ctx.enterHouse());
+    else if (def.acao === 'loja') add(`${def.nome}: ver a loja`, () => ctx.shop.open(def.loja));
+    else if (def.acao === 'prefeitura') add('Ver a coleção', () => ui.collection());
+    else if (def.acao === 'bater') {
+      add('Bater na porta', () => {
+        ctx.audio.play('step_madeira', { pitch: 1.4 });
+        ui.toast('Toc, toc! Ninguém atendeu. Deve estar passeando.');
+      });
+    }
   }
 
   /** Dentro de casa não exige estar de frente: os pontos já são pequenos. */
@@ -135,10 +181,29 @@ export function createInteract(ctx) {
     talking = true;
     player.locked = true;
     ui.prompt(null);
+    let after = null; // janela que abre só depois de soltar o jogador
     try {
       ctx.npcs.startTalk(npc);
       player.lookAt(npc.pos.x, npc.pos.z);
       ctx.cam.focus((player.pos.x + npc.pos.x) / 2, (player.pos.y + npc.pos.y) / 2 + 0.7, (player.pos.z + npc.pos.z) / 2);
+
+      const who = { name: npc.data.nome, voz: npc.data.voz };
+
+      // Lojista e prefeito perguntam antes o que você quer.
+      const { loja } = npc.data;
+      const mayor = npc.id === 'capivara';
+      if (loja || mayor) {
+        const i = await ui.say({
+          ...who, lines: [HELLO[npc.id] ?? 'Olá! Como posso ajudar?'],
+          choices: [{ texto: mayor ? 'Ver coleção' : 'Ver a loja' }, { texto: 'Conversar' }],
+        });
+        if (i === null) return;
+        if (i === 0) {
+          after = () => (mayor ? ui.collection() : ctx.shop.open(loja));
+          ctx.events.emit('talk', { npc });
+          return;
+        }
+      }
 
       // Valores de ANTES desta conversa.
       const last = state.talkedDay[npc.id];
@@ -149,7 +214,6 @@ export function createInteract(ctx) {
         firstEver: last === undefined, talkedToday, day: state.day, stats: state.stats,
         goal: ui.touchGoal(ctx.progress.atual()?.goal),
       });
-      const who = { name: npc.data.nome, voz: npc.data.voz };
       const i = await ui.say({ ...who, lines: talk.lines, choices: talk.choices });
       const choice = i === null ? null : talk.choices?.[i];
       if (choice) await ui.say({ ...who, lines: choice.resposta });
@@ -166,6 +230,74 @@ export function createInteract(ctx) {
       talking = false;
       ctx.cam.focus(null);
       ctx.npcs.endTalk(npc);
+      after?.();
+    }
+  }
+
+  // ---------- usar itens da mochila ----------
+  const giftKey = (npc) => `presente:${npc.id}`;
+  const npcNear = () => (ctx.mode === 'fora' ? ctx.npcs.nearest(player.pos.x, player.pos.z, GIFT_REACH) : null);
+
+  /** Vizinho que receberia este item agora, ou null (1 presente por vizinho por dia). */
+  function giftFor(id) {
+    if (!ITEMS[id]?.amizade || !(state.inv[id] > 0)) return null;
+    const npc = npcNear();
+    return npc && state.talkedDay[giftKey(npc)] !== state.day ? npc : null;
+  }
+
+  /** Clique no inventário (quem chama mostra o motivo se não der): presente, comer, remédio, segurar semente/enfeite ou soltar bicho. */
+  function useItem(id) {
+    const no = (reason) => {
+      ctx.audio.play('error');
+      return { ok: false, reason };
+    };
+    const item = ITEMS[id];
+    if (!item) return no('Isso não dá para usar.');
+    if (talking || ctx.switching || player.busy || ctx.bag?.busy) return no('Um instante...');
+    if (fishing()) ctx.fishing.cancel();
+
+    const npc = giftFor(id);
+    if (npc) return give(npc, id);
+    if (id === 'bouquet' && npcNear()) return no(`${npcNear().data.nome} já ganhou presente hoje.`);
+
+    const r = ctx.systems.useItem(id);
+    if (!r.ok) return no(r.reason);
+    if (r.hold) ui.toast(`${item.nome} na mão. Escolha um lugar e toque em Usar.`);
+    else if (!player.locked && !player.rig.playing) { // sentado ou dormindo, só vale o efeito
+      if (item.efeito) player.act('eat');
+      else if (id === 'med_adubo') player.act('plant');
+    }
+    if (item.amizade && npcNear()) ui.toast(`${npcNear().data.nome} já ganhou presente hoje. Este ficou para você!`);
+    return r;
+  }
+
+  function give(npc, id) {
+    if (!ctx.systems.takeItem(id, 1)) return { ok: false, reason: 'Você não tem mais disso.' };
+    state.talkedDay[giftKey(npc)] = state.day;
+    ctx.systems.addFriend(npc.id, ITEMS[id].amizade);
+    ctx.events.emit('gift', { npc, id });
+    ctx.save?.mark();
+    thank(npc);
+    return { ok: true, reason: '', gift: npc.id };
+  }
+
+  async function thank(npc) {
+    talking = true;
+    player.locked = true;
+    try {
+      ctx.npcs.startTalk(npc);
+      player.lookAt(npc.pos.x, npc.pos.z);
+      npc.rig?.play?.('happy');
+      await new Promise((ok) => setTimeout(ok)); // deixa a mochila fechar antes da fala
+      const line = pick(THANKS);
+      if (ui.isOpen) ui.toast(`${npc.data.nome}: ${line}`);
+      else await ui.say({ name: npc.data.nome, voz: npc.data.voz, lines: [line] });
+    } catch (e) {
+      console.error(e);
+    } finally {
+      player.locked = false;
+      talking = false;
+      ctx.npcs.endTalk(npc);
     }
   }
 
@@ -175,15 +307,19 @@ export function createInteract(ctx) {
     return o && isPlant(o) ? o : null;
   };
 
-  /** O que a ferramenta faria agora: { cx, cz, ok, reason, anim, hit() } ou null. */
+  /** Item na mão que dá para plantar ou colocar, ou null. */
+  const held = () => (state.tool === 'hand' && state.hold && state.inv[state.hold] > 0 ? state.hold : null);
+
+  /** O que Usar faria agora na célula: { cx, cz, ok, reason, anim, label, hit() } ou null (rede, vara ou nada). */
   function plan() {
-    const tool = state.tool;
+    const { tool } = state;
     const front = player.frontCell();
     const [cx, cz] = front;
 
-    if (tool === 'raise' || tool === 'lower' || tool === 'path') {
-      const { ok, reason } = world.canEdit(tool, cx, cz, occupied());
-      return { cx, cz, ok, reason, anim: tool === 'lower' ? 'dig' : 'build', hit: () => world.edit(tool, cx, cz, occupied()) };
+    if (tool === 'shovel') {
+      const op = state.shovel, kind = state.floor;
+      const { ok, reason } = world.canEdit(op, cx, cz, occupied(), kind);
+      return { cx, cz, ok, reason, anim: ANIM[op], hit: () => world.edit(op, cx, cz, occupied(), kind) };
     }
     if (tool === 'can') {
       const o = plantAt(front) ?? plantAt(player.cell());
@@ -193,36 +329,52 @@ export function createInteract(ctx) {
         hit() { ctx.systems.water(o); }, // systems já avisa se algo mudou
       };
     }
-    if (tool === 'plant') {
-      const seed = state.seed;
+    if (tool !== 'hand') return null;
+    const id = held();
+    if (id) {
       let reason = '';
-      if (!seed || !(state.inv[seed] > 0)) reason = 'Sem sementes. Compre na lojinha.';
-      else if (!world.canPlace(cx, cz)) reason = world.h(cx, cz) === 0 ? 'Na água não dá.' : 'Não cabe aqui.';
+      if (!world.canPlace(cx, cz)) reason = world.h(cx, cz) === 0 ? 'Na água não dá.' : 'Não cabe aqui.';
       else if (occupied().some((c) => c[0] === cx && c[1] === cz)) reason = 'Tem alguém aí.';
-      else if (ITEMS[seed].planta && world.kind(cx, cz) !== GRASS) reason = 'Plantas só crescem na grama.';
-      return { cx, cz, ok: !reason, reason, anim: 'plant', hit: () => ctx.systems.plant(seed, cx, cz) };
+      else if (ITEMS[id].planta && !isGrass(world.kind(cx, cz))) reason = 'Plantas só crescem na grama.';
+      return { cx, cz, ok: !reason, reason, anim: 'plant', hit: () => ctx.systems.plant(id, cx, cz) };
     }
-    // Mão: guarda cerca, banco e poste; arranca planta, arbusto e pedra.
+    // Mão vazia: guarda enfeites; arranca planta, arbusto e pedra.
     const o = world.objectAt(cx, cz);
     if (!o) return null;
-    if (isDecor(o)) return { cx, cz, ok: true, reason: '', anim: 'pickup', hit() { ctx.systems.collect(o); } };
-    if (isPlant(o) || o.type === 'bush' || o.type === 'rock') {
-      return { cx, cz, ok: true, reason: '', anim: 'pickup', hit() { ctx.systems.uproot(o); } };
+    if (isDecor(o)) return { cx, cz, ok: true, reason: '', anim: 'pickup', label: 'Guardar', hit() { ctx.systems.collect(o); } };
+    if (isPlant(o) || UPROOT.includes(o.type)) {
+      return { cx, cz, ok: true, reason: '', anim: 'pickup', label: 'Arrancar', hit() { ctx.systems.uproot(o); } };
     }
     return null;
   }
 
+  /** Golpe da rede: pega o bichinho mais perto do centro do golpe. */
+  function swingNet() {
+    ctx.audio.play('net');
+    return player.act('net', {
+      onHit() {
+        const x = player.pos.x + Math.sin(player.rot) * NET_FRONT, z = player.pos.z + Math.cos(player.rot) * NET_FRONT;
+        const got = ctx.critters.catchAt(x, z, NET_R);
+        if (!got) { ui.toast(pick(MISSES)); return; }
+        const id = `bicho_${got.model}`;
+        if (ctx.systems.addCatch(id)) ctx.bag?.collect(id, 1, got.pos);
+      },
+    });
+  }
+
   function useTool() {
+    if (fishing()) { if (!ui.isOpen) ctx.fishing.use(); return; }
     if (blocked() || seated()) return;
-    if (ctx.mode === 'dentro') { ui.toast('Ferramentas só lá fora.'); return; }
+    if (ctx.mode === 'dentro') { ui.toast(held() ? 'Isso é para colocar lá fora.' : 'Ferramentas só lá fora.'); return; }
+    if (state.tool === 'rod') { ctx.fishing.use(); return; }
+    if (state.tool === 'net') { swingNet(); return; }
     const p = plan();
-    if (!p) { ui.toast('Nada para guardar ou arrancar aqui.'); return; }
+    if (!p) { ui.toast('Mãos livres! Escolha uma ferramenta ou um item da mochila.'); return; }
     if (!p.ok) { fail(p.reason); return; }
     start(p);
   }
 
   function start(p) {
-    if (state.tool === 'path') lastPath = `${p.cx},${p.cz}`;
     player.act(p.anim, {
       onHit() {
         const r = p.hit(); // reavalia tudo no impacto: alguém pode ter entrado na célula
@@ -231,16 +383,40 @@ export function createInteract(ctx) {
     });
   }
 
+  /** Texto curto do que Usar faz agora; vazio se não faz nada. */
+  function usingLabel() {
+    if (fishing()) return 'Puxar';
+    if (ctx.mode === 'dentro' || seated()) return '';
+    if (state.tool === 'shovel') return SHOVEL_LABEL[state.shovel] ?? 'Usar';
+    if (state.tool === 'can') return 'Regar';
+    if (state.tool === 'net') return 'Capturar';
+    if (state.tool === 'rod') return 'Pescar';
+    const id = held();
+    if (id) return ITEMS[id].planta ? 'Plantar' : 'Colocar';
+    return plan()?.label ?? '';
+  }
+
+  /** Avisa quando o jogador chega à vila (rearma ao se afastar um pouco mais). */
+  function checkVisit() {
+    const p = world.points?.vila;
+    if (!p || ctx.mode !== 'fora') return;
+    const d = Math.hypot(player.pos.x - cellX(p.cx), player.pos.z - cellZ(p.cz));
+    if (!inVila && d <= VISIT_R) {
+      inVila = true;
+      ctx.events.emit('visit', { ponto: 'vila' });
+    } else if (d > VISIT_R * 2) inVila = false;
+  }
+
   // ---------- quadro a quadro ----------
   function update(dt) {
     shakeT = Math.max(0, shakeT - dt);
+    checkVisit();
     const busy = blocked();
     if (busy) target = null;
     else findTarget();
     ui.prompt(target?.label ?? null);
 
-    if (!ctx.input.use) lastPath = '';
-    const canUse = ctx.mode === 'fora' && !ui.isOpen && !talking && !ctx.switching && !seated();
+    const canUse = ctx.mode === 'fora' && !ui.isOpen && !talking && !ctx.switching && !seated() && !fishing();
     if (!canUse) { outline.visible = false; return; }
     if (player.busy && shakeT === 0) return; // durante o golpe o contorno fica onde está
     const p = plan();
@@ -248,8 +424,7 @@ export function createInteract(ctx) {
     if (!p) return;
 
     // Segurar Espaço repete, só enquanto der certo (sem encher a tela de avisos).
-    if (ctx.input.use && !busy && p.ok && state.tool !== 'hand'
-      && !(state.tool === 'path' && lastPath === `${p.cx},${p.cz}`)) start(p);
+    if (ctx.input.use && !busy && p.ok && REPEATS.includes(state.tool)) start(p);
 
     const wobble = shakeT > 0 ? Math.sin(shakeT * 70) * 0.06 : 0;
     outline.position.set(cellX(p.cx) + wobble, Math.max(world.topY(p.cx, p.cz), WATER_Y + 0.03) + 0.04, cellZ(p.cz));
@@ -257,12 +432,13 @@ export function createInteract(ctx) {
   }
 
   function act() {
+    if (fishing()) { if (!ui.isOpen) ctx.fishing.use(); return; }
     if (blocked()) return;
     findTarget(); // o alvo pode ter mudado desde o último quadro
     target?.run();
   }
 
-  return { update, act, useTool };
+  return { update, act, useTool, useItem, giftFor, get usingLabel() { return usingLabel(); } };
 }
 
 /** Moldura quadrada deitada no chão, do tamanho da célula. */

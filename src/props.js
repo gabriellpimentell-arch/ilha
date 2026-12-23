@@ -1,13 +1,20 @@
-// Objetos do mundo: plantas e peças repetidas em instâncias; casa e postes como modelos com partes.
+// Objetos do mundo: plantas e peças repetidas em instâncias; construções como malhas próprias (corpo, porta, água).
+// Só o que está perto do jogador é desenhado (ver varredura de distância em `sweep`).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cellX, cellZ, hash, clamp, damp } from './core.js';
 import { curve } from './material.js';
+import { BUILDINGS, isBuilding } from './data/buildings.js';
 
 const POP = 0.32, SHAKE = 0.6;
-const PARTS = new Set(['house', 'lamp']);                              // usam assets.make()
-const SWAY = new Set(['tree', 'sapling', 'sprout', 'bush', 'flower_red', 'flower_yellow', 'flower_blue']);
-const SHADOW = new Set(['tree', 'sapling', 'bush', 'rock', 'sellbox', 'mailbox', 'fence', 'bench']);
-const NATURAL = new Set(['sapling', 'sprout', 'bush', 'rock', 'shell', 'flower_red', 'flower_yellow', 'flower_blue']);
+// Distâncias ao jogador (m): some além de FAR, volta aquém de NEAR. Ao sul a câmera nunca olha além de SOUTH.
+const FAR = 24, NEAR = 23, FAR_B = 38, SOUTH = 15, STEP = 0.8;
+const FLOWERS = ['flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
+const SWAY = new Set(['tree', 'sapling', 'sprout', 'bush', 'palm', 'pine', ...FLOWERS]);
+const NATURAL = new Set(['sapling', 'sprout', 'bush', 'rock', 'shell', 'palm', 'pine', ...FLOWERS]);
+const JITTER = new Set(['sapling', 'sprout', 'shell', ...FLOWERS]);      // saem um pouco do centro da célula
+const NO_SHADOW = new Set(['sprout', 'shell', 'fruit', ...FLOWERS]);
+const LEAF = { tree: '#7cc65a', palm: '#7cc65a', pine: '#5aa866' };
 
 /** Modelo a desenhar conforme tipo e estágio. */
 function modelOf(o) {
@@ -42,10 +49,64 @@ export function createProps(ctx) {
     );
   };
   leafy.customProgramCacheKey = () => 'curva-folha';
+  // Janelas e lâmpadas: o atributo aGlow (0 ou 1) diz quem acende, assim corpo e luz saem num desenho só.
   const glow = curve(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc766', emissiveIntensity: 0 }));
+  const bendGlow = glow.onBeforeCompile;
+  glow.onBeforeCompile = (sh, r) => {
+    bendGlow(sh, r);
+    sh.vertexShader = 'attribute float aGlow;\nvarying float vGlow;\n'
+      + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;');
+    sh.fragmentShader = 'varying float vGlow;\n'
+      + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vGlow;');
+  };
+  glow.customProgramCacheKey = () => 'curva-luz';
+  // Água do chafariz: anéis claros que se abrem do centro.
+  const water = curve(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const bendWater = water.onBeforeCompile;
+  water.onBeforeCompile = (sh, r) => {
+    bendWater(sh, r);
+    sh.uniforms.uTime = uTime;
+    sh.vertexShader = 'varying vec3 vPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvPos = transformed;');
+    sh.fragmentShader = 'uniform float uTime;\nvarying vec3 vPos;\n' + sh.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      { float r = length(vPos.xz) + 0.03 * sin(atan(vPos.z, vPos.x) * 5.0 + uTime);
+        float w = sin(r * 17.0 - uTime * 3.2 + vPos.y * 12.0);
+        diffuseColor.rgb += 0.22 * smoothstep(0.55, 0.95, w); }`,
+    );
+  };
+  water.customProgramCacheKey = () => 'curva-agua';
+
+  /** Junta numa geometria só as partes do modelo (menos porta e água), com aGlow nas que acendem. */
+  const litGeos = new Map();
+  function litGeo(name) {
+    if (litGeos.has(name)) return litGeos.get(name);
+    const root = assets.make(name), list = [];
+    root.updateMatrixWorld(true);
+    const { door, water: wet, windows, bulb } = root.userData.parts;
+    const inside = (m, top) => { for (let o = m; o; o = o.parent) if (o === top) return true; return false; };
+    root.traverse((m) => {
+      if (!m.isMesh || (door && inside(m, door)) || (wet && inside(m, wet))) return;
+      const g = m.geometry.clone().applyMatrix4(m.matrixWorld);
+      const on = (windows && inside(m, windows)) || (bulb && inside(m, bulb)) ? 1 : 0;
+      g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(on), 1));
+      list.push(g);
+    });
+    const geo = mergeGeometries(list);
+    for (const g of list) g.dispose();
+    litGeos.set(name, geo);
+    return geo;
+  }
+  /** Folga na esfera de recorte: a curvatura do mundo abaixa o que está longe (até ~8 m a 35 m da câmera). */
+  function loosen(geo) {
+    if (geo.userData.folga) return;
+    geo.userData.folga = true;
+    geo.computeBoundingSphere();
+    geo.boundingSphere.center.y -= 3;
+    geo.boundingSphere.radius += 5;
+  }
 
   // ---------- lotes de instâncias ----------
-  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   const batches = new Map();
 
   function newMesh(b, cap) {
@@ -61,7 +122,11 @@ export function createProps(ctx) {
   function getBatch(name) {
     let b = batches.get(name);
     if (!b) {
-      b = { name, geo: assets.geo(name), mat: SWAY.has(name) ? leafy : still, shadow: SHADOW.has(name), receive: name !== 'fruit', recs: [], cap: 16, mesh: null };
+      const lamp = name === 'lamp';
+      b = {
+        name, geo: lamp ? litGeo(name) : assets.geo(name), mat: lamp ? glow : SWAY.has(name) ? leafy : still,
+        shadow: !NO_SHADOW.has(name), receive: name !== 'fruit', recs: [], cap: 16, mesh: null, // recs: só os visíveis
+      };
       b.mesh = newMesh(b, b.cap);
       batches.set(name, b);
     }
@@ -106,16 +171,15 @@ export function createProps(ctx) {
   const recs = new Map();      // id → registro
   const active = new Set();    // registros com animação em andamento
   const halos = [];            // registros que têm halo no chão
-  let door = null, doorBase = 0, doorSign = -1, doorGoal = 0;
+  const doors = new Set();     // { obj, node, base, sign, goal }
 
   const mat = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3(), eul = new THREE.Euler();
   const fruitPos = new THREE.Vector3(), fruitMat = new THREE.Matrix4();
 
   function place(r) {
-    const o = r.obj, house = o.type === 'house', natural = NATURAL.has(r.model);
-    const j = natural && r.model !== 'bush' && r.model !== 'rock' ? 0.14 : 0;
-    r.x = cellX(o.cx) + (house ? 2 : 0) + (hash(o.cx, o.cz, 21) - 0.5) * 2 * j;
-    r.z = cellZ(o.cz) + (house ? 1.5 : 0) + (hash(o.cx, o.cz, 22) - 0.5) * 2 * j;
+    const o = r.obj, def = r.def, natural = NATURAL.has(r.model), j = JITTER.has(r.model) ? 0.14 : 0;
+    r.x = cellX(o.cx) + (def ? (def.w - 1) / 2 : 0) + (hash(o.cx, o.cz, 21) - 0.5) * 2 * j;
+    r.z = cellZ(o.cz) + (def ? (def.d - 1) / 2 : 0) + (hash(o.cx, o.cz, 22) - 0.5) * 2 * j;
     r.y = world.topY(o.cx, o.cz);
     if (r.model === 'tree') {
       r.yaw = (hash(o.cx, o.cz, 23) - 0.5) * 0.9; // gira pouco: as frutas ficam viradas para a câmera
@@ -124,7 +188,7 @@ export function createProps(ctx) {
       r.yaw = hash(o.cx, o.cz, 23) * Math.PI * 2;
       r.size = 0.9 + hash(o.cx, o.cz, 24) * 0.2;
     } else {
-      r.yaw = (o.rot || 0) * Math.PI / 2;
+      r.yaw = def ? 0 : (o.rot || 0) * Math.PI / 2; // construção olha sempre para +Z
       r.size = 1;
     }
   }
@@ -146,6 +210,7 @@ export function createProps(ctx) {
     mat.compose(pos.set(r.x, r.y, r.z), quat, scl.set(s, sy, s));
   }
   function write(r) {
+    if (!r.node && r.slot < 0) return; // longe: será escrito quando voltar
     compose(r);
     if (r.node) {
       r.node.position.copy(pos);
@@ -161,14 +226,14 @@ export function createProps(ctx) {
   function writeFruits() {
     fruitDirty = false;
     let need = 0;
-    for (const r of recs.values()) if (r.model === 'tree') need += clamp(r.obj.fruit || 0, 0, 3);
+    for (const r of recs.values()) if (r.model === 'tree' && r.vis) need += clamp(r.obj.fruit || 0, 0, 3);
     if (!need && !batches.has('fruit')) return;
     if (!fruitSpots) findFruitSpots();
     const b = getBatch('fruit');
     reserve(b, need);
     let i = 0;
     for (const r of recs.values()) {
-      if (r.model !== 'tree') continue;
+      if (r.model !== 'tree' || !r.vis) continue;
       const n = clamp(r.obj.fruit || 0, 0, 3);
       if (!n) continue;
       compose(r);
@@ -182,78 +247,121 @@ export function createProps(ctx) {
     b.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  // ---------- quem está perto ----------
+  let atX = 0, atZ = 0, known = false; // ponto da última varredura (sem jogador ainda: tudo visível)
+  function near(r) {
+    if (!known) return true;
+    const dx = r.x - atX, dz = r.z - atZ, south = SOUTH + (r.def ? r.def.d / 2 : 0) + (r.vis ? 1 : 0);
+    const far = r.def ? FAR_B : r.vis ? FAR : NEAR;
+    return dz < south && dx * dx + dz * dz < far * far;
+  }
+  /** Mostra ou esconde um registro; a lista do lote fica sempre compacta (o último ocupa a vaga). */
+  function show(r, on) {
+    r.vis = on;
+    if (r.node) {
+      r.node.visible = on;
+      return;
+    }
+    const b = r.batch;
+    if (on && r.slot < 0) {
+      reserve(b, b.recs.length + 1);
+      r.slot = b.recs.length;
+      b.recs.push(r);
+      write(r);
+    } else if (!on && r.slot >= 0) {
+      const last = b.recs.pop();
+      if (last !== r) {
+        b.recs[r.slot] = last;
+        last.slot = r.slot;
+        write(last);
+      }
+      r.slot = -1;
+    }
+    setCount(b, b.recs.length);
+  }
+  function sweep() {
+    let lit = false;
+    for (const r of recs.values()) {
+      const on = near(r);
+      if (on === r.vis) continue;
+      show(r, on);
+      if (r.model === 'tree') fruitDirty = true;
+      if (r.halo) lit = true;
+    }
+    if (lit) writeHalos();
+  }
+
+  function build(r) {
+    const node = r.node = new THREE.Group();
+    node.name = r.model;
+    const geo = litGeo(r.model);
+    loosen(geo);
+    const body = new THREE.Mesh(geo, glow);
+    body.castShadow = body.receiveShadow = true;
+    node.add(body);
+    const { door, water: wet } = assets.make(r.model).userData.parts;
+    for (const p of [door, wet]) {
+      if (!p) continue;
+      node.add(p); // porta e água são filhas diretas da raiz do modelo, com o pivô na posição local
+      p.traverse((m) => {
+        if (!m.isMesh) return;
+        loosen(m.geometry);
+        m.castShadow = false;
+        m.receiveShadow = true;
+        if (p === wet) m.material = water;
+      });
+    }
+    if (door) {
+      // a porta abre para fora, qualquer que seja o lado da dobradiça
+      door.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(door), pivot = door.getWorldPosition(new THREE.Vector3());
+      const sign = box.min.x + box.max.x >= pivot.x * 2 ? -1 : 1;
+      doors.add({ obj: r.obj, node: door, base: door.rotation.y, sign, goal: 0 });
+    }
+    group.add(node);
+  }
+
   function attach(r) {
     r.model = modelOf(r.obj);
     if (!assets.has(r.model)) {
       console.warn('Modelo ausente:', r.model);
       return false;
     }
-    if (PARTS.has(r.model)) {
-      r.node = assets.make(r.model);
-      const { windows, bulb, door: d } = r.node.userData.parts;
-      for (const lit of [windows, bulb]) {
-        lit?.traverse((m) => { if (m.isMesh) { m.material = glow; m.castShadow = false; } });
-      }
-      if (r.model === 'house' && d) {
-        door = d;
-        doorBase = d.rotation.y;
-        // a porta abre para fora, qualquer que seja o lado da dobradiça
-        const box = new THREE.Box3();
-        d.updateMatrixWorld(true);
-        const inv = d.matrixWorld.clone().invert();
-        d.traverse((m) => {
-          if (!m.isMesh) return;
-          m.geometry.computeBoundingBox();
-          box.union(m.geometry.boundingBox.clone().applyMatrix4(inv.clone().multiply(m.matrixWorld)));
-        });
-        doorSign = box.min.x + box.max.x >= 0 ? -1 : 1;
-      }
-      group.add(r.node);
-      halos.push(r);
-    } else {
-      const b = getBatch(r.model);
-      reserve(b, b.recs.length + 1);
-      r.batch = b;
-      r.slot = b.recs.length;
-      b.recs.push(r);
-      setCount(b, b.recs.length);
-    }
+    r.def = isBuilding(r.model) ? BUILDINGS[r.model] : null;
+    r.halo = r.model === 'lamp' || !!r.def?.acao;
+    if (r.def) build(r);
+    else r.batch = getBatch(r.model);
     place(r);
+    show(r, near(r));
     write(r);
+    if (r.halo) halos.push(r);
     return true;
   }
   function detach(r) {
     if (r.node) {
       group.remove(r.node);
-      if (r.model === 'house') door = null;
+      for (const d of doors) if (d.obj.id === r.obj.id) doors.delete(d);
       r.node = null;
-      halos.splice(halos.indexOf(r), 1);
     } else if (r.batch) {
-      // o último ocupa a vaga
-      const b = r.batch, last = b.recs.pop();
-      if (last !== r) {
-        b.recs[r.slot] = last;
-        last.slot = r.slot;
-        write(last);
-      }
-      setCount(b, b.recs.length);
+      show(r, false);
       r.batch = null;
     }
+    if (r.halo) halos.splice(halos.indexOf(r), 1);
   }
 
   function add(obj, pop) {
     if (recs.has(obj.id)) return;
-    const r = { obj, model: '', node: null, batch: null, slot: 0, x: 0, y: 0, z: 0, yaw: 0, size: 1, pop: pop ? POP : 0, shake: 0 };
+    const r = { obj, model: '', def: null, halo: false, vis: false, node: null, batch: null, slot: -1, x: 0, y: 0, z: 0, yaw: 0, size: 1, pop: pop ? POP : 0, shake: 0 };
     if (!attach(r)) return;
     recs.set(obj.id, r);
     if (pop) active.add(r);
-    if (r.node) writeHalos();
+    if (r.halo) writeHalos();
     if (r.model === 'tree') fruitDirty = true;
   }
   function remove(obj) {
     const r = recs.get(obj.id);
     if (!r) return;
-    const lit = !!r.node;
+    const lit = r.halo;
     detach(r);
     recs.delete(obj.id);
     active.delete(r);
@@ -278,7 +386,7 @@ export function createProps(ctx) {
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   }));
   const HALO = new THREE.Color('#ffb257');
-  let halo = null, night = 0;
+  let halo = null, night = 0, haloCount = 0;
   function writeHalos() {
     if (!halo || halo.instanceMatrix.count < halos.length) {
       if (halo) { group.remove(halo); halo.dispose(); }
@@ -287,20 +395,23 @@ export function createProps(ctx) {
       halo.renderOrder = 2;
       group.add(halo);
     }
-    halos.forEach((r, i) => {
-      const house = r.model === 'house', s = house ? 1.5 : 1.9;
-      mat.compose(pos.set(r.x, r.y + 0.03, r.z + (house ? 2.6 : 0)), quat.identity(), scl.set(s, 1, s));
-      halo.setMatrixAt(i, mat);
-    });
-    halo.count = halos.length;
+    haloCount = 0;
+    for (const r of halos) {
+      if (!r.vis || (known && Math.hypot(r.x - atX, r.z - atZ) > FAR + 2)) continue; // sem névoa: longe, brilharia demais
+      const def = r.def, s = !def ? 1.9 : def.w > 5 ? 2.1 : def.w > 4 ? 1.5 : 1.3;
+      const x = def ? cellX(r.obj.cx + def.porta) : r.x, z = def ? r.z + def.d / 2 + 0.6 : r.z;
+      mat.compose(pos.set(x, r.y + 0.03, z), quat.identity(), scl.set(s, 1, s));
+      halo.setMatrixAt(haloCount++, mat);
+    }
+    halo.count = haloCount;
     halo.instanceMatrix.needsUpdate = true;
-    halo.visible = night > 0.01 && halos.length > 0;
+    halo.visible = night > 0.01 && haloCount > 0;
   }
   function setNight(n) {
     night = n;
     glow.emissiveIntensity = n * 0.95;
     haloMat.color.copy(HALO).multiplyScalar(n * 0.42);
-    if (halo) halo.visible = n > 0.01 && halos.length > 0;
+    if (halo) halo.visible = n > 0.01 && haloCount > 0;
   }
 
   // ---------- eventos ----------
@@ -317,7 +428,7 @@ export function createProps(ctx) {
     } else {
       place(r);
       write(r);
-      if (r.node) writeHalos();
+      if (r.halo) writeHalos();
     }
     fruitDirty = true;
   });
@@ -327,7 +438,7 @@ export function createProps(ctx) {
       if (y === r.y) continue;
       r.y = y;
       write(r);
-      if (r.node) writeHalos();
+      if (r.halo) writeHalos();
       if (r.model === 'tree') fruitDirty = true;
     }
   });
@@ -339,18 +450,36 @@ export function createProps(ctx) {
   return {
     group,
     setNight,
-    openDoor(open) { doorGoal = open ? 1 : 0; },
+    /** Abre ou fecha a porta das construções do tipo; havendo várias iguais, abre só a mais perto do jogador. */
+    openDoor(open, type = 'house') {
+      let best = null, bestD = Infinity;
+      const p = ctx.mode === 'dentro' ? null : ctx.player?.pos;
+      for (const d of doors) {
+        if (d.obj.type !== type) continue;
+        d.goal = 0;
+        const r = recs.get(d.obj.id), dist = p && r ? Math.hypot(r.x - p.x, r.z - p.z) : 0;
+        if (dist < bestD) { best = d; bestD = dist; }
+      }
+      if (open && best) best.goal = 1;
+    },
     shake(id) {
       const r = recs.get(id);
       if (!r) return;
       r.shake = SHAKE;
       active.add(r);
-      if (r.model === 'tree') {
-        ctx.terrain?.puff?.(r.x, r.y + 1.3 * r.size, r.z + 0.2, '#7cc65a', 6, { spread: 0.45, up: 0.5, gravity: 2.2, life: 0.95 });
+      if (LEAF[r.model] && r.vis) {
+        ctx.terrain?.puff?.(r.x, r.y + 1.3 * r.size, r.z + 0.2, LEAF[r.model], 6, { spread: 0.45, up: 0.5, gravity: 2.2, life: 0.95 });
       }
     },
     update(dt) {
       uTime.value += dt;
+      const p = ctx.mode === 'dentro' ? null : ctx.player?.pos; // dentro de casa a posição é a da sala
+      if (p && (!known || Math.hypot(p.x - atX, p.z - atZ) > STEP)) {
+        atX = p.x;
+        atZ = p.z;
+        known = true;
+        sweep();
+      }
       for (const r of active) {
         r.pop = Math.max(0, r.pop - dt);
         r.shake = Math.max(0, r.shake - dt);
@@ -359,7 +488,10 @@ export function createProps(ctx) {
         if (!r.pop && !r.shake) active.delete(r);
       }
       if (fruitDirty) writeFruits();
-      if (door) door.rotation.y = damp(door.rotation.y, doorBase + doorSign * 1.75 * doorGoal, 12, dt);
+      for (const d of doors) {
+        const to = d.base + d.sign * 1.75 * d.goal;
+        if (d.node.rotation.y !== to) d.node.rotation.y = Math.abs(d.node.rotation.y - to) < 0.002 ? to : damp(d.node.rotation.y, to, 12, dt);
+      }
     },
   };
 }

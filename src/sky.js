@@ -25,7 +25,7 @@ const smooth = (a, b, v) => {
 };
 
 const SHADOW_HALF = 10, SHADOW_MAP = 1024, SUN_DIST = 24;
-const CLOUDS = 6, PUFFS = 4, SPAN = 76;
+const CLOUDS = 8, PUFFS = 4, SPAN = 96, CLOUD_Z = 42;
 
 export function createSky(ctx) {
   const { scene, renderer, state } = ctx;
@@ -33,7 +33,7 @@ export function createSky(ctx) {
 
   const sky = new THREE.Color();
   scene.background = sky;
-  scene.fog = new THREE.Fog(0xffffff, 23, 42); // a ilha fica nítida; o mar some no horizonte
+  scene.fog = new THREE.Fog(0xffffff, 25, 46); // o que está perto fica nítido; o resto some no horizonte
 
   const hemi = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
@@ -74,7 +74,7 @@ export function createSky(ctx) {
     }
     clouds.instanceMatrix.needsUpdate = true;
     const at = ctx.camera.position;
-    clouds.position.set(at.x, 0, at.z - 38);
+    clouds.position.set(at.x, 0, at.z - CLOUD_Z);
   }
 
   const dir = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);

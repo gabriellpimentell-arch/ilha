@@ -1,0 +1,777 @@
+// Teste de ponta a ponta no navegador: node tests/jogo.cjs [pasta-das-fotos] [filtro]
+// Abre dist/index.html?teste, joga pelos botões e teclas de verdade e avança o tempo com __passo.
+// Rode antes: node tools/build.mjs. Termina com código 1 se algum cenário falhar.
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { chromium } = require('playwright');
+
+const ROOT = path.join(__dirname, '..');
+const URL_JOGO = `${pathToFileURL(path.join(ROOT, 'dist/index.html'))}?teste`;
+const [PASTA, FILTRO] = process.argv.slice(2);
+const KEY1 = 'ilha-prototipo-v1', KEY2 = 'ilha-prototipo-v2';
+const LIMITE = { calls: 140, tri: 130000 };
+const NPCS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra'];
+const BICHOS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
+
+const falha = (msg) => { throw new Error(msg); };
+const deve = (cond, msg) => { if (!cond) falha(msg); };
+
+/** O mesmo save da versão 0.2 usado em check.mjs. */
+function saveAntigo() {
+  const src = fs.readFileSync(path.join(__dirname, 'check.mjs'), 'utf8');
+  const rows = src.match(/const OLD_ROWS = \[[\s\S]*?\n\];/)?.[0], fn = src.match(/function oldSave\(\) \{[\s\S]*?\n\}/)?.[0];
+  deve(rows && fn, 'não achei OLD_ROWS e oldSave em check.mjs');
+  return new Function(`${rows}\n${fn}\nreturn oldSave();`)();
+}
+
+// ---------- ajudantes que rodam dentro da página ----------
+function ajudantes() {
+  const N = 48, X = (c) => c - N / 2 + 0.5, cel = (v) => Math.floor(v + N / 2);
+  const T = (window.T = {
+    X, cel,
+    sons: [],
+    preparar() {
+      const c = window.__jogo, tocar = c.audio.play;
+      c.audio.play = (nome, ...r) => { T.sons.push(nome); return tocar.call(c.audio, nome, ...r); };
+    },
+    ir(cx, cz, rot = 0) {
+      const c = window.__jogo;
+      c.player.teleport(X(cx), X(cz), rot);
+      c.cam.snap();
+    },
+    /** Célula livre e plana longe dos vizinhos, com chão editável à frente (sul). */
+    lugar(teste = () => true) {
+      const { world: w, npcs } = window.__jogo;
+      const livre = (x, z) => w.canPlace(x, z) && w.h(x, z) === 1 && w.canEdit('raise', x, z).ok && w.canEdit('lower', x, z).ok;
+      for (let z = 2; z < N - 3; z++) for (let x = 2; x < N - 2; x++) {
+        if (!livre(x, z) || !livre(x, z + 1) || !livre(x, z - 1) || !livre(x + 1, z) || !livre(x - 1, z) || !teste(x, z)) continue;
+        if (npcs.list.some((n) => Math.hypot(n.pos.x - X(x), n.pos.z - X(z)) < 7)) continue;
+        return [x, z];
+      }
+      return null;
+    },
+    /** Célula de terra alcançável com água (lago ou mar) a 1 célula; devolve [x, z, giro]. */
+    margem(lago) {
+      const { world: w } = window.__jogo;
+      const mar = new Set(['0,0']), fila = [[0, 0]];
+      const DIRS = [[0, 1, 0], [1, 0, Math.PI / 2], [0, -1, Math.PI], [-1, 0, -Math.PI / 2]];
+      while (fila.length) {
+        const [x, z] = fila.pop();
+        for (const [dx, dz] of DIRS) {
+          const a = x + dx, b = z + dz, k = `${a},${b}`;
+          if (a < 0 || b < 0 || a >= N || b >= N || w.h(a, b) > 0 || mar.has(k)) continue;
+          mar.add(k);
+          fila.push([a, b]);
+        }
+      }
+      for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) {
+        if (w.h(x, z) !== 1 || w.objectAt(x, z) || !w.path(w.spawn.cx, w.spawn.cz, x, z)) continue;
+        for (const [dx, dz, rot] of DIRS) {
+          const agua = (k) => w.h(x + dx * k, z + dz * k) === 0 && mar.has(`${x + dx * k},${z + dz * k}`) !== lago;
+          if (agua(1) && (lago || (agua(2) && agua(3)))) return [x, z, rot];
+        }
+      }
+      return null;
+    },
+    visivel(sel) {
+      const e = document.querySelector(sel);
+      if (!e || e.closest('[hidden]')) return false;
+      const s = getComputedStyle(e), r = e.getBoundingClientRect();
+      return s.display !== 'none' && s.visibility !== 'hidden' && +s.opacity > 0.05 && r.width > 0 && r.height > 0;
+    },
+    /** Controles que se sobrepõem, saem da tela ou ficam tapados. */
+    conferirTela(lista, folga = 2) {
+      const ruim = [], caixas = [];
+      for (const sel of lista) {
+        if (!T.visivel(sel)) continue;
+        const r = document.querySelector(sel).getBoundingClientRect();
+        if (r.left < -1 || r.top < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1) ruim.push(`${sel} fora da tela (${[r.left, r.top, r.right, r.bottom].map(Math.round)})`);
+        caixas.push([sel, r]);
+      }
+      caixas.forEach(([a, p], i) => caixas.slice(i + 1).forEach(([b, q]) => {
+        const w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+        if (w > folga && h > folga) ruim.push(`${a} sobre ${b} (${Math.round(w)}x${Math.round(h)} px)`);
+      }));
+      for (const [sel, r] of caixas) {
+        const e = document.querySelector(sel);
+        const alvo = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (e.tagName === 'BUTTON' && alvo && !e.contains(alvo) && !alvo.contains(e)) ruim.push(`${sel} tapado por ${alvo.id || alvo.className || alvo.tagName}`);
+      }
+      return ruim;
+    },
+  });
+}
+
+let browser, erros = []; // erros: console do cenário em curso
+/** Abre o jogo num contexto limpo. `antes`: conteúdo inicial do localStorage. */
+async function abrir({ antes = {}, vivo = false, ...opcoes } = {}) {
+  const contexto = await browser.newContext({ viewport: { width: 1024, height: 640 }, ...opcoes });
+  const page = await contexto.newPage();
+  page.setDefaultTimeout(15000);
+  erros = [];
+  page.on('pageerror', (e) => erros.push(`exceção: ${e.message}`));
+  page.on('console', (m) => {
+    const t = m.text();
+    if (m.type() === 'error' || (m.type() === 'warning' && !/GPU stall|swiftshader|software|GL Driver/i.test(t))) erros.push(`${m.type()}: ${t.slice(0, 200)}`);
+  });
+  await page.addInitScript(([dados, parado]) => {
+    if (!sessionStorage.getItem('pronto')) {
+      sessionStorage.setItem('pronto', '1');
+      for (const k in dados) localStorage.setItem(k, dados[k]);
+    }
+    if (parado) window.requestAnimationFrame = () => 0; // o tempo só anda com __passo: repetível e leve
+  }, [antes, !vivo]);
+  const j = {
+    page, contexto,
+    js: (fn, arg) => page.evaluate(fn, arg),
+    passo: (s) => page.evaluate((v) => window.__passo(v), s),
+    async carregar() {
+      await page.goto(URL_JOGO);
+      await page.waitForFunction(() => window.__jogo?.ui && (document.getElementById('carregando').hidden || !document.getElementById('erro').hidden), null, { timeout: 60000, polling: 100 });
+      const erro = await page.evaluate(() => (document.getElementById('erro').hidden ? '' : document.getElementById('erroTexto').textContent));
+      deve(!erro, `o jogo não abriu: ${erro}`);
+      await page.evaluate(ajudantes);
+      await page.evaluate(() => T.preparar());
+    },
+    async recarregar() {
+      await page.evaluate(() => window.__jogo.save.saveNow());
+      await j.carregar();
+    },
+    vis: (sel) => page.evaluate((s) => T.visivel(s), sel),
+    /** Avança em passos curtos até a condição valer; devolve os segundos de jogo, ou -1. */
+    ate: (cond, max = 10, dt = 0.1) => page.evaluate(async ([src, limite, d]) => {
+      const f = new Function(`return (${src})`)();
+      for (let t = 0; t <= limite; t += d) {
+        if (f(window.__jogo)) return t;
+        await window.__passo(d);
+      }
+      return -1;
+    }, [String(cond), max, dt]),
+    /** Texto do que Agir faria e aperta E. */
+    async agir() {
+      await j.passo(0.15);
+      const dica = await page.evaluate(() => (T.visivel('#dica') ? document.getElementById('dicaTexto').textContent : ''));
+      await page.keyboard.press('KeyE');
+      await j.passo(0.2);
+      return dica;
+    },
+    titulo: () => page.evaluate(() => (T.visivel('#janela') ? document.getElementById('titulo').textContent : '')),
+    /** Clica num botão visível pelo texto exato ou começo dele. */
+    async botao(texto, dentro = '#janela') {
+      await page.locator(`${dentro} button:visible`).filter({ hasText: new RegExp(`^\\s*${texto}`) }).first().click();
+      await j.passo(0.1);
+    },
+    async foto(nome) { if (PASTA) await page.screenshot({ path: path.join(PASTA, `${nome}.png`) }); },
+    /** Jogador solto e capaz de andar. */
+    async livre(onde) {
+      await j.passo(0.3);
+      const s = await page.evaluate(() => { const { player: p, ui } = window.__jogo; return { busy: p.busy, locked: p.locked, aberto: ui.isOpen, x: p.pos.x, z: p.pos.z }; });
+      deve(!s.busy && !s.locked && !s.aberto, `jogador preso ${onde}: ${JSON.stringify(s)}`);
+      let andou = 0;
+      for (const tecla of ['KeyW', 'KeyD', 'KeyS', 'KeyA']) {
+        await page.keyboard.down(tecla);
+        await j.passo(0.3);
+        await page.keyboard.up(tecla);
+        andou = Math.max(andou, await page.evaluate((a) => Math.hypot(window.__jogo.player.pos.x - a.x, window.__jogo.player.pos.z - a.z), s));
+      }
+      deve(andou > 0.2, `jogador não anda ${onde}`);
+    },
+    async conversar(escolha) { // passa as falas; escolhe `escolha` quando houver, senão a primeira opção
+      for (let i = 0; i < 25; i++) {
+        await j.passo(0.1);
+        if (!(await j.vis('#conversa'))) return;
+        const opcoes = page.locator('#escolhas button');
+        if (await opcoes.count()) {
+          const certa = opcoes.filter({ hasText: escolha });
+          await ((await certa.count()) ? certa.first() : opcoes.first()).click();
+        } else await page.locator('#fala').click();
+      }
+      falha('a conversa não termina');
+    },
+  };
+  await j.carregar();
+  return j;
+}
+
+// ---------- cenários ----------
+const HUD = ['#relogio', '#moedas', '#btMochila', '#btColecao', '#btSom', '#btAjuda', '#objetivo', '#dica', '#direcional', '#btUsar', '#btAgir',
+  '#pisos', '#naMao', '#modosPa', '#painelFerramentas', '#btFerramentas', '#btEditar', '#editor'];
+const CENARIOS = {
+  async carregar() {
+    const j = await abrir({ vivo: true });
+    await j.page.waitForTimeout(2500); // laço de verdade
+    const s = await j.js(() => ({ calls: __jogo.renderer.info.render.calls, min: __jogo.state.minutes, npcs: __jogo.npcs.list.length, bichos: __jogo.critters.list.length }));
+    deve(s.calls > 0 && s.min > 480, `o laço não está rodando: ${JSON.stringify(s)}`);
+    deve(s.npcs === 9 && s.bichos >= 10 && s.bichos <= 18, `${s.npcs} vizinhos e ${s.bichos} criaturas`);
+    for (const id of ['#btUsar', '#btAgir', '#direcional', '#btFerramentas', '#btMochila']) deve(await j.vis(id), `${id} não aparece no computador`);
+    for (const id of ['#modosPa', '#pisos', '#painelFerramentas', '#btEditar', '#editor']) deve(!(await j.vis(id)), `${id} aparece sem precisar`);
+    await j.foto('01-inicio');
+    return j;
+  },
+
+  async mochila() {
+    const j = await abrir();
+    await j.js(() => { __jogo.state.inv = { fruit: 3, shell: 2, seed_red: 1, fence: 1 }; const [x, z] = T.lugar(); T.ir(x, z); });
+    await j.passo(0.3);
+    await j.page.click('#btMochila');
+    await j.passo(0.1);
+    const s = await j.js(() => ({ blocos: document.querySelectorAll('#corpo .bloco').length, cheios: document.querySelectorAll('#corpo button.bloco').length }));
+    deve(s.blocos >= 24 && s.cheios === 4, `grade com ${s.blocos} blocos, ${s.cheios} com item`);
+    await j.foto('02-mochila');
+    await j.page.click('#corpo .bloco[title^="Maçã"]');
+    await j.passo(0.1);
+    await j.botao('Comer');
+    deve(await j.js(() => __jogo.state.inv.fruit) === 2, 'comer não gastou 1 maçã');
+    deve(await j.js(() => __jogo.systems.buff('correr')), 'maçã não deu o efeito de correr');
+    await j.passo(2.5);
+    await j.livre('depois de comer');
+    await j.page.click('#btMochila');
+    await j.passo(0.1);
+    await j.page.dblclick('#corpo .bloco[title^="Maçã"]');
+    deve(await j.js(() => __jogo.state.inv.fruit) === 1, 'duplo clique não usou a maçã');
+    await j.passo(2.5);
+    // semente: vai para a mão e é plantada
+    await j.page.keyboard.press('KeyI');
+    await j.passo(0.1);
+    await j.page.click('#corpo .bloco[title*="vermelha"]');
+    await j.passo(0.1);
+    await j.botao('Segurar');
+    deve(await j.js(() => __jogo.state.hold) === 'seed_red' && await j.vis('#naMao'), 'a semente não foi para a mão');
+    await j.js(() => { const [x, z] = T.lugar((a, b) => __jogo.world.kind(a, b + 1) === 0); T.ir(x, z, 0); });
+    await j.passo(0.2);
+    await j.foto('02-semente-na-mao');
+    await j.page.click('#btUsar');
+    await j.passo(1.5);
+    deve(await j.js(() => !__jogo.state.inv.seed_red && __jogo.world.objects.some((o) => o.type === 'flower_red' && o.stage === 0)), 'a semente não foi plantada');
+    deve(!(await j.vis('#naMao')), 'a mão devia ficar vazia quando a semente acaba');
+    for (const fechar of [() => j.page.click('#fechar'), () => j.page.keyboard.press('Escape')]) {
+      await j.page.click('#btMochila');
+      deve(await j.titulo() === 'Mochila', 'a mochila não abriu');
+      await fechar();
+      await j.passo(0.1);
+      deve(!(await j.titulo()), 'a mochila não fechou');
+    }
+    await j.livre('depois da mochila');
+    return j;
+  },
+
+  async pa() {
+    const j = await abrir();
+    const alvo = await j.js(() => { const [x, z] = T.lugar((a, b) => __jogo.world.kind(a, b + 1) === 0); T.ir(x, z, 0); return [x, z + 1]; });
+    const celula = () => j.js(([x, z]) => [__jogo.world.h(x, z), __jogo.world.kind(x, z)], alvo);
+    const usar = async () => { await j.page.click('#btUsar'); await j.passo(1); };
+    await j.page.click('#btFerramentas');
+    await j.passo(0.2);
+    deve(await j.page.locator('#painelFerramentas button:visible').count() === 5, 'o painel devia ter 5 ferramentas');
+    await j.foto('03-ferramentas');
+    await j.page.click('#painelFerramentas button[aria-label="Pá"]');
+    await j.passo(0.2);
+    deve(await j.js(() => __jogo.state.tool) === 'shovel' && await j.vis('#modosPa') && !(await j.vis('#painelFerramentas')), 'a pá não abriu a barrinha');
+    deve(await j.page.locator('#modosPa button:visible').count() === 3, 'a barrinha devia ter 3 botões');
+    await usar();
+    deve((await celula())[0] === 2, `Subir deixou o nível ${(await celula())[0]}`);
+    await j.botao('Abaixar', '#modosPa');
+    await usar();
+    deve((await celula())[0] === 1, `Abaixar deixou o nível ${(await celula())[0]}`);
+    await j.botao('Piso', '#modosPa');
+    await j.passo(0.2);
+    deve(await j.page.locator('#pisos button:visible').count() === 12, 'deviam aparecer 12 pisos');
+    await j.foto('03-pisos');
+    for (const [nome, k] of [['Pedra', 7], ['Grama florida', 5], ['Deque de madeira', 9]]) {
+      await j.page.click(`#pisos button[aria-label="Piso: ${nome}"]`);
+      await j.passo(0.2);
+      await usar();
+      deve((await celula())[1] === k, `piso ${nome} deu ${(await celula())[1]}`);
+    }
+    await j.page.keyboard.press('Digit1');
+    await j.passo(0.2);
+    deve(!(await j.vis('#modosPa')) && !(await j.vis('#pisos')), 'a barrinha da pá ficou com a mão vazia');
+    await j.recarregar();
+    deve((await celula())[1] === 9, 'o piso não voltou depois de recarregar');
+    return j;
+  },
+
+  async rede() {
+    const j = await abrir();
+    await j.js(() => { __jogo.state.inv = {}; });
+    await j.page.keyboard.press('Digit4');
+    let pego = null, abriu = false;
+    for (let i = 0; i < 12 && !pego; i++) {
+      await j.js((n) => {
+        const { critters, world: w, state } = __jogo;
+        state.buff.calma = 180;
+        // criatura com chão livre logo ao norte
+        const boas = critters.list.map((c) => ({ c, x: T.cel(c.pos.x), z: T.cel(c.pos.z) - 1 })).filter(({ x, z }) => w.h(x, z) > 0 && !w.blocked(x, z));
+        const { c, x, z } = boas[n % boas.length];
+        T.ir(x, z, Math.atan2(c.pos.x - T.X(x), c.pos.z - T.X(z)));
+      }, i);
+      await j.passo(0.4);
+      await j.js(() => { // alinha com a criatura, que pode ter andado
+        const { critters, player: p } = __jogo;
+        const c = [...critters.list].sort((a, b) => Math.hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) - Math.hypot(b.pos.x - p.pos.x, b.pos.z - p.pos.z))[0];
+        p.rot = Math.atan2(c.pos.x - p.pos.x, c.pos.z - p.pos.z);
+      });
+      await j.page.keyboard.press('Space');
+      for (let k = 0; k < 14; k++) {
+        await j.passo(0.1);
+        const b = await j.js(() => ({ busy: __jogo.bag.busy, bag: __jogo.player.rig.playing === 'bag', id: Object.keys(__jogo.state.inv)[0] }));
+        pego = b.id ?? pego;
+        if (b.bag && !abriu) { abriu = true; await j.passo(0.3); await j.foto('04-bolsa'); }
+      }
+      if (!pego) await j.passo(0.6);
+    }
+    deve(pego, 'não pegou nenhum bicho em 12 golpes');
+    deve(pego.startsWith('bicho_'), `pegou ${pego}`);
+    deve(await j.js((id) => __jogo.state.album[id] === 1 && __jogo.systems.album().some((a) => a.id === id), pego), `${pego} não entrou no álbum`);
+    deve(abriu, 'a animação da bolsa não aconteceu');
+    deve(await j.ate((c) => !c.bag.busy && !c.player.busy, 3) >= 0, 'a bolsa não termina');
+    await j.livre('depois da bolsa');
+    // soltar pela mochila
+    await j.page.keyboard.press('Digit1');
+    await j.js(() => { const [x, z] = T.lugar(); T.ir(x, z); });
+    await j.passo(0.3);
+    await j.page.keyboard.press('KeyB');
+    await j.botao('Bichos');
+    await j.foto('04-colecao');
+    await j.page.keyboard.press('Escape');
+    await j.passo(0.2);
+    return j;
+  },
+
+  async bichos() {
+    const j = await abrir();
+    const r = await j.js(async (modelos) => {
+      const c = __jogo, faltam = [], ruins = [];
+      for (const hora of [12, 23]) {
+        c.state.minutes = hora * 60;
+        await __passo(8);
+        for (const m of modelos) {
+          if (c.state.album[`bicho_${m}`]) continue;
+          const alvo = c.critters.list.find((o) => o.model === m && !o.saindo);
+          if (!alvo) continue;
+          c.player.teleport(alvo.pos.x, alvo.pos.z, 0); // só para o jogo mostrar o bicho
+          c.state.buff.calma = 180;
+          await __passo(0.6);
+          const pego = c.critters.catchAt(alvo.pos.x, alvo.pos.z, 0.5);
+          if (!pego) { ruins.push(`${m}: catchAt não pegou`); continue; }
+          if (!c.systems.addCatch(`bicho_${pego.model}`)) ruins.push(`${pego.model}: addCatch recusou`);
+        }
+      }
+      for (const m of modelos) if (!c.state.album[`bicho_${m}`]) faltam.push(m);
+      const [x, z] = T.lugar();
+      c.player.teleport(T.X(x), T.X(z), 0);
+      for (const m of ['borboleta', 'caracol', 'sapo']) if (!c.critters.release(m, T.X(x), T.X(z + 1))) ruins.push(`${m}: release recusou`);
+      await __passo(1);
+      return { faltam, ruins, total: c.critters.list.length };
+    }, BICHOS);
+    deve(!r.faltam.length, `nunca apareceram: ${r.faltam} (${r.ruins})`);
+    deve(!r.ruins.length, r.ruins.join('; '));
+    return j;
+  },
+
+  async pescar() {
+    const j = await abrir();
+    await j.js(() => { __jogo.state.inv = { isca: 3 }; });
+    await j.page.keyboard.press('Digit5');
+    for (const lago of [false, true]) {
+      const nome = lago ? 'lago' : 'mar';
+      const onde = await j.js((l) => { const m = T.margem(l); if (m) T.ir(...m); return m; }, lago);
+      deve(onde, `sem margem para pescar no ${nome}`);
+      let peixe = null;
+      for (let i = 0; i < 5 && !peixe; i++) {
+        await j.js(() => { T.sons.length = 0; T.antes = JSON.stringify(__jogo.state.album); });
+        await j.passo(0.3);
+        await j.page.keyboard.press('Space');
+        await j.passo(0.2);
+        deve(await j.js(() => __jogo.fishing.active), `não arremessou no ${nome} em ${onde}`);
+        if (await j.ate(() => T.sons.includes('bite'), 14, 0.1) < 0) continue;
+        if (!i) await j.foto(`05-mordida-${nome}`);
+        await j.page.keyboard.press(i % 2 ? 'KeyE' : 'Space');
+        await j.passo(1.2);
+        if (!i) await j.foto(`05-peixe-${nome}`);
+        deve(await j.ate((c) => !c.fishing.active && !c.bag.busy && !c.player.busy, 8) >= 0, `a pescaria no ${nome} não termina`);
+        peixe = await j.js(() => { const a = JSON.parse(T.antes), b = __jogo.state.album; return Object.keys(__jogo.state.inv).find((k) => k === 'boot' || (k.startsWith('fish_') && b[k] !== a[k])) ?? null; });
+        if (peixe === 'boot') { await j.js(() => { delete __jogo.state.inv.boot; }); peixe = null; }
+      }
+      deve(peixe, `nenhum peixe no ${nome} em 5 tentativas`);
+    }
+    deve(await j.js(() => (__jogo.state.inv.isca ?? 0) < 3), 'a isca não foi gasta');
+    // andar cancela
+    await j.passo(0.5);
+    await j.page.keyboard.press('Space');
+    await j.passo(1.6);
+    await j.livre('pescando (andar devia cancelar)');
+    deve(!(await j.js(() => __jogo.fishing.active)), 'andar não cancelou a pescaria');
+    return j;
+  },
+
+  async lojas() {
+    const j = await abrir();
+    await j.js(() => { __jogo.state.minutes = 600; });
+    const lista = await j.js(() => {
+      const w = __jogo.world, caixa = w.objects.find((o) => o.type === 'sellbox');
+      return [...w.buildings.filter((b) => b.def.acao === 'loja').map((b) => [b.def.loja, b.door.cx, b.door.cz]), ['lojinha', caixa.cx, caixa.cz + 1]];
+    });
+    deve(lista.length === 6, `${lista.length} lojas no mapa`);
+    const ruins = [];
+    for (const [id, cx, cz] of lista) {
+      try {
+        await j.js(([x, z]) => { __jogo.state.coins = 1000; T.sons.length = 0; T.ir(x, z, Math.PI); }, [cx, cz]);
+        const dica = await j.agir();
+        if (await j.vis('#conversa')) await j.conversar(/Ver a loja/);
+        await j.passo(0.2);
+        deve(await j.titulo(), `E em ${cx},${cz} não abriu nada (dica: "${dica}")`);
+        const antes = await j.js(() => Object.values(__jogo.state.inv).reduce((a, b) => a + b, 0));
+        await j.foto(`06-loja-${id}`);
+        await j.botao('Comprar', '#corpo .detalhe');
+        const s = await j.js(() => ({ moedas: __jogo.state.coins, itens: Object.values(__jogo.state.inv).reduce((a, b) => a + b, 0) }));
+        deve(s.moedas < 1000 && s.itens === antes + 1, `compra não aconteceu: ${JSON.stringify(s)}`);
+        await j.botao('Vender', '#corpo .abas');
+        await j.botao('Vender 1', '#corpo .detalhe');
+        deve(await j.js((m) => __jogo.state.coins > m, s.moedas), 'venda não aconteceu');
+      } catch (e) { ruins.push(`${id}: ${e.message.split('\n')[0]}`); }
+      await j.page.keyboard.press('Escape');
+      await j.passo(0.3);
+    }
+    deve(!ruins.length, ruins.join('; '));
+    await j.livre('depois das lojas');
+    return j;
+  },
+
+  async prefeitura() {
+    const j = await abrir();
+    await j.js(() => {
+      const c = __jogo;
+      for (const id of ['fish_sardinha', 'fish_tilapia', 'bicho_sapo', 'bicho_pato']) c.systems.addCatch(id);
+      const { door } = c.world.building('townhall');
+      T.ir(door.cx, door.cz, Math.PI);
+    });
+    await j.agir();
+    if (await j.vis('#conversa')) await j.conversar(/coleção/);
+    await j.passo(0.2);
+    deve(await j.titulo() === 'Coleção', `abriu "${await j.titulo()}"`);
+    await j.botao('Prêmios');
+    await j.foto('07-premios');
+    const moedas = await j.js(() => __jogo.state.coins);
+    await j.botao('Receber');
+    deve(await j.js((m) => __jogo.state.coins > m && Object.keys(__jogo.state.prizes).length === 1, moedas), 'o prêmio de 3 espécies não veio');
+    await j.page.keyboard.press('Escape');
+    await j.passo(0.2);
+    return j;
+  },
+
+  async conversas() {
+    const j = await abrir();
+    await j.js(() => { __jogo.state.minutes = 600; });
+    const ruins = [];
+    for (const id of NPCS) {
+      try {
+        const perto = await j.js(async (npc) => {
+          const c = __jogo, n = c.npcs.list.find((o) => o.id === npc);
+          if (!n) return 'não existe';
+          for (let i = 0; i < 6; i++) {
+            const cx = T.cel(n.pos.x), cz = T.cel(n.pos.z), w = c.world;
+            const v = [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]].map(([x, z]) => [cx + x, cz + z]).find(([x, z]) => w.canStep(cx, cz, x, z) && !w.blocked(x, z));
+            if (!v) return `sem célula livre ao lado de ${cx},${cz}`;
+            T.ir(v[0], v[1], Math.atan2(n.pos.x - T.X(v[0]), n.pos.z - T.X(v[1])));
+            await __passo(0.2);
+            if (document.getElementById('dicaTexto').textContent === `Conversar com ${n.data.nome}`) return '';
+          }
+          return `dica: "${document.getElementById('dicaTexto').textContent}"`;
+        }, id);
+        deve(!perto, perto);
+        deve(await j.js((n) => __jogo.npcs.list.find((o) => o.id === n).rig.group.visible, id), 'está invisível de perto');
+        await j.page.keyboard.press('KeyE');
+        await j.passo(0.5);
+        deve(await j.vis('#conversa'), 'a conversa não abriu');
+        await j.foto(`08-${id}`);
+        await j.conversar(/^Conversar$/);
+        await j.passo(0.2);
+        const s = await j.js((n) => ({ dia: __jogo.state.talkedDay[n], amizade: __jogo.state.friendship[n], preso: __jogo.player.locked }), id);
+        deve(s.dia === 1 && s.amizade > 0 && !s.preso, `depois da conversa: ${JSON.stringify(s)}`);
+      } catch (e) {
+        ruins.push(`${id}: ${e.message.split('\n')[0]}`);
+        await j.conversar(/./).catch(() => {});
+        await j.page.keyboard.press('Escape');
+        await j.passo(0.2);
+      }
+    }
+    deve(!ruins.length, ruins.join('; '));
+    // presente para o último vizinho
+    await j.js(() => { __jogo.state.inv.bouquet = 1; });
+    const antes = await j.js(() => __jogo.state.friendship.cachorra);
+    await j.js(() => __jogo.interact.useItem('bouquet'));
+    await j.passo(0.3);
+    await j.conversar(/./);
+    deve(await j.js((a) => !__jogo.state.inv.bouquet && __jogo.state.friendship.cachorra > a, antes), 'o buquê não virou presente');
+    return j;
+  },
+
+  async casa() {
+    const j = await abrir();
+    const entrar = async () => {
+      await j.js(() => { const { door } = __jogo.world.house; T.ir(door.cx, door.cz, Math.PI); });
+      const dica = await j.agir();
+      deve(await j.ate((c) => c.mode === 'dentro' && !c.switching && !c.ui.isOpen, 4) >= 0, `não entrou em casa (dica: "${dica}")`);
+      await j.passo(0.5);
+    };
+    const tela = (id) => j.js((n) => { // ponto da tela no meio do móvel
+      const { interior: r, camera: c } = __jogo, it = r.interactables.find((o) => o.id === n);
+      const v = c.position.clone().set(it.x, 0.35, it.z);
+      return v.project(c), [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
+    }, id);
+    await entrar();
+    deve(await j.vis('#btEditar') && !(await j.vis('#ferragem')), 'dentro de casa: falta "Editar casa" ou sobram as ferramentas');
+    await j.foto('09-casa');
+    const inicial = await j.js(() => JSON.stringify(__jogo.interior.colliders));
+    await j.page.click('#btEditar');
+    await j.passo(0.8);
+    deve(await j.vis('#editor') && await j.js(() => __jogo.interior.edit.active && __jogo.ui.isOpen), 'a edição não abriu');
+    // cama pelas setas da tela e do teclado
+    await j.js(() => __jogo.interior.edit.pick('bed'));
+    await j.passo(0.1);
+    for (let i = 0; i < 6; i++) await j.page.click('#editor [data-seta="0,-1"]');
+    await j.page.keyboard.press('ArrowUp');
+    await j.passo(0.2);
+    const cama = await j.js(() => __jogo.state.room.bed);
+    deve(cama && cama.z < 1.4, `a cama não subiu: ${JSON.stringify(cama)}`);
+    await j.foto('09-editando');
+    // arrastar um móvel com o mouse
+    const [ax, ay] = await j.js(() => {
+      const c = __jogo.camera, s = __jogo.interior.edit;
+      s.pick(null);
+      const v = c.position.clone().set(2.68, 0.3, 2.15).project(c); // vaso do canto
+      return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
+    });
+    await j.page.mouse.move(ax, ay);
+    await j.page.mouse.down();
+    const pegou = await j.js(() => __jogo.interior.edit.selected);
+    await j.page.mouse.move(ax - 40, ay, { steps: 4 });
+    await j.page.mouse.move(ax - 110, ay, { steps: 6 });
+    await j.page.mouse.up();
+    await j.passo(0.2);
+    deve(pegou, `clicar em ${Math.round(ax)},${Math.round(ay)} não selecionou o vaso`);
+    deve(await j.js((id) => !!__jogo.state.room[id], pegou), `arrastar ${pegou} não mudou nada`);
+    await j.page.click('#btPronto');
+    await j.passo(0.5);
+    deve(!(await j.vis('#editor')) && !(await j.js(() => __jogo.interior.edit.active)), 'Pronto não fechou a edição');
+    await j.livre('depois de editar');
+    const sala = await j.js(() => JSON.stringify(__jogo.interior.colliders));
+    // sair, recarregar e conferir
+    await j.js(() => { const { exit } = __jogo.interior; __jogo.player.teleport(exit.x, exit.z, 0); });
+    await j.agir();
+    deve(await j.ate((c) => c.mode === 'fora' && !c.switching && !c.ui.isOpen, 4) >= 0, 'não saiu de casa');
+    await j.livre('depois de sair');
+    await j.recarregar();
+    deve(await j.js(() => JSON.stringify(__jogo.interior.colliders)) === sala && sala !== inicial, 'a arrumação não voltou depois de recarregar');
+    await entrar();
+    await j.foto('09-recarregada');
+    // dormir na cama nova
+    await j.js(() => { const p = __jogo.interior.interactables.find((o) => o.id === 'bed'); __jogo.player.teleport(p.x, p.z, 0); });
+    await j.passo(0.2);
+    await j.page.keyboard.press('KeyE');
+    await j.page.waitForTimeout(1100); // a soneca usa o relógio de verdade
+    await j.passo(1.5);
+    deve(await j.js(() => __jogo.state.day) === 2, 'dormir não virou o dia');
+    await j.livre('depois de dormir');
+    // restaurar
+    await j.page.click('#btEditar');
+    await j.passo(0.5);
+    await j.page.click('#btRestaurar');
+    await j.passo(0.2);
+    deve(await j.js(() => JSON.stringify(__jogo.interior.colliders)) === inicial, 'Restaurar não voltou à sala original');
+    await j.page.keyboard.press('Escape');
+    await j.passo(0.3);
+    deve(!(await j.js(() => __jogo.interior.edit.active)), 'Esc não terminou a edição');
+    return j;
+  },
+
+  async guardaroupa() {
+    const j = await abrir();
+    await j.js(() => __jogo.enterHouse());
+    deve(await j.ate((c) => c.mode === 'dentro' && !c.switching && !c.ui.isOpen, 4) >= 0, 'não entrou em casa');
+    await j.js(() => { const p = __jogo.interior.interactables.find((o) => o.id === 'wardrobe'); __jogo.player.teleport(p.x, p.z, Math.PI); });
+    await j.agir();
+    deve(await j.titulo() === 'Guarda-roupa', `abriu "${await j.titulo()}"`);
+    const estilos = [['Olhos', 'eyes', 8], ['Cabelo', 'hair', 11], ['Blusa', 'top', 8], ['Calça', 'bottom', 6]];
+    const ruins = [];
+    const abas = await j.page.locator('#corpo .abas button').allTextContents();
+    deve(abas.length === 4, `abas: ${abas}`);
+    for (let a = 0; a < 4; a++) {
+      const [, slot, n] = estilos[a];
+      await j.page.locator('#corpo .abas button').nth(a).click();
+      await j.passo(0.1);
+      const botoes = j.page.locator('#corpo .estilos button');
+      if (await botoes.count() !== n) ruins.push(`${slot}: ${await botoes.count()} estilos, esperado ${n}`);
+      const vistos = new Set();
+      for (let i = 0; i < await botoes.count(); i++) {
+        await botoes.nth(i).click();
+        await j.passo(0.3);
+        vistos.add(await j.js((s) => __jogo.state.look[s], slot));
+        if (slot === 'eyes' || slot === 'hair') await j.foto(`10-${slot}-${i}`);
+      }
+      if (vistos.size !== await botoes.count()) ruins.push(`${slot}: só ${vistos.size} estilos aplicados`);
+      await j.page.locator('#corpo .cores button').nth(3).click();
+      await j.passo(0.2);
+    }
+    deve(!ruins.length, ruins.join('; '));
+    await j.foto('10-visual');
+    const look = await j.js(() => JSON.stringify(__jogo.state.look));
+    await j.page.keyboard.press('Escape');
+    await j.passo(0.3);
+    await j.livre('depois do guarda-roupa');
+    await j.recarregar();
+    deve(await j.js(() => JSON.stringify(__jogo.state.look)) === look, 'o visual não voltou depois de recarregar');
+    return j;
+  },
+
+  async migracao() {
+    const velho = saveAntigo(), texto = JSON.stringify(velho);
+    const j = await abrir({ antes: { [KEY1]: texto } });
+    const s = await j.js(() => ({ ...__jogo.state, world: null, chao: __jogo.world.h(...__jogo.player.cell()) }));
+    deve(s.coins === velho.coins && s.day === velho.day && s.inv.fruit === 3 && s.friendship.coelho === 40, `não migrou: ${JSON.stringify({ c: s.coins, d: s.day, i: s.inv })}`);
+    deve(s.look.hair === 'coque' && s.look.eyes, `visual: ${JSON.stringify(s.look)}`);
+    deve(s.chao > 0, 'jogador na água depois de migrar');
+    await j.foto('11-migrado');
+    await j.livre('depois de migrar');
+    await j.recarregar();
+    const chaves = await j.js(([a, b]) => [localStorage.getItem(a), !!localStorage.getItem(b)], [KEY1, KEY2]);
+    deve(chaves[0] === texto && chaves[1], 'o save antigo mudou ou o novo não foi gravado');
+    deve(await j.js(() => __jogo.state.coins) === velho.coins, 'moedas diferentes na segunda carga');
+    return j;
+  },
+
+  async desempenho() {
+    const j = await abrir({ viewport: { width: 1280, height: 720 } });
+    const linhas = await j.js(async () => {
+      const c = __jogo, w = c.world, out = [];
+      const pontos = { inicio: w.spawn, ...w.points };
+      for (const hora of [11, 21]) {
+        c.state.minutes = hora * 60;
+        await __passo(1);
+        for (const [nome, p] of Object.entries(pontos)) for (const zoom of [0, 1]) {
+          if (zoom && !['vila', 'praca', 'bosque', 'inicio'].includes(nome)) continue;
+          T.ir(p.cx, p.cz, 0);
+          if (zoom) c.cam.zoom(40);
+          await __passo(0.4);
+          c.cam.snap();
+          await __passo(0.1);
+          const { calls, triangles } = c.renderer.info.render;
+          out.push({ nome: `${nome} ${hora}h${zoom ? ' longe' : ''}`, calls, tri: triangles });
+          if (zoom) c.cam.zoom(-1);
+          if (zoom) for (let i = 0; i < 8; i++) c.cam.zoom(-0.5);
+        }
+      }
+      return out;
+    });
+    const maior = (k) => [...linhas].sort((a, b) => b[k] - a[k]).slice(0, 3).map((l) => `${l.nome} ${l[k]}`).join(', ');
+    j.nota = `mais calls: ${maior('calls')} | mais tri: ${maior('tri')}`;
+    await j.js(() => { const p = __jogo.world.points.vila; T.ir(p.cx, p.cz, 0); });
+    await j.passo(0.5);
+    await j.foto('12-vila');
+    const cheios = linhas.filter((l) => l.calls > LIMITE.calls || l.tri > LIMITE.tri);
+    deve(!cheios.length, `${cheios.length} de ${linhas.length} vistas acima de ${LIMITE.calls} calls / ${LIMITE.tri} tri; ${j.nota}`);
+    return j;
+  },
+
+  celular: () => telas({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '13-celular'),
+  celular_deitado: () => telas({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '14-deitado'),
+  computador: () => telas({ viewport: { width: 1280, height: 720 } }, '15-computador'),
+};
+
+/** Passa pelas telas principais procurando controles sobrepostos, fora da tela ou tapados. */
+async function telas(opcoes, nome) {
+  const j = await abrir(opcoes);
+  const toque = !!opcoes.hasTouch, ruins = [];
+  const tocar = (sel) => (toque ? j.page.tap(sel) : j.page.click(sel));
+  const conferir = async (tela, lista = HUD) => {
+    await j.passo(0.3);
+    for (const r of await j.js((l) => T.conferirTela(l), lista)) ruins.push(`${tela}: ${r}`);
+    const largo = await j.js(() => document.documentElement.scrollWidth - innerWidth);
+    if (largo > 1) ruins.push(`${tela}: a página rola ${largo} px para o lado`);
+    await j.foto(`${nome}-${tela.replaceAll(' ', '-')}`);
+  };
+  await j.js(() => { __jogo.state.inv = { fruit: 9, seed_tree: 12, bouquet: 1, med_cha: 1 }; const { door } = __jogo.world.house; T.ir(door.cx, door.cz, Math.PI); });
+  await conferir('andando');
+  for (const id of ['#btUsar', '#btAgir', '#direcional', '#btFerramentas']) if (!(await j.vis(id))) ruins.push(`${id} não aparece`);
+  await tocar('#btFerramentas');
+  await conferir('ferramentas');
+  await tocar('#painelFerramentas button[aria-label="Pá"]');
+  await conferir('pa');
+  await tocar('#modosPa button[aria-label="Piso"]');
+  await conferir('pisos');
+  if (toque) { // andar com o direcional
+    const a = await j.js(() => { T.ir(...T.lugar(), 0); const r = document.getElementById('direcional').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, pz: __jogo.player.pos.z }; });
+    const cdp = await j.contexto.newCDPSession(j.page);
+    const dedo = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: a.x, y }] });
+    await dedo('touchStart', a.y);
+    await dedo('touchMove', a.y + 35);
+    await j.passo(0.6);
+    await dedo('touchEnd');
+    if (!(await j.js((z) => __jogo.player.pos.z - z > 0.4, a.pz))) ruins.push('o direcional não anda');
+    await j.passo(0.5);
+    if (await j.js(() => __jogo.touch.x || __jogo.touch.z)) ruins.push('o direcional ficou preso');
+  }
+  await j.js(() => { __jogo.state.tool = 'hand'; __jogo.state.hold = 'seed_tree'; });
+  await conferir('item na mao');
+  await tocar('#btGuardar');
+  await tocar('#btMochila');
+  await conferir('mochila', ['#fechar', '#corpo .rola', '#corpo .detalhe', '#corpo .detalhe button']);
+  await tocar('#fechar');
+  await j.js(() => __jogo.shop.open('floricultura'));
+  await conferir('loja', ['#fechar', '#corpo .abas', '#corpo .rola', '#corpo .detalhe', '#corpo .detalhe button']);
+  await tocar('#fechar');
+  await j.js(() => { __jogo.ui.say({ name: 'Prefeito Barnabé', lines: ['Uma fala bem comprida para ver se ela cabe inteira na caixa de conversa sem passar da borda da tela, certo?'], choices: [{ texto: 'Ver coleção' }, { texto: 'Conversar' }] }); });
+  await tocar('#fala');
+  await conferir('conversa', ['#conversa', '#relogio', '#moedas']);
+  await tocar('#escolhas button');
+  await j.js(() => __jogo.enterHouse());
+  deve(await j.ate((c) => c.mode === 'dentro' && !c.switching && !c.ui.isOpen, 4) >= 0, 'não entrou em casa');
+  await conferir('dentro de casa');
+  await tocar('#btEditar');
+  await j.js(() => __jogo.interior.edit.pick('sofa'));
+  await conferir('editor');
+  if (toque) for (const id of ['#btPronto', '#btRestaurar', '#btGirar']) {
+    const h = await j.js((s) => { const r = document.querySelector(s).getBoundingClientRect(); return Math.min(r.width, r.height); }, id);
+    if (h < 36) ruins.push(`${id} pequeno demais para o dedo (${Math.round(h)} px)`);
+  }
+  await tocar('#btPronto');
+  await j.passo(0.3);
+  await j.js(() => __jogo.ui.wardrobe());
+  await conferir('guarda-roupa', ['#fechar', '#corpo .abas', '#corpo .rola']);
+  await tocar('#fechar');
+  await j.passo(0.2);
+  deve(!ruins.length, [...new Set(ruins)].join('; '));
+  return j;
+}
+
+// ---------- execução ----------
+(async () => {
+  deve(fs.existsSync(path.join(ROOT, 'dist/index.html')), 'falta dist/index.html: rode node tools/build.mjs');
+  if (PASTA) fs.mkdirSync(PASTA, { recursive: true });
+  browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+  const nomes = Object.keys(CENARIOS).filter((n) => !FILTRO || FILTRO.split(',').includes(n));
+  let falhas = 0;
+  for (const nome of nomes) {
+    const t0 = Date.now();
+    const abertos = browser.contexts().length;
+    let msg = '', j = null;
+    erros = [];
+    const relogio = new Promise((_, nao) => setTimeout(() => nao(new Error('passou de 4 minutos')), 240000).unref());
+    try {
+      j = await Promise.race([CENARIOS[nome](), relogio]);
+    } catch (e) {
+      msg = e.message.split('\n').slice(0, 3).join(' ');
+      const page = browser.contexts().at(-1)?.pages()[0];
+      if (PASTA && page && browser.contexts().length > abertos) await page.screenshot({ path: path.join(PASTA, `falha-${nome}.png`), timeout: 20000 }).catch(() => {});
+    }
+    if (erros.length) msg += `${msg ? ' + ' : ''}erros no console: ${[...new Set(erros)].slice(0, 4).join(' | ')}`;
+    for (const c of browser.contexts()) await c.close().catch(() => {});
+    if (msg) falhas++;
+    console.log(`${msg ? 'FALHOU' : 'PASSOU'} ${nome} (${((Date.now() - t0) / 1000).toFixed(0)} s)${msg ? `: ${msg}` : ''}${!msg && j?.nota ? ` - ${j.nota}` : ''}`);
+  }
+  await browser.close();
+  console.log(`\n${nomes.length - falhas} de ${nomes.length} cenários passaram`);
+  process.exit(falhas ? 1 : 0);
+})().catch((e) => { console.error(e.message); process.exit(1); });

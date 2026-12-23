@@ -7,21 +7,22 @@ import { clamp, damp, hash, pick } from './core.js';
 const PI = Math.PI;
 const X = 3, Z = 2.5, WALL_H = 2.6, RADIUS = 0.28;
 
-// Móveis: centro (x,z), giro (rotation.y) e, se bloqueia, a pegada JÁ GIRADA (w em x, d em z).
+// Móveis na posição inicial: centro (x,z), giro (rotation.y) e, se bloqueia, a pegada JÁ GIRADA (w em x, d em z).
+// Com `id` o jogador pode mover (giro de 90 em 90 graus); `tapete` = largura de quem fica por baixo dos outros.
 const FURNITURE = [
-  { model: 'wardrobe', x: -2.43, z: -2.18, rot: 0, w: 1.0, d: 0.55 },
-  { model: 'tvstand', x: -0.2, z: -2.25, rot: 0, w: 1.0, d: 0.4 },
-  { model: 'sofa', x: -0.2, z: -0.5, rot: PI, w: 1.5, d: 0.7 },
-  { model: 'stove', x: 1.9, z: -2.15, rot: 0, w: 0.6, d: 0.6 },
-  { model: 'fridge', x: 2.62, z: -2.15, rot: 0, w: 0.6, d: 0.6 },
-  { model: 'shelf', x: -2.77, z: -0.35, rot: PI / 2, w: 0.35, d: 1.0 },
-  { model: 'bed', x: -2.0, z: 1.75, rot: PI / 2, w: 1.9, d: 1.1 },
-  { model: 'table', x: 2.45, z: 0.5, rot: 0, w: 0.9, d: 0.9 },
-  { model: 'chair', x: 2.45, z: -0.2, rot: 0, w: 0.46, d: 0.46 },
-  { model: 'chair', x: 2.45, z: 1.2, rot: PI, w: 0.46, d: 0.46 },
-  { model: 'plantpot', x: 0.95, z: -2.2, rot: 0, w: 0.4, d: 0.4 },
-  { model: 'plantpot', x: 2.68, z: 2.15, rot: 1, w: 0.4, d: 0.4 },
-  { model: 'rug', x: -0.2, z: -1.1, rot: 0 },
+  { id: 'wardrobe', model: 'wardrobe', x: -2.43, z: -2.18, rot: 0, w: 1.0, d: 0.55 },
+  { id: 'tv', model: 'tvstand', x: -0.2, z: -2.22, rot: 0, w: 1.0, d: 0.46 },
+  { id: 'sofa', model: 'sofa', x: -0.2, z: -0.5, rot: PI, w: 1.5, d: 0.7 },
+  { id: 'stove', model: 'stove', x: 1.9, z: -2.15, rot: 0, w: 0.68, d: 0.6 },
+  { id: 'fridge', model: 'fridge', x: 2.62, z: -2.15, rot: 0, w: 0.64, d: 0.6 },
+  { id: 'shelf', model: 'shelf', x: -2.77, z: -0.35, rot: PI / 2, w: 0.35, d: 1.0 },
+  { id: 'bed', model: 'bed', x: -2.0, z: 1.75, rot: PI / 2, w: 1.9, d: 1.1 },
+  { id: 'table', model: 'table', x: 2.45, z: 0.5, rot: 0, w: 0.9, d: 0.9 },
+  { id: 'chair1', model: 'chair', x: 2.45, z: -0.2, rot: 0, w: 0.46, d: 0.46 },
+  { id: 'chair2', model: 'chair', x: 2.45, z: 1.2, rot: PI, w: 0.46, d: 0.46 },
+  { id: 'plant1', model: 'plantpot', x: 0.95, z: -2.2, rot: 0, w: 0.46, d: 0.46 },
+  { id: 'plant2', model: 'plantpot', x: 2.68, z: 2.15, rot: 0, w: 0.46, d: 0.46 },
+  { id: 'rug', model: 'rug', x: -0.2, z: -1.1, rot: 0, tapete: 1.8 },
   { model: 'doormat', x: 0, z: 2.17, rot: 0 },
   { model: 'picture', x: -1.4, y: 1.65, z: -Z, rot: 0 },
   { model: 'picture', x: -X, y: 1.9, z: -0.35, rot: PI / 2 },
@@ -29,14 +30,57 @@ const FURNITURE = [
   { model: 'window', x: -X, y: 1.6, z: 1.55, rot: PI / 2 },
   { model: 'window', x: X, y: 1.6, z: 0.5, rot: -PI / 2 },
 ];
-// Móveis com peça animada ou acesa ficam fora da malha única.
-const LAMP = { x: -2.74, z: 0.68, w: 0.34, d: 0.34 };
-const TV = { x: -0.2, z: -2.25 };
+const LAMP = { x: -2.74, z: 0.68, w: 0.4, d: 0.4 };
+// Posição inicial de quem vai em cima de outro móvel: a TV no rack, o rádio na mesa.
+const TV = { x: -0.2, z: -2.22 };
 const RADIO = { x: 2.5, z: 0.5, rot: -0.5 };
 
-const SEAT = { x: -0.2, y: 0.3, z: -0.55, rot: PI };
-// Origem (pés) perto do pé da cama: deitado de costas, a cabeça cai no travesseiro (oeste).
-const BED = { x: -1.55, y: 0.45, z: 1.75, rot: PI / 2 };
+const NAMES = {
+  wardrobe: 'Guarda-roupa', tv: 'TV', sofa: 'Sofá', stove: 'Fogão', fridge: 'Geladeira', shelf: 'Estante', bed: 'Cama', table: 'Mesa',
+  chair1: 'Cadeira', chair2: 'Cadeira', plant1: 'Vaso', plant2: 'Vaso', rug: 'Tapete', lamp: 'Luminária',
+};
+
+// Poses no referencial do móvel (frente = +z): altura e avanço dos pés.
+const SOFA_SEAT = { y: 0.3, z: 0.05 }, CHAIR_SEAT = { y: 0.3, z: 0.03 };
+// Origem (pés) perto do pé da cama: deitado de costas, a cabeça cai no travesseiro.
+const BED_POSE = { y: 0.45, z: 0.45 };
+
+const SPAWN = { x: 0, z: 1.45, rot: PI }, MAT_SPOT = { x: 0, z: 2.17 };
+
+// ---------- regras da arrumação ----------
+const LIMIT_X = X - 0.04, LIMIT_Z = Z - 0.04;              // até o rodapé
+const DOOR = { x0: -0.45, x1: 0.45, z0: 1.15, z1: Z };     // entrada sempre livre
+const MAT = { x0: -0.4, x1: 0.4, z0: 1.92, z1: 2.42 };     // capacho
+const EPS = 0.005;
+// Grade fina (0,1 m) dos lugares onde o centro do jogador cabe.
+const STEP = 0.1, NX = 55, NZ = 45, GX = -2.7, GZ = -2.2, SAFE = RADIUS + 0.005;
+const START = 37 * NX + 27; // (0; 1,5): logo depois da porta
+const WHY = {
+  other: 'Já tem outro móvel aí.',
+  door: 'Deixe a entrada livre.',
+  bed: 'Assim não dá para chegar à cama.',
+  wardrobe: 'Assim não dá para chegar ao guarda-roupa.',
+};
+// Lados do móvel (frente = +z) na ordem de preferência; `along` desliza o ponto pela lateral.
+const FRONT = [0, 1], BACK = [0, -1], LEFT = [-1, 0], RIGHT = [1, 0];
+const SIDES = {
+  front: { order: [FRONT, LEFT, RIGHT, BACK], along: 0 },
+  back: { order: [BACK, RIGHT, LEFT, FRONT], along: 0 },
+  bed: { order: [RIGHT, LEFT, FRONT, BACK], along: 0.4 },
+  table: { order: [LEFT, RIGHT, FRONT, BACK], along: 0 },
+  lamp: { order: [RIGHT, FRONT, LEFT, BACK], along: 0 },
+  chair: { order: [FRONT, LEFT, RIGHT, BACK], along: 0 },
+};
+// Vizinhança testada quando o giro não cabe no lugar: do mais perto ao mais longe.
+const NUDGES = [];
+for (let i = -5; i <= 5; i++) for (let k = -5; k <= 5; k++) NUDGES.push([i * STEP, k * STEP]);
+NUDGES.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+
+const round = (v) => Math.round(v * 1000) / 1000;
+const snap = (v) => Math.round(v / STEP) * STEP;
+const quarter = (rot) => ((Math.round(rot / (PI / 2)) % 4) + 4) % 4;
+const COS = [1, 0, -1, 0], SIN = [0, 1, 0, -1];
+const hits = (a, b) => a.x0 < b.x1 - EPS && a.x1 > b.x0 + EPS && a.z0 < b.z1 - EPS && a.z1 > b.z0 + EPS;
 
 // Cor do céu visto pela janela: [hora, cor].
 const SKY = [[0, '#27335f'], [5, '#27335f'], [6.5, '#ffcf9e'], [8.5, '#a9e0f5'], [16, '#a9e0f5'], [18, '#ffc08a'], [20, '#27335f'], [24, '#27335f']]
@@ -70,52 +114,73 @@ export function createInterior(ctx) {
   buildRoom(scene, colorSize);
 
   // ---------- móveis ----------
+  // Quadros, janelas e capacho ficam fixos, numa malha só.
   const dummy = new THREE.Object3D();
-  const solids = [], flats = [], panes = [];
+  const flats = [], panes = [];
   for (const f of FURNITURE) {
+    if (f.id) continue;
     dummy.position.set(f.x, f.y ?? 0, f.z);
     dummy.rotation.set(0, f.rot, 0);
     dummy.updateMatrix();
-    const g = assets.geo(f.model).clone().applyMatrix4(dummy.matrix);
-    (f.w ? solids : flats).push(g);
+    flats.push(assets.geo(f.model).clone().applyMatrix4(dummy.matrix));
     if (f.model === 'window') panes.push(windowPane(assets.geo('window')).applyMatrix4(dummy.matrix));
   }
-  addMerged(scene, solids, true);
   addMerged(scene, flats, false);
 
   const glassMat = new THREE.MeshBasicMaterial({ color: '#a9e0f5' });
   scene.add(new THREE.Mesh(mergeGeometries(panes), glassMat));
 
-  const topOf = (name) => {
+  const boxOf = (name) => {
     const g = assets.geo(name);
     if (!g.boundingBox) g.computeBoundingBox();
-    return g.boundingBox.max.y;
+    return g.boundingBox;
   };
+  const topOf = (name) => boxOf(name).max.y;
 
-  // ---------- TV ----------
-  const tv = assets.make('tv');
-  tv.position.set(TV.x, topOf('tvstand'), TV.z);
-  scene.add(tv);
-  const screen = createScreen(tv);
-  scene.add(screen.mesh);
+  // Cada móvel de chão é um grupo próprio. x, z e k (quartos de volta) mudam na edição; `kept` é o que vale.
+  const items = [...FURNITURE.filter((f) => f.id), { id: 'lamp', model: 'floorlamp', rot: 0, ...LAMP }].map((f) => {
+    const k = quarter(f.rot), w = f.w ?? f.tapete, d = f.d ?? f.tapete;
+    return {
+      id: f.id, solid: !!f.w, x: f.x, z: f.z, k,
+      home: { x: f.x, z: f.z, k }, kept: { x: f.x, z: f.z, k },
+      lw: k % 2 ? d : w, ld: k % 2 ? w : d, // medidas sem giro
+      height: topOf(f.model), rect: { x0: 0, z0: 0, x1: 0, z1: 0 }, group: new THREE.Group(), model: f.model,
+    };
+  });
+  const byId = Object.fromEntries(items.map((it) => [it.id, it]));
+  const solids = items.filter((it) => it.solid);
+  const lampItem = byId.lamp;
+  for (const it of items) {
+    scene.add(it.group);
+    if (it !== lampItem && it !== byId.tv) addMerged(it.group, [assets.geo(it.model)], it.solid);
+  }
 
-  // ---------- rádio ----------
-  const radio = assets.make('radio');
-  radio.position.set(RADIO.x, topOf('table'), RADIO.z);
+  // ---------- TV (vai junto com o rack) ----------
+  const tvTop = topOf('tvstand');
+  const tvAt = [TV.x - byId.tv.home.x, tvTop, TV.z - byId.tv.home.z];
+  addMerged(byId.tv.group, [assets.geo('tvstand'), assets.geo('tv').clone().translate(...tvAt)], true);
+  byId.tv.height = tvTop + topOf('tv');
+  const screen = createScreen(assets.make('tv'));
+  screen.mesh.position.add(dummy.position.set(...tvAt));
+  byId.tv.group.add(screen.mesh);
+
+  // ---------- rádio (vai junto com a mesa) ----------
+  const radio = new THREE.Group();
+  addMerged(radio, [assets.geo('radio')], false);
+  radio.position.set(RADIO.x - byId.table.home.x, topOf('table'), RADIO.z - byId.table.home.z);
   radio.rotation.y = RADIO.rot;
-  scene.add(radio);
+  byId.table.group.add(radio);
   let radioOn = false, radioWait = 0; // ligado, repete o trechinho a cada 10 s
 
   // ---------- luminária ----------
   const lamp = assets.make('floorlamp');
-  lamp.position.set(LAMP.x, 0, LAMP.z);
-  scene.add(lamp);
+  lampItem.group.add(lamp);
   lamp.updateMatrixWorld(true);
   const bulb = lamp.userData.parts.bulb;
   const bulbMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
   const BULB_OFF = new THREE.Color('#d8c6a4'), BULB_ON = new THREE.Color('#ffe3a3');
   const lampLight = new THREE.PointLight('#ffbf73', 0, 7, 1.6);
-  lampLight.position.set(LAMP.x + 0.35, 1.5, LAMP.z);
+  lampLight.position.y = 1.5; // x e z seguem a luminária (place)
   if (bulb) {
     bulb.traverse((o) => { if (o.isMesh) { o.material = bulbMat; o.castShadow = false; } });
     lampLight.position.y = new THREE.Box3().setFromObject(bulb).getCenter(new THREE.Vector3()).y;
@@ -124,6 +189,117 @@ export function createInterior(ctx) {
   let lampChoice = null; // null = automático (acende à noite)
   let lampGlow = 0;
   ctx.events.on('hour', ({ hour }) => { if (hour === 6 || hour === 18) lampChoice = null; });
+
+  // ---------- lugar dos móveis ----------
+  /** Põe o móvel em (x,z) com k quartos de volta, sempre dentro da sala. */
+  function place(it, x, z, k) {
+    it.k = k;
+    const w = k % 2 ? it.ld : it.lw, d = k % 2 ? it.lw : it.ld;
+    it.x = round(clamp(x, -LIMIT_X + w / 2, LIMIT_X - w / 2));
+    it.z = round(clamp(z, -LIMIT_Z + d / 2, LIMIT_Z - d / 2));
+    const r = it.rect;
+    r.x0 = it.x - w / 2; r.x1 = it.x + w / 2; r.z0 = it.z - d / 2; r.z1 = it.z + d / 2;
+    it.group.position.set(it.x, 0, it.z);
+    it.group.rotation.y = k * PI / 2;
+    if (it === lampItem) { // a luz fica um pouco para dentro da sala, longe da parede
+      const far = Math.hypot(it.x, it.z) || 1, pull = Math.min(0.35, far) / far;
+      lampLight.position.x = it.x * (1 - pull);
+      lampLight.position.z = it.z * (1 - pull);
+    }
+  }
+  const same = (a, b) => a.x === b.x && a.z === b.z && a.k === b.k;
+  /** Ponto do referencial do móvel → sala. */
+  const toRoomX = (it, x, z) => it.x + x * COS[it.k] + z * SIN[it.k];
+  const toRoomZ = (it, x, z) => it.z - x * SIN[it.k] + z * COS[it.k];
+
+  const reached = new Uint8Array(NX * NZ); // 0 livre, 1 alcançado, 2 ocupado
+  const queue = new Int32Array(NX * NZ);
+  const nodeX = (n) => round(GX + (n % NX) * STEP), nodeZ = (n) => round(GZ + Math.floor(n / NX) * STEP);
+  const nodeAt = (x, z) => {
+    const i = Math.round((x - GX) / STEP), j = Math.round((z - GZ) / STEP);
+    return i < 0 || j < 0 || i >= NX || j >= NZ ? -1 : j * NX + i;
+  };
+  /** Marca em `reached` tudo o que o jogador alcança a pé desde a porta. */
+  function explore() {
+    reached.fill(0);
+    for (const { rect: r } of solids) {
+      const i0 = Math.max(0, Math.floor((r.x0 - SAFE - GX) / STEP)), i1 = Math.min(NX - 1, Math.ceil((r.x1 + SAFE - GX) / STEP));
+      const j0 = Math.max(0, Math.floor((r.z0 - SAFE - GZ) / STEP)), j1 = Math.min(NZ - 1, Math.ceil((r.z1 + SAFE - GZ) / STEP));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = GX + i * STEP, z = GZ + j * STEP;
+        if (Math.hypot(x - clamp(x, r.x0, r.x1), z - clamp(z, r.z0, r.z1)) < SAFE) reached[j * NX + i] = 2;
+      }
+    }
+    if (reached[START]) return;
+    let head = 0, tail = 0;
+    const visit = (n) => { if (!reached[n]) { reached[n] = 1; queue[tail++] = n; } };
+    visit(START);
+    while (head < tail) {
+      const n = queue[head++], i = n % NX;
+      if (i > 0) visit(n - 1);
+      if (i < NX - 1) visit(n + 1);
+      if (n >= NX) visit(n - NX);
+      if (n < NX * (NZ - 1)) visit(n + NX);
+    }
+  }
+
+  /** Lugar alcançável ao lado do móvel, no lado preferido que estiver livre (null se todos tapados). Usa `reached`. */
+  function sidePoint(it, { order, along }) {
+    for (const [sx, sz] of order) {
+      const out = (sx ? it.lw : it.ld) / 2 + 0.36, half = (sx ? it.ld : it.lw) / 2;
+      const base = sx ? along : 0;
+      for (let i = 0; i <= 20; i++) { // 0, +0,1, -0,1, +0,2...
+        const t = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * STEP;
+        if (Math.abs(t) > half) continue;
+        const lx = sx ? sx * out : t, lz = sz ? sz * out : t;
+        const n = nodeAt(toRoomX(it, lx, lz), toRoomZ(it, lx, lz));
+        if (n >= 0 && reached[n] === 1) return { x: nodeX(n), z: nodeZ(n) };
+      }
+    }
+    return null;
+  }
+
+  /** Motivo de o móvel não poder ficar onde está, ou null se pode. */
+  function problem(it) {
+    if (!it.solid) return hits(it.rect, MAT) ? WHY.door : null;
+    if (hits(it.rect, DOOR)) return WHY.door;
+    for (const o of solids) if (o !== it && hits(it.rect, o.rect)) return WHY.other;
+    return blockedPath();
+  }
+  function blockedPath() {
+    explore();
+    if (!sidePoint(byId.bed, SIDES.bed)) return WHY.bed;
+    return sidePoint(byId.wardrobe, SIDES.front) ? null : WHY.wardrobe;
+  }
+
+  /** Aplica a arrumação salva; o que for inválido volta ao lugar de fábrica. */
+  function loadRoom() {
+    const saved = ctx.state.room;
+    const room = {};
+    const goHome = (it) => { place(it, it.home.x, it.home.z, it.home.k); delete room[it.id]; };
+    for (const it of items) {
+      goHome(it);
+      const r = saved && typeof saved === 'object' && Object.hasOwn(saved, it.id) ? saved[it.id] : null;
+      if (!r || ![r.x, r.z, r.rot].every(Number.isFinite)) continue;
+      place(it, r.x, r.z, quarter(r.rot));
+      room[it.id] = { x: it.x, z: it.z, rot: it.k * PI / 2 };
+      const moved = Math.abs(it.x - r.x) > EPS || Math.abs(it.z - r.z) > EPS; // estava fora da sala
+      if (moved || hits(it.rect, it.solid ? DOOR : MAT)) goHome(it);
+    }
+    // Dois no mesmo lugar: quem saiu do lugar de fábrica volta, até não sobrar conflito.
+    for (let again = true; again;) {
+      again = false;
+      for (const a of solids) for (const b of solids) {
+        if (a === b || !room[a.id] || !hits(a.rect, b.rect)) continue;
+        goHome(a);
+        again = true;
+      }
+    }
+    if (blockedPath()) for (const it of solids) goHome(it);
+    for (const it of items) it.kept = { x: it.x, z: it.z, k: it.k };
+    ctx.state.room = room;
+  }
+  loadRoom();
 
   // ---------- luz ----------
   const hemi = new THREE.HemisphereLight('#fff6e6', '#b98a5a', 2);
@@ -184,70 +360,324 @@ export function createInterior(ctx) {
     p.locked = false;
     if (point) p.teleport(point.x, point.z, rot);
   }
-  function sit(point) {
-    if (seated) { leavePose(seated, PI); return; }
-    if (sleeping) return;
-    enterPose(SEAT, 'sit');
-    seated = point;
+  const poseOn = (it, p) => ({ x: toRoomX(it, 0, p.z), y: p.y, z: toRoomZ(it, 0, p.z), rot: it.k * PI / 2 });
+  function sit(it, seat, point) {
+    if (seated) { standUp(); return; }
+    if (sleeping || edit.active) return;
+    seated = { x: point.x, z: point.z, rot: it.k * PI / 2, point };
+    enterPose(poseOn(it, seat), 'sit');
+    // Sentado, "Levantar" ganha de qualquer outro ponto por perto.
+    point.x = pose.x;
+    point.z = pose.z;
   }
-  ctx.events.on('exit', () => { if (pose) leavePose(null); });
+  function standUp() {
+    const s = seated;
+    s.point.x = s.x;
+    s.point.z = s.z;
+    leavePose(s, s.rot);
+  }
+  ctx.events.on('exit', () => {
+    edit.stop();
+    if (seated) { seated.point.x = seated.x; seated.point.z = seated.z; }
+    if (pose) leavePose(null);
+  });
 
   const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
   async function sleep() {
-    if (sleeping || seated) return;
+    if (sleeping || seated || edit.active) return;
     sleeping = true;
     try {
-      enterPose(BED, 'sleep');
+      enterPose(poseOn(byId.bed, BED_POSE), 'sleep');
       await wait(900);
       await ctx.ui.fade(() => {
         ctx.systems.sleep();
         lampChoice = null;
-        leavePose(points.bed, 0);
+        leavePose(spots.bed, 0);
       });
       ctx.ui.toast('Bom dia! Você dormiu feito pedra.');
     } finally {
-      if (pose) leavePose(points.bed, 0);
+      if (pose) leavePose(spots.bed, 0);
       sleeping = false;
     }
   }
 
   // ---------- pontos de interação ----------
-  const points = {
-    bed: { x: -1.6, z: 0.82 },
-    tv: { x: -0.2, z: -1.7 },
-    sofa: { x: -0.2, z: -1.15 },
-    sofaBack: { x: -0.2, z: 0.2 },
-  };
   const say = (key) => () => ctx.ui.toast(pick(LINES[key]));
   const lampIsOn = () => lampChoice ?? nightNow() > 0.5;
+  const sitLabel = () => (seated ? 'Levantar' : 'Sentar');
 
+  // x e z são calculados por refresh() a partir do lugar atual do móvel `of`, no lado `side`.
   const interactables = [
-    { id: 'bed', ...points.bed, r: 0.7, label: 'Dormir', run: sleep },
+    { id: 'bed', of: 'bed', side: 'bed', r: 0.7, label: 'Dormir', run: sleep },
     {
-      id: 'tv', ...points.tv, r: 0.6,
+      id: 'tv', of: 'tv', side: 'front', r: 0.6,
       get label() { return screen.channel < 0 ? 'Ligar a TV' : screen.channel < 3 ? 'Trocar de canal' : 'Desligar a TV'; },
       run() { screen.next(); ctx.audio.play(screen.channel < 0 ? 'ui_close' : 'tv'); },
     },
-    { id: 'sofa', ...points.sofa, r: 0.65, get label() { return seated ? 'Levantar' : 'Sentar'; }, run: () => sit(points.sofa) },
-    { id: 'sofa_tras', ...points.sofaBack, r: 0.6, get label() { return seated ? 'Levantar' : 'Sentar'; }, run: () => sit(points.sofaBack) },
+    { id: 'sofa', of: 'sofa', side: 'front', r: 0.65, get label() { return sitLabel(); }, run() { sit(byId.sofa, SOFA_SEAT, this); } },
+    { id: 'sofa_tras', of: 'sofa', side: 'back', r: 0.6, get label() { return sitLabel(); }, run() { sit(byId.sofa, SOFA_SEAT, this); } },
     {
-      id: 'radio', x: 1.6, z: 0.5, r: 0.65,
+      id: 'radio', of: 'table', side: 'table', r: 0.65,
       get label() { return radioOn ? 'Desligar o rádio' : 'Ligar o rádio'; },
       run() { radioOn = !radioOn; radioWait = 10; ctx.audio.play(radioOn ? 'radio' : 'ui_close'); },
     },
     {
-      id: 'lamp', x: -2.2, z: 0.66, r: 0.5,
+      id: 'lamp', of: 'lamp', side: 'lamp', r: 0.5,
       get label() { return lampIsOn() ? 'Apagar a luz' : 'Acender a luz'; },
       run() { lampChoice = !lampIsOn(); ctx.audio.play('ui_select'); },
     },
-    { id: 'stove', x: 1.9, z: -1.45, r: 0.6, label: 'Ver a panela', run: say('stove') },
-    { id: 'fridge', x: 2.62, z: -1.45, r: 0.6, label: 'Abrir a geladeira', run: say('fridge') },
-    { id: 'wardrobe', x: -2.43, z: -1.52, r: 0.6, label: 'Trocar de roupa', run: () => ctx.ui.wardrobe({ x: -1.75, z: -1.35 }) }, // espaço livre: a estante não tapa
-    { id: 'shelf', x: -2.2, z: -0.35, r: 0.6, label: 'Olhar os livros', run: say('shelf') },
+    { id: 'stove', of: 'stove', side: 'front', r: 0.6, label: 'Ver a panela', run: say('stove') },
+    { id: 'fridge', of: 'fridge', side: 'front', r: 0.6, label: 'Abrir a geladeira', run: say('fridge') },
+    { id: 'wardrobe', of: 'wardrobe', side: 'front', r: 0.6, label: 'Trocar de roupa', run: () => ctx.ui.wardrobe({ ...spots.mirror }) },
+    { id: 'shelf', of: 'shelf', side: 'front', r: 0.6, label: 'Olhar os livros', run: say('shelf') },
+    { id: 'chair1', of: 'chair1', side: 'chair', r: 0.45, get label() { return sitLabel(); }, run() { sit(byId.chair1, CHAIR_SEAT, this); } },
+    { id: 'chair2', of: 'chair2', side: 'chair', r: 0.45, get label() { return sitLabel(); }, run() { sit(byId.chair2, CHAIR_SEAT, this); } },
   ];
+  const spots = { bed: { x: 0, z: 0 }, mirror: { x: 0, z: 0 } }; // onde acorda e onde troca de roupa
+  const colliders = solids.map((it) => ({ ...it.rect })); // sempre o MESMO array: player.js lê a todo momento
 
-  const rect = (f) => ({ x0: f.x - f.w / 2, z0: f.z - f.d / 2, x1: f.x + f.w / 2, z1: f.z + f.d / 2 });
-  const colliders = [...FURNITURE.filter((f) => f.w), LAMP].map(rect);
+  /** Refaz colisores e pontos depois que um móvel muda de lugar. */
+  function refresh() {
+    solids.forEach((it, i) => Object.assign(colliders[i], it.rect));
+    explore();
+    for (const p of interactables) {
+      const at = sidePoint(byId[p.of], SIDES[p.side]);
+      p.x = at ? at.x : 999; // cercado por todos os lados: fora de alcance
+      p.z = at ? at.z : 999;
+      if (p.id === 'bed') spots.bed = { x: p.x, z: p.z };
+      if (p.id === 'wardrobe') spots.mirror = mirrorSpot(p);
+    }
+  }
+
+  /** Lugar perto do guarda-roupa sem móvel alto entre o jogador e a câmera (que olha do sul, de cima). */
+  function mirrorSpot(p) {
+    let best = p, score = Infinity;
+    for (let n = 0; n < reached.length; n++) {
+      if (reached[n] !== 1) continue;
+      const x = nodeX(n), z = nodeZ(n);
+      let s = Math.hypot(x - p.x, z - p.z);
+      if (s >= score) continue;
+      for (const { rect: r, height } of solids) {
+        if (r.x1 > x - 0.35 && r.x0 < x + 0.35 && r.z0 > z && height > (r.z0 - z) * 0.9 + 0.2) s += 10;
+      }
+      if (s < score) { score = s; best = { x, z }; }
+    }
+    return { x: best.x, z: best.z };
+  }
+  refresh();
+
+  // ---------- editar a casa ----------
+  const edit = createEdit();
+  function createEdit() {
+    const outline = createOutline();
+    scene.add(outline.mesh);
+    const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), hit = new THREE.Vector3();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    let active = false, sel = null, why = null;
+    let good = null;   // último lugar válido do móvel escolhido
+    let drag = null;   // { id, x, y, dx, dz, moving, from }
+    let canvas = null;
+
+    const at = (it) => ({ x: it.x, z: it.z, k: it.k });
+    const sound = (name) => ctx.audio?.play(name);
+    let lastStep = 0;
+    /** Seta segurada: o baque do móvel não vira metralhadora. */
+    function stepSound() {
+      const now = performance.now();
+      if (now - lastStep < 200) return;
+      lastStep = now;
+      sound('place_furniture');
+    }
+    function show() {
+      outline.mesh.visible = !!sel;
+      if (sel) outline.set(sel.rect, !why);
+      api.onChange?.({ active, selected: sel?.id ?? null, valid: !why, reason: why });
+    }
+    /** Confere o lugar atual do escolhido (que pode ainda ser só um rascunho). */
+    function check() {
+      why = problem(sel);
+      if (!why) good = at(sel);
+    }
+    /** O lugar atual passa a valer: colisores, pontos, save e aviso do objetivo. */
+    function commit() {
+      if (same(sel, sel.kept)) return false;
+      sel.kept = at(sel);
+      ctx.state.room[sel.id] = { x: sel.x, z: sel.z, rot: sel.k * PI / 2 };
+      refresh();
+      ctx.save?.mark?.();
+      ctx.events.emit('room', { id: sel.id });
+      return true;
+    }
+    /** Solta o móvel: se está em lugar proibido, volta ao último que servia. */
+    function settle() {
+      if (!sel) return;
+      const reason = why;
+      if (why) {
+        place(sel, good.x, good.z, good.k);
+        why = null;
+      }
+      sel.group.position.y = 0;
+      const moved = commit();
+      if (reason) { sound('ui_close'); ctx.ui.toast(reason); } else if (moved) sound('place_furniture');
+    }
+    function cancelDrag() {
+      if (!drag) return;
+      const { from } = drag;
+      drag = null;
+      place(sel, from.x, from.z, from.k);
+      check();
+      show();
+    }
+    function select(it) {
+      if (drag) { drag = null; settle(); } else if (why) settle();
+      sel = it;
+      why = null;
+      good = it && at(it);
+      show();
+    }
+
+    // ---------- dedo ou mouse na tela ----------
+    function aim(e) {
+      const b = canvas.getBoundingClientRect();
+      mouse.set(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2);
+      ray.setFromCamera(mouse, ctx.camera);
+    }
+    function onFloor(y) {
+      plane.constant = -y;
+      return ray.ray.intersectPlane(plane, hit);
+    }
+    /** Móvel sob o ponteiro e a altura tocada. Alvos finos ganham folga no chão; o tapete só se não houver outro. */
+    function find() {
+      scene.updateMatrixWorld();
+      const [h] = ray.intersectObjects(solids.map((it) => it.group), true);
+      if (h) {
+        for (const it of solids) {
+          let o = h.object;
+          while (o && o !== it.group) o = o.parent;
+          if (o) return { it, y: h.point.y };
+        }
+      }
+      if (!onFloor(0)) return null;
+      const near = (it, pad) => hit.x > it.rect.x0 - pad && hit.x < it.rect.x1 + pad && hit.z > it.rect.z0 - pad && hit.z < it.rect.z1 + pad;
+      const it = solids.find((o) => near(o, 0.08)) ?? items.find((o) => !o.solid && near(o, 0));
+      return it ? { it, y: 0 } : null;
+    }
+    function down(e) {
+      if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return; // segundo dedo não conta
+      aim(e);
+      const f = find();
+      if (f?.it !== sel) {
+        select(f ? f.it : null);
+        if (f) sound('ui_select');
+      }
+      if (!f || !onFloor(f.y)) { show(); return; }
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, h: f.y, dx: sel.x - hit.x, dz: sel.z - hit.z, moving: false, from: at(sel) };
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* ponteiro já solto */ }
+      show();
+    }
+    function moveTo(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag.moving && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return; // só um toque
+      drag.moving = true;
+      aim(e);
+      if (!onFloor(drag.h)) return;
+      const { x, z } = sel;
+      place(sel, snap(hit.x + drag.dx), snap(hit.z + drag.dz), sel.k);
+      sel.group.position.y = 0.05; // erguido enquanto está na mão
+      if (sel.x === x && sel.z === z) return;
+      check();
+      show();
+    }
+    function up(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      const { moving } = drag;
+      drag = null;
+      if (moving) { settle(); show(); }
+    }
+    const lost = (e) => { if (drag && e.pointerId === drag.id) cancelDrag(); };
+    const LISTEN = { pointerdown: down, pointermove: moveTo, pointerup: up, pointercancel: lost, lostpointercapture: lost };
+
+    const api = {
+      onChange: null,
+      get active() { return active; },
+      get selected() { return sel?.id ?? null; },
+      get valid() { return !why; },
+      /** Nome do móvel escolhido, para a barra. */
+      get label() { return sel ? NAMES[sel.id] : ''; },
+      items: items.map((it) => ({ id: it.id, nome: NAMES[it.id] })),
+
+      start() {
+        const p = ctx.player;
+        if (active) return true;
+        if (ctx.mode !== 'dentro' || ctx.switching || sleeping || p.busy || ctx.bag?.busy) return false;
+        if (seated) standUp();
+        active = true;
+        sel = why = drag = null;
+        p.locked = true;
+        p.teleport(MAT_SPOT.x, MAT_SPOT.z, PI); // espera no capacho, onde nenhum móvel pode ficar
+        canvas = document.getElementById?.('tela') ?? ctx.renderer?.domElement ?? null;
+        for (const n in LISTEN) canvas?.addEventListener(n, LISTEN[n]);
+        show();
+        return true;
+      },
+      stop() {
+        if (!active) return;
+        drag = null;
+        settle();
+        sel = null;
+        active = false;
+        for (const n in LISTEN) canvas?.removeEventListener(n, LISTEN[n]);
+        canvas = null;
+        if (ctx.mode === 'dentro') {
+          ctx.player.teleport(SPAWN.x, SPAWN.z, SPAWN.rot);
+          if (!ctx.switching) ctx.player.locked = false;
+        }
+        show();
+      },
+      pick(id) {
+        if (active) select(id != null && Object.hasOwn(byId, id) ? byId[id] : null);
+      },
+      /** Um passo de 0,1 m na direção dada. Pode atravessar outro móvel (vermelho); só vale onde cabe. */
+      move(dx, dz) {
+        if (!active || !sel || drag) return false;
+        const { x, z } = sel;
+        place(sel, x + (Math.sign(dx) || 0) * STEP, z + (Math.sign(dz) || 0) * STEP, sel.k);
+        if (sel.x === x && sel.z === z) return !why; // encostado na parede
+        check();
+        if (!why && commit()) stepSound();
+        show();
+        return !why;
+      },
+      rotate() {
+        if (!active || !sel || drag) return false;
+        const { x, z } = sel, k = (sel.k + 1) % 4;
+        const fits = NUDGES.some(([i, j]) => { place(sel, x + i, z + j, k); return !problem(sel); });
+        if (!fits) place(sel, x, z, k);
+        check();
+        sound('rotate');
+        if (!why) commit();
+        show();
+        return !why;
+      },
+      reset() {
+        if (!active) return;
+        drag = null;
+        why = null;
+        for (const it of items) {
+          place(it, it.home.x, it.home.z, it.home.k);
+          it.kept = { ...it.home };
+        }
+        ctx.state.room = {};
+        good = sel && at(sel);
+        refresh();
+        ctx.save?.mark?.();
+        sound('place_furniture');
+        show();
+      },
+      update() { if (active) ctx.player.locked = true; }, // ninguém solta o jogador no meio da arrumação
+    };
+    return api;
+  }
 
   let time = 0;
   function update(dt) {
@@ -269,10 +699,11 @@ export function createInterior(ctx) {
     const beat = radioOn ? Math.abs(Math.sin(time * 6)) : 0;
     radio.scale.set(1 - beat * 0.03, 1 + beat * 0.08, 1 - beat * 0.03);
 
+    edit.update();
     if (pose) {
       poseTime += dt;
       const { x, z } = ctx.input;
-      if (seated && poseTime > 0.35 && Math.hypot(x, z) > 0.2) leavePose(seated, PI);
+      if (seated && poseTime > 0.35 && Math.hypot(x, z) > 0.2) standUp();
       else holdPose();
     }
   }
@@ -281,9 +712,10 @@ export function createInterior(ctx) {
     scene,
     bounds: { x0: -X + RADIUS, x1: X - RADIUS, z0: -Z + RADIUS, z1: Z - RADIUS },
     colliders,
-    spawn: { x: 0, z: 1.45, rot: PI },
-    exit: { x: 0, z: 2.17, r: 0.6 },
+    spawn: SPAWN,
+    exit: { ...MAT_SPOT, r: 0.6 },
     interactables,
+    edit,
     update,
   };
 }
@@ -344,15 +776,47 @@ function buildRoom(scene, colorSize) {
   scene.add(mesh);
 }
 
-/** Junta geometrias numa malha; se os formatos não baterem, usa uma malha por peça. */
-function addMerged(scene, geos, shadow) {
-  const one = mergeGeometries(geos);
+/** Junta geometrias numa malha (uma só é usada direto, sem cópia); se os formatos não baterem, usa uma malha por peça. */
+function addMerged(parent, geos, shadow) {
+  const one = geos.length === 1 ? geos[0] : mergeGeometries(geos);
   for (const g of one ? [one] : geos) {
     const m = new THREE.Mesh(g, toon);
     m.castShadow = shadow;
     m.receiveShadow = true;
-    scene.add(m);
+    parent.add(m);
   }
+}
+
+/** Contorno no chão do tamanho da pegada: faixa forte na borda e miolo claro, verde ou vermelho. */
+function createOutline() {
+  const T = 0.08, Y = 0.05;
+  const pos = new THREE.BufferAttribute(new Float32Array(5 * 4 * 3), 3);
+  const color = new THREE.BufferAttribute(new Float32Array(5 * 4 * 4), 4);
+  const index = [];
+  for (let q = 0; q < 5; q++) index.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', pos);
+  g.setAttribute('color', color);
+  g.setIndex(index);
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }));
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  const OK = new THREE.Color('#4fc14a'), BAD = new THREE.Color('#e5483f');
+  const quad = (q, x0, z0, x1, z1) => {
+    pos.setXYZ(q * 4, x0, Y, z0); pos.setXYZ(q * 4 + 1, x0, Y, z1);
+    pos.setXYZ(q * 4 + 2, x1, Y, z1); pos.setXYZ(q * 4 + 3, x1, Y, z0);
+  };
+  return {
+    mesh,
+    set({ x0, z0, x1, z1 }, ok) {
+      quad(0, x0, z0, x1, z1);
+      quad(1, x0 - T, z0 - T, x1 + T, z0); quad(2, x0 - T, z1, x1 + T, z1 + T);
+      quad(3, x0 - T, z0, x0, z1); quad(4, x1, z0, x1 + T, z1);
+      const c = ok ? OK : BAD;
+      for (let i = 0; i < 20; i++) color.setXYZW(i, c.r, c.g, c.b, i < 4 ? 0.35 : 0.95);
+      pos.needsUpdate = color.needsUpdate = true;
+    },
+  };
 }
 
 /** Vidro da janela: quatro quadradinhos, deixando a cruz da moldura aparecer. */

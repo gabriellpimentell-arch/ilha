@@ -1,5 +1,5 @@
 // Jogador: movimento, colisão, pulinho de nível e ferramenta na mão.
-import { Vector3 } from 'three';
+import { Box3, Group, Quaternion, Vector3 } from 'three';
 import { N, cellX, cellZ, toCell, inMap, clamp, damp, dampAngle } from './core.js';
 import { createRig } from './anim.js';
 import { createOutfit } from './outfit.js';
@@ -7,16 +7,35 @@ import { createOutfit } from './outfit.js';
 const R = 0.28;
 const WALK = 2.2, RUN = 3.8;
 const HOP = 0.28;
+const WOOD = 9;       // piso da casa em KINDS (madeira)
+const BONUS = 1.25;   // correr mais (fruta, lanche, vitamina)
 const NPC_GAP = 0.5; // m entre o centro do jogador e o do vizinho
 const RECOVER = 1.5; // m/s para se afastar de uma borda que acabou de virar sólida
-const TOOL_MODEL = { raise: 'shovel', lower: 'shovel', path: 'brush', can: 'can' };
-const TOOL_ACTIONS = new Set(['dig', 'build', 'water']); // nas outras a ferramenta some da mão
+
+// Ferramenta na mão. Modelo com o cabo na origem, pendendo para -Y.
+// actions: ações em que ela aparece (nas outras some). alto: comprimento desejado do cabo à ponta, em metros.
+// carry: ao andar, vai com a ponta para cima e para fora, longe do chão e da cabeça.
+const TOOLS = {
+  shovel: { actions: ['dig', 'build'], scale: 0.7, y: 0.28 }, // pelo meio do cabo: a mão fica a só 0,25 m do chão
+  can: { actions: ['water'], scale: 0.8, y: 0 },
+  net: { actions: ['net'], alto: 0.72, y: 0.04, carry: true },
+  rod: { actions: ['cast', 'fishing', 'reel'], alto: 1.05, y: 0.04, carry: true },
+};
+const DOWN = new Vector3(0, -1, 0), SIDE = new Vector3(1, 0, 0);
+const CARRY = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.3, 0.74, 0.6).normalize());
+const GRIP = new Quaternion(); // em uso: segue o braço
 
 export function createPlayer(ctx) {
   const group = ctx.assets.make('player');
   const outfit = createOutfit(group); // cabelo, blusa e calça do guarda-roupa
-  if (outfit) ctx.state.look = outfit.apply(ctx.state.look);
   const rig = createRig(group);
+  /** Veste e troca os olhos; devolve o visual válido. */
+  function dress(look) {
+    const valid = outfit.apply(look);
+    rig.face?.setStyle?.(valid.eyes, valid.eyesColor);
+    return valid;
+  }
+  if (outfit) ctx.state.look = dress(ctx.state.look);
   const pos = new Vector3();
   let rot = 0, rotTo = 0;
   let vx = 0, vz = 0, shown = 0;      // velocidade desejada e a mostrada na animação
@@ -24,8 +43,8 @@ export function createPlayer(ctx) {
   let sx = 0, sz = 0, rising = false; // célula que sustenta os pés
   let hop = null;                     // { t, from, to }
   let mode = ctx.mode;
-  let toolModel = null, lastStateTool;
-  const toolCache = {};
+  let tool = null, toolId;             // { def, holder, tip } na mão, ou null
+  const toolCache = {}, aim = new Quaternion();
 
   const inside = () => ctx.mode === 'dentro' && !!ctx.interior;
 
@@ -175,24 +194,47 @@ export function createPlayer(ctx) {
   }
 
   rig.onStep = (run) => {
-    const kind = inside() ? 3 : ctx.world.kind(toCell(pos.x), toCell(pos.z));
+    const kind = inside() ? WOOD : ctx.world.kind(toCell(pos.x), toCell(pos.z));
     ctx.events.emit('step', { kind, run });
   };
 
   // ---------- ferramenta ----------
   function setTool(id) {
-    const name = TOOL_MODEL[id];
-    if (toolModel) toolModel.removeFromParent();
-    toolModel = null;
-    if (!name || !rig.parts.handR || !ctx.assets.has(name)) return;
-    if (!toolCache[name]) {
-      // Segura pelo meio do cabo: a mão do chibi fica a só 0,25 m do chão.
-      const t = toolCache[name] = ctx.assets.make(name);
-      t.scale.setScalar(name === 'can' ? 0.8 : 0.7);
-      if (name !== 'can') t.position.y = 0.28;
+    toolId = id;
+    if (tool) tool.holder.removeFromParent();
+    tool = null;
+    const def = Object.hasOwn(TOOLS, id) ? TOOLS[id] : null;
+    if (!def || !rig.parts.handR || !ctx.assets.has(id)) return;
+    if (!toolCache[id]) {
+      const model = ctx.assets.make(id), holder = new Group();
+      const box = new Box3().setFromObject(model);
+      const scale = def.scale ?? def.alto / Math.max(0.1, -box.min.y);
+      model.scale.setScalar(scale);
+      model.position.y = def.y;
+      holder.add(model);
+      holder.updateMatrixWorld(true); // ainda solto: mundo = espaço da mão
+      const mark = model.userData.parts?.tip;
+      const tip = mark ? mark.getWorldPosition(new Vector3()) : new Vector3(0, box.min.y * scale + def.y, 0);
+      toolCache[id] = { def, holder, tip };
     }
-    toolModel = toolCache[name];
-    rig.parts.handR.add(toolModel);
+    tool = toolCache[id];
+    if (def.carry) tool.holder.quaternion.copy(CARRY);
+    rig.parts.handR.add(tool.holder);
+  }
+  /** Com um item na mão (state.hold), a ferramenta fica guardada. */
+  const wantedTool = () => (ctx.state.hold ? 'hand' : ctx.state.tool);
+
+  function updateTool(dt) {
+    const id = wantedTool();
+    if (id !== toolId) setTool(id);
+    if (!tool) return;
+    const using = tool.def.actions.includes(rig.playing);
+    tool.holder.visible = !inside() && (!rig.playing || using);
+    if (!tool.def.carry) return;
+    // ao andar, compensa quase todo o balanço do braço: a ponta não bate no chão nem na cabeça
+    if (using) aim.copy(GRIP);
+    else aim.setFromAxisAngle(SIDE, -0.75 * rig.parts.armR.rotation.x).multiply(CARRY);
+    tool.holder.quaternion.slerp(aim, 1 - Math.exp(-(using ? 22 : 16) * dt));
   }
 
   const player = {
@@ -203,6 +245,8 @@ export function createPlayer(ctx) {
     locked: false, // true: não anda, não colide e não corrige a posição; só anima
     get rot() { return rot; },
     set rot(v) { rot = rotTo = v; },
+    /** Para onde está indo olhar (rot ainda pode estar girando). */
+    get facing() { return rotTo; },
     cell: () => [toCell(pos.x), toCell(pos.z)],
     frontCell() {
       const own = player.cell();
@@ -213,15 +257,22 @@ export function createPlayer(ctx) {
       }
       return c;
     },
-    setTool,
+    setTool() { setTool(wantedTool()); }, // quem manda é o state
+    /** Ponta da ferramenta na mão, no mundo (escreve em out); false se não houver nenhuma à vista. */
+    toolTip(out) {
+      if (!tool || !tool.holder.visible) return false;
+      tool.holder.updateWorldMatrix(true, false);
+      out.copy(tool.tip).applyMatrix4(tool.holder.matrixWorld);
+      return true;
+    },
     /** Troca o visual (guarda-roupa) e salva. */
     setLook(look) {
       if (!outfit) return;
-      ctx.state.look = outfit.apply(look);
+      ctx.state.look = dress(look);
       ctx.events.emit('look', ctx.state.look);
     },
     /** Mostra um visual sem salvar (prévia). */
-    previewLook(look) { if (outfit) outfit.apply(look); },
+    previewLook(look) { if (outfit) dress(look); },
     /** Resolve true ao terminar; false se já havia outra ação em curso (onHit não é chamado). */
     act(name, opts = {}) {
       if (player.busy) return Promise.resolve(false);
@@ -252,7 +303,6 @@ export function createPlayer(ctx) {
     update(dt) {
       if (dt <= 0) return;
       if (mode !== ctx.mode) { mode = ctx.mode; vx = vz = 0; snapHeight(); }
-      if (ctx.state.tool !== lastStateTool) { lastStateTool = ctx.state.tool; setTool(lastStateTool); }
 
       // teclado, toque e controle passam pelo mesmo caminho; diagonal normalizada
       let ix = ctx.input.x || 0, iz = ctx.input.z || 0;
@@ -260,9 +310,9 @@ export function createPlayer(ctx) {
       if (m < 0.15 || player.busy || player.locked) ix = iz = m = 0;
       else { const n = Math.min(1, m) / m; ix *= n; iz *= n; }
       const wants = m > 0, run = wants && !!ctx.input.run;
-      if (wants && rig.holding) rig.stop(); // mover desfaz sentar/dormir
+      if (wants && rig.holding) rig.stop(); // mover desfaz sentar, dormir e pescar
 
-      const max = run ? RUN : WALK;
+      const max = (run ? RUN : WALK) * (ctx.systems?.buff?.('correr') ? BONUS : 1);
       const k = wants ? 20 : player.busy ? 34 : 24; // ~0,12 s até a velocidade final
       vx = damp(vx, ix * max, k, dt);
       vz = damp(vz, iz * max, k, dt);
@@ -292,7 +342,7 @@ export function createPlayer(ctx) {
       group.position.set(pos.x + offX, pos.y, pos.z + offZ);
       group.rotation.y = rot;
       rig.update(dt, { speed: shown, run, air: hop ? Math.max(0.01, hop.t / HOP) : 0 });
-      if (toolModel) toolModel.visible = !inside() && (!rig.playing || TOOL_ACTIONS.has(rig.playing));
+      updateTool(dt);
     },
   };
 

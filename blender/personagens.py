@@ -1,609 +1,870 @@
-"""Jogador, vizinhos e criaturas -> assets/personagens.glb (rig e nomes no CLAUDE.md).
-Frente = -Y, esquerda do personagem = +X, sola em z=0.
-Cada modelo e' montado na origem e so' no fim vai para o seu lugar na fila.
+"""Jogador e vizinhos -> assets/personagens.glb (rig e nomes no CLAUDE.md e em docs/contrato-0.3.md).
+Frente = -Y, esquerda do personagem = +X, sola em z=0. Alturas em metros.
+
+Como as formas nascem: cada peca e' uma tupla leve (V, N, C, F) de numpy, juntada so' no fim por parte().
+  massa(): "argila" feita de formas que se fundem (campo de distancia), reduzida ao numero de triangulos
+           pedido e com a normal exata da forma: contorno liso com pouca malha.
+  torno()/tubo()/pano(): roupa, cordoes e paineis, com listras de borda nitida.
 """
-import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from lib import *
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import lib
+from lib import bpy, math, Matrix, Vector, group, reset, export, _lin
+import numpy as np
 
-PELE, ESCURO, DESTAQUE = '#f7d0ae', '#4a3a35', '#ffcf5a'
-BLUSH, BOCA = '#f39a8e', '#9c4a3e'
+lib.suaviza = lambda: None  # aqui as normais ja' saem prontas de parte()
 
-
-# ---------- formas ----------
-
-def surf(C, R, x, z, off=0.0):
-    """Ponto da FRENTE do elipsoide (centro C, raios R) em x,z relativos a C, afastado off pela normal."""
-    q = (x / R[0]) ** 2 + (z / R[2]) ** 2
-    if q > 0.92:  # nunca passa da borda
-        k = math.sqrt(0.92 / q)
-        x, z, q = x * k, z * k, 0.92
-    y = -R[1] * math.sqrt(1 - q)
-    n = Vector((x / R[0] ** 2, y / R[1] ** 2, z / R[2] ** 2)).normalized()
-    return Vector(C) + Vector((x, y, z)) + n * off
+PELE, ESCURO, DESTAQUE = '#f9d3b1', '#4a3a35', '#ffcf5a'
+CREME = '#fff1d6'  # "branco" fixo (nao e' cinza: o guarda-roupa nao recolore)
+QUADRIL, OMBRO, PESCOCO = 0.16, 0.445, 0.542  # alturas dos pivos
+OMBRO_X = 0.130
 
 
-def decal(cor, C, R, x, z, rx, rz, alt=0.009, boj=0.004, lo=-0.014, n=8, top=None):
-    """Botao oval que acompanha a superficie: a borda entra na cabeca (lo), a face fica para fora (alt).
-    3*n triangulos."""
-    vs = []
-    for esc, off in ((1.0, lo), (0.92, alt)):
-        for i in range(n):
-            a = 2 * math.pi * (i + 0.5) / n
-            vs.append(surf(C, R, x + rx * esc * math.cos(a), z + rz * esc * math.sin(a), off))
-    vs.append(surf(C, R, x, z, alt + boj))
+def cor(h):
+    h = h.lstrip('#')
+    return np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)])
+
+
+def mistura(a, b, t):
+    a, b = (cor(x) if isinstance(x, str) else x for x in (a, b))
+    return a + (b - a) * np.clip(t, 0, 1)[:, None]
+
+
+# ---------- pecas (V, N, C, F) ----------
+
+def junta(ps):
+    out, base = [[], [], [], []], 0
+    for V, N, C, F in ps:
+        for l, a in zip(out, (V, N, C, F + base)):
+            l.append(a)
+        base += len(V)
+    return tuple(np.concatenate(l) for l in out)
+
+
+def move(p, M):
+    """Aplica uma Matrix rigida (ou com escala uniforme) a uma peca."""
+    M = np.array(M)
+    V, N, C, F = p
+    N = N @ M[:3, :3].T
+    return V @ M[:3, :3].T + M[:3, 3], N / np.linalg.norm(N, axis=1, keepdims=True), C, F
+
+
+def espelha(p):
+    V, N, C, F = p
+    k = np.array([-1, 1, 1])
+    return V * k, N * k, C, F[:, ::-1]
+
+
+def T(x=0, y=0, z=0):
+    return Matrix.Translation((x, y, z))
+
+
+def G(eixo, graus):
+    return Matrix.Rotation(math.radians(graus), 4, eixo)
+
+
+def monta(V, faces, cores):
+    """Malha com normal suave na forma inteira e cor por face (borda nitida entre cores)."""
+    V = np.asarray(V, float)
+    tris, tc = [], []
+    for f, c in zip(faces, cores):
+        for i in range(1, len(f) - 1):
+            t = (f[0], f[i], f[i + 1])
+            if len({tuple(np.round(V[k], 6)) for k in t}) == 3:
+                tris.append(t)
+                tc.append(c)
+    tris = np.array(tris)
+    _, uni = np.unique(np.round(V, 6), axis=0, return_inverse=True)
+    uni = uni.ravel()
+    fn = np.cross(V[tris[:, 1]] - V[tris[:, 0]], V[tris[:, 2]] - V[tris[:, 0]])
+    acc = np.zeros((uni.max() + 1, 3))
+    for k in range(3):
+        np.add.at(acc, uni[tris[:, k]], fn)
+    N = acc[uni]
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
+    idx, ids, cs, F = {}, [], [], []
+    for t, c in zip(tris, tc):
+        for k in t:
+            if (uni[k], c) not in idx:
+                idx[uni[k], c] = len(ids)
+                ids.append(k)
+                cs.append(cor(c))
+        F.append([idx[uni[k], c] for k in t])
+    return V[ids], N[ids], np.array(cs), np.array(F)
+
+
+def torno(aneis, cores, seg=20, M=None):
+    """Aneis elipticos (z, rx, ry[, cx, cy]) seguidos; raio 0 = ponta. cores: uma, ou uma por trecho.
+    Subindo por fora a face olha para fora; um trecho que desce por dentro vira o forro."""
+    if isinstance(cores, str):
+        cores = [cores] * (len(aneis) - 1)
+    a = np.arange(seg) * 2 * math.pi / seg
+    V = []
+    for an in aneis:
+        z, rx, ry, cx, cy = (*an, 0, 0)[:5]
+        V.append(np.stack([cx + rx * np.sin(a), cy - ry * np.cos(a), np.full(seg, z)], 1))
+    fs, fc = [], []
+    for i, c in enumerate(cores):
+        for j in range(seg):
+            l = (j + 1) % seg
+            fs.append((i * seg + j, i * seg + l, i * seg + seg + l, i * seg + seg + j))
+            fc.append(c)
+    p = monta(np.concatenate(V), fs, fc)
+    return move(p, M) if M is not None else p
+
+
+def curva(pts, n):
+    """Catmull-Rom por qualquer numero de colunas."""
+    P = np.array(pts, float)
+    m = len(P)
+    if m == 2:
+        return P[0] + (P[1] - P[0]) * np.linspace(0, 1, n)[:, None]
+    P = np.vstack([2 * P[0] - P[1], P, 2 * P[-1] - P[-2]])
+    out = []
+    for t in np.linspace(0, m - 1, n):
+        i = min(int(t), m - 2)
+        f = t - i
+        a, b, c, d = P[i:i + 4]
+        out.append(0.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f ** 3))
+    return np.array(out)
+
+
+def tubo(cores, pts, seg=6, n=8, fechado=False):
+    """Cordao por pontos (x, y, z, raio). fechado=True: argola."""
+    Q = np.array(pts, float) if fechado else curva(pts, n)
+    P, r = Q[:, :3], np.maximum(Q[:, 3], 0)
+    m = len(P)
+    tg = np.roll(P, -1, 0) - np.roll(P, 1, 0) if fechado else np.gradient(P, axis=0)
+    tg /= np.linalg.norm(tg, axis=1, keepdims=True)
+    u = np.cross(tg[0], (0.31, 0.2, 0.93) if abs(tg[0][2]) < 0.9 else (1, 0.1, 0))
+    V = []
+    for i in range(m):
+        u = u - tg[i] * u.dot(tg[i])
+        u /= np.linalg.norm(u)
+        w = np.cross(tg[i], u)
+        a = np.arange(seg) * 2 * math.pi / seg
+        V.append(P[i] + r[i] * (np.cos(a)[:, None] * u + np.sin(a)[:, None] * w))
     fs = []
-    for i in range(n):
-        j = (i + 1) % n
-        fs += [(i, j, n + j, n + i), (n + i, n + j, 2 * n)]
-    return poly(cor, vs, fs, True, top)
+    for i in range(m if fechado else m - 1):
+        k = (i + 1) % m
+        fs += [(i * seg + j, i * seg + (j + 1) % seg, k * seg + (j + 1) % seg, k * seg + j) for j in range(seg)]
+    if not fechado:
+        fs += [tuple(reversed(range(seg))), tuple(range((m - 1) * seg, m * seg))]
+    return monta(np.concatenate(V), fs, [cores] * len(fs))
 
 
-def sorriso(cor, C, R, z, w, sobe, esp=0.0055, alt=0.005, lo=-0.014, n=4):
-    """Fita curva com os cantos para cima. 6*n triangulos."""
-    vs = []
-    for i in range(n + 1):
-        t = 2 * i / n - 1
-        zc, e = z + sobe * t * t, esp * (1 - 0.5 * t * t)
-        for dz, off in ((-e, lo), (-e, alt), (e, alt), (e, lo)):
-            vs.append(surf(C, R, w * t, zc + dz, off))
-    fs = [(4 * i + r, 4 * i + 4 + r, 4 * i + 5 + r, 4 * i + 1 + r) for i in range(n) for r in range(3)]
-    return poly(cor, vs, fs, True)
+def pano(sup, us, vs, cores, borda=0.012):
+    """Painel fino: sup(u, v, off) -> ponto. As beiradas entram 'borda' na superficie.
+    cores: uma, ou fn(i, j) por quadradinho."""
+    nu, nv = len(us), len(vs)
+    V, ix = [], {}
+    for j in range(-1, nv + 1):
+        for i in range(-1, nu + 1):
+            dentro = 0 <= i < nu and 0 <= j < nv
+            ix[i, j] = len(V)
+            V.append(sup(us[min(max(i, 0), nu - 1)], vs[min(max(j, 0), nv - 1)], 0 if dentro else -borda))
+    fs, fc = [], []
+    for j in range(-1, nv):
+        for i in range(-1, nu):
+            fs.append((ix[i, j], ix[i + 1, j], ix[i + 1, j + 1], ix[i, j + 1]))
+            fc.append(cores if isinstance(cores, str) else cores(min(max(i, 0), nu - 2), min(max(j, 0), nv - 2)))
+    return monta(V, fs, fc)
 
 
-def an(z, rx, ry, x=0.0, y=0.0):
-    """Anel horizontal para tubo(reto=True)."""
-    return ((x, y, z), rx, ry)
+# ---------- argila: campos de distancia f(P[n,3]) -> n ----------
+
+def bola(c, r, M=None):
+    """Elipsoide (r = raio ou 3 raios); M gira em torno do centro."""
+    c, r = np.array(c, float), np.array([r] * 3 if np.isscalar(r) else r, float)
+    R = np.array(M)[:3, :3] if M is not None else None
+
+    def f(P):
+        q = P - c
+        if R is not None:
+            q = q @ R
+        k0 = np.linalg.norm(q / r, axis=1)
+        k1 = np.linalg.norm(q / (r * r), axis=1)
+        return np.where(k0 < 1e-6, -r.min(), k0 * (k0 - 1) / np.maximum(k1, 1e-9))
+    return f
 
 
-def tubo(cor, aneis, seg=6, cap0=False, cap1=False, ref=(1, 0, 0), reto=False, top=None,
-         cor2=None, k=None):
-    """Tubo por aneis (centro, raio em U, raio em V); raio 0 = ponta. U segue ref.
-    reto=True: aneis horizontais, listados de BAIXO para CIMA. cor2 vale do anel k em diante.
-    Devolve LISTA de pecas."""
-    pts = [Vector(a[0]) for a in aneis]
-    m = len(pts)
-    voltas = []
-    for i, (_, ru, rv) in enumerate(aneis):
-        if ru == 0:
-            voltas.append([pts[i]])
-            continue
-        T = Vector((0, 0, 1)) if reto else (pts[min(i + 1, m - 1)] - pts[max(i - 1, 0)]).normalized()
-        r = Vector(ref)
-        U = (r - T * r.dot(T)).normalized()
-        V = T.cross(U)
-        voltas.append([pts[i] + U * (ru * math.cos(2 * math.pi * j / seg))
-                       + V * (rv * math.sin(2 * math.pi * j / seg)) for j in range(seg)])
+def gomo(pts):
+    """Salsicha que segue os pontos (x, y, z, raio)."""
+    Q = np.array(pts, float)
 
-    def trecho(c, a, b, c0, c1):
-        vs, ini, fs = [], [], []
-        for v in voltas[a:b + 1]:
-            ini.append(len(vs))
-            vs += v
-        for i in range(b - a):
-            p, q = ini[i], ini[i + 1]
-            for j in range(seg):
-                l = (j + 1) % seg
-                if len(voltas[a + i]) == 1:
-                    fs.append((p, q + l, q + j))
-                elif len(voltas[a + i + 1]) == 1:
-                    fs.append((p + j, p + l, q))
-                else:
-                    fs.append((p + j, p + l, q + l, q + j))
-        if c0:
-            fs.append(tuple(reversed(range(seg))))
-        if c1:
-            fs.append(tuple(range(ini[-1], ini[-1] + seg)))
-        return poly(c, vs, fs, True, top)
-
-    if cor2:
-        return [trecho(cor, 0, k, cap0, False), trecho(cor2, k, m - 1, False, cap1)]
-    return [trecho(cor, 0, m - 1, cap0, cap1)]
+    def f(P):
+        d = np.full(len(P), 9.0)
+        for a, b in zip(Q[:-1], Q[1:]):
+            ab = b[:3] - a[:3]
+            t = np.clip((P - a[:3]) @ ab / max(ab @ ab, 1e-12), 0, 1)
+            d = np.minimum(d, np.linalg.norm(P - a[:3] - t[:, None] * ab, axis=1) - (a[3] + (b[3] - a[3]) * t))
+        return d
+    return f
 
 
-def convexo(cor, vs, fs, smooth=False, top=None):
-    """Malha convexa pequena: vira sozinho as faces que apontarem para dentro."""
-    vs = [Vector(v) for v in vs]
-    meio = sum(vs, Vector()) / len(vs)
-    ok = []
-    for f in fs:
-        n = (vs[f[1]] - vs[f[0]]).cross(vs[f[2]] - vs[f[0]])
-        c = sum((vs[i] for i in f), Vector()) / len(f)
-        ok.append(tuple(f) if n.dot(c - meio) >= 0 else tuple(reversed(f)))
-    return poly(cor, vs, ok, smooth, top)
+def _smin(a, b, k):
+    h = np.maximum(k - np.abs(a - b), 0) / max(k, 1e-9)
+    return np.minimum(a, b) - h * h * k / 4
 
 
-def octa(cor, c, a, b, d, top=None):
-    """Octaedro: centro c e tres semi-eixos. 8 triangulos."""
-    c, a, b, d = (Vector(v) for v in (c, a, b, d))
-    return convexo(cor, [c + a, c - a, c + b, c - b, c + d, c - d],
-                   [(i, j, k) for i in (0, 1) for j in (2, 3) for k in (4, 5)], True, top)
+def funde(k, *fs):
+    def f(P):
+        d = fs[0](P)
+        for g in fs[1:]:
+            d = _smin(d, g(P), k)
+        return d
+    return f
 
 
-def espeto(cor, base4, ponta):
-    """Piramide sem base (a base fica escondida ou no chao). 4 triangulos."""
-    return convexo(cor, [*base4, ponta], [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)])
+def recorta(k, a, *bs):
+    """So' o que esta' dentro de TODOS."""
+    def f(P):
+        d = a(P)
+        for b in bs:
+            d = -_smin(-d, -b(P), k)
+        return d
+    return f
 
 
-# ---------- partes comuns dos tres bonecos ----------
+def tira(k, a, b):
+    return recorta(k, a, lambda P: -b(P))
 
-QUADRIL, OMBRO, PESCOCO = 0.16, 0.445, 0.542  # alturas dos pivos (queixo em ~0.53)
 
-# Rosto: adesivos que acompanham a superficie e recebem o desenho (sprite) no jogo.
+def cresce(f, r):
+    return lambda P: f(P) - r
+
+
+def plano(n, d):
+    """Meio espaco: dentro onde n.P < d."""
+    n = np.array(n, float)
+    return lambda P: P @ n - d
+
+
+def grad(f, P, e=0.0015):
+    g = np.stack([f(P + d) - f(P - d) for d in np.eye(3) * e], 1)
+    return g / (2 * e)
+
+
+def _reduz(V, F, tris, sim):
+    me = bpy.data.meshes.new('t')
+    me.from_pydata(V.tolist(), [], F.tolist())
+    o = bpy.data.objects.new('t', me)
+    bpy.context.collection.objects.link(o)
+    md = o.modifiers.new('d', 'DECIMATE')
+    md.ratio = min(1, tris / (2 * len(F)))
+    md.use_symmetry = sim
+    md.symmetry_axis = 'X'
+    ev = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    m = ev.to_mesh()
+    m.calc_loop_triangles()
+    V2 = np.array([v.co for v in m.vertices])
+    F2 = np.array([t.vertices for t in m.loop_triangles])
+    ev.to_mesh_clear()
+    bpy.data.objects.remove(o)
+    return V2, F2
+
+
+def massa(c, f, tris, h=0.012, sombra=0.22, dentro=None, pinta=None, sim=False, alcance=0.035):
+    """Malha do campo f com ~tris triangulos. dentro: campo que esconde (apaga) o que ficou por baixo.
+    sombra: escurece dobras. pinta(P, N) -> cores sRGB."""
+    lo, hi, g = np.array([-.7, -.7, -.35]), np.array([.7, .9, 1.7]), 0.04
+    ax = [np.arange(a, b, g) for a, b in zip(lo, hi)]
+    P = np.stack(np.meshgrid(*ax, indexing='ij'), -1).reshape(-1, 3)
+    P = P[f(P) < 0.06]
+    lo, hi = P.min(0) - 0.05, P.max(0) + 0.05
+    ax = [np.arange(a, b, h) for a, b in zip(lo, hi)]
+    s = tuple(len(a) for a in ax)
+    P = np.stack(np.meshgrid(*ax, indexing='ij'), -1).reshape(-1, 3)
+    D = np.concatenate([f(q) for q in np.array_split(P, max(1, len(P) // 200000))]).reshape(s)
+    S = D < 0
+    # um vertice por celula cortada (surface nets), depois encosta na forma exata
+    q = [S[i:s[0] - 1 + i, j:s[1] - 1 + j, k:s[2] - 1 + k] for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+    soma = sum(x.astype(int) for x in q)
+    cel = (soma > 0) & (soma < 8)
+    ids = np.full(cel.shape, -1)
+    ids[cel] = np.arange(cel.sum())
+    V = lo + (np.argwhere(cel) + 0.5) * h
+    F = []
+    for e in range(3):
+        u, v = (e + 1) % 3, (e + 2) % 3
+        A = np.moveaxis(S, (e, u, v), (0, 1, 2))
+        I = np.moveaxis(ids, (e, u, v), (0, 1, 2))
+        a, b = A[:-1, 1:-1, 1:-1], A[1:, 1:-1, 1:-1]
+        for sai, m in ((True, a & ~b), (False, ~a & b)):
+            i, j, k = np.nonzero(m)
+            Q = np.stack([I[i, j, k], I[i, j + 1, k], I[i, j + 1, k + 1], I[i, j, k + 1]], 1)
+            F.append(Q if sai else Q[:, ::-1])
+    F = np.concatenate(F)
+
+    def encosta(V, n):
+        for _ in range(n):
+            d, gr = f(V), grad(f, V)
+            passo = (d / np.maximum((gr * gr).sum(1), 0.05))[:, None] * gr
+            t = np.linalg.norm(passo, axis=1, keepdims=True)
+            V = V - passo * np.minimum(1, h / np.maximum(t, 1e-9))
+        return V
+
+    V = encosta(V, 4)
+    if dentro is not None:
+        F = F[~(dentro(V) < -0.006)[F].all(1)]
+        usa = np.unique(F)
+        novo = np.full(len(V), -1)
+        novo[usa] = np.arange(len(usa))
+        V, F = V[usa], novo[F]
+    V, F = _reduz(V, F, tris, sim)
+    V = encosta(V, 2)
+    N = grad(f, V, 0.004)
+    N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
+    C = pinta(V, N) if pinta else np.tile(cor(c), (len(V), 1))
+    if sombra:
+        ar = np.clip(f(V + N * alcance) / alcance, 0, 1)
+        C = C * (1 - sombra * (1 - ar))[:, None]
+    return V, N, C, F
+
+
+def parte(nome, pecas, pivo=(0, 0, 0), pai=None, uv=None):
+    """Junta as pecas numa malha so', com pivo. Coordenadas sempre do MODELO inteiro."""
+    V, N, C, F = junta(pecas)
+    me = bpy.data.meshes.new(nome)
+    me.from_pydata((V - np.array(pivo)).tolist(), [], F.tolist())
+    me.validate()
+    at = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+    lin = np.vectorize(_lin)(np.clip(C, 0, 1))
+    at.data.foreach_set('color', np.hstack([lin, np.ones((len(V), 1))]).astype(np.float32).ravel())
+    me.color_attributes.active_color = at
+    me.materials.append(bpy.data.materials['toon'])
+    if uv is not None:
+        lay = me.uv_layers.new(name='UVMap')
+        for l in me.loops:
+            lay.data[l.index].uv = uv[l.vertex_index]
+    me.shade_smooth()
+    me.normals_split_custom_set_from_vertices(N.tolist())
+    o = bpy.data.objects.new(nome, me)
+    bpy.context.collection.objects.link(o)
+    o.location = Vector(pivo)
+    if pai:
+        o.parent = pai
+        o.location = Vector(pivo) - pai.matrix_world.translation
+    bpy.context.view_layer.update()
+    return o
+
+
+# ---------- rosto (adesivos) ----------
 # UV: u = 2*vaga + (0..1) e v = 0..1 (de baixo para cima). face.js escolhe o quadro de cada vaga.
 VAGA = {'olhoL': 0, 'olhoR': 1, 'boca': 2, 'bochechaL': 3, 'bochechaR': 4}
 
 
-def adesivo(C, R, x, z, meio, vaga, off, n=4):
-    """Quadrado de lado 2*meio colado na frente do elipsoide (C, R), centrado em x,z. 2*n*n triangulos."""
-    vs, uv = [], []
+def frente(f, x, z, off=0.0, y0=-0.6):
+    """Ponto da superficie de f visto de frente em (x, z), afastado off pela normal."""
+    a, b = y0, 0.0
+    ys = np.linspace(a, b, 120)
+    d = f(np.stack([np.full(120, x), ys, np.full(120, z)], 1))
+    i = int(np.argmax(d < 0)) if (d < 0).any() else 119
+    a, b = ys[max(i - 1, 0)], ys[i]
+    for _ in range(20):
+        m = (a + b) / 2
+        a, b = (a, m) if f(np.array([[x, m, z]]))[0] < 0 else (m, b)
+    p = np.array([x, b, z])
+    g = grad(f, p[None], 0.004)[0]
+    return p + g / np.linalg.norm(g) * off, g / np.linalg.norm(g)
+
+
+def adesivo(f, x, z, meio, vaga, off, n):
+    V, N, uv, F = [], [], [], []
     for j in range(n + 1):
         for i in range(n + 1):
-            u, v = i / n, j / n
-            vs.append(tuple(surf(C, R, x + meio * (2 * u - 1), z + meio * (2 * v - 1), off)))
-            uv.append((2 * VAGA[vaga] + u, v))
-    fs = [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i)
-          for j in range(n) for i in range(n)]
-    return uvs(poly('#ffffff', vs, fs, True), uv)
+            p, g = frente(f, x + meio * (2 * i / n - 1), z + meio * (2 * j / n - 1), off)
+            V.append(p)
+            N.append(g)
+            uv.append((2 * VAGA[vaga] + i / n, j / n))
+    for j in range(n):
+        for i in range(n):
+            a = j * (n + 1) + i
+            F += [(a, a + 1, a + n + 2), (a, a + n + 2, a + n + 1)]
+    return (np.array(V), np.array(N), np.ones((len(V), 3)), np.array(F)), uv
 
 
-def rosto(C, R, olho, boca, bochecha, pivo, pai):
-    """olho = (x, z, raio vertical); boca = (Cb, Rb, z, meio); bochecha = (x, z).
-    O olho ocupa ~85% da altura do adesivo, como no desenho do atlas."""
-    ox, oz, orz = olho
-    meio = orz / 0.85
-    ps = [adesivo(C, R, s * ox, oz, meio, v, 0.005) for s, v in ((1, 'olhoL'), (-1, 'olhoR'))]
-    Cb, Rb, bz, bm = boca
-    ps.append(adesivo(Cb, Rb, 0, bz, bm, 'boca', 0.005))
-    bx, bzz = bochecha
-    ps += [adesivo(C, R, s * bx, bzz, 0.048, v, 0.003, 3) for s, v in ((1, 'bochechaL'), (-1, 'bochechaR'))]
-    return part('face', ps, pivo, pai)
+def rosto(f, olho, boca, bochecha, pivo, pai):
+    """olho = (x, z, meio); boca = (campo, z, meio); bochecha = (x, z, meio)."""
+    ps = [adesivo(f, s * olho[0], olho[1], olho[2], v, 0.0035, 5) for s, v in ((1, 'olhoL'), (-1, 'olhoR'))]
+    ps.append(adesivo(boca[0] or f, 0, boca[1], boca[2], 'boca', 0.0035, 4))
+    ps += [adesivo(f, s * bochecha[0], bochecha[1], bochecha[2], v, 0.0025, 3)
+           for s, v in ((1, 'bochechaL'), (-1, 'bochechaR'))]
+    return parte('face', [p for p, _ in ps], pivo, pai, sum((u for _, u in ps), []))
 
 
-def bracos(manga, braco, mao, corpo, detalhado):
-    for s, nome in ((1, 'armL'), (-1, 'armR')):
-        # a manga nasce dentro do ombro
-        an_m = [((s * 0.100, 0, 0.470), 0.030, 0.030), ((s * 0.200, 0, 0.345), 0.060, 0.060)]
-        if detalhado:
-            an_m.insert(1, ((s * 0.145, 0, 0.422), 0.054, 0.054))
-        ps = tubo(manga, an_m, 10, cap1=True)
-        ps += tubo(braco, [((s * 0.190, 0, 0.360), 0.038, 0.038), ((s * 0.236, 0, 0.278), 0.036, 0.036)], 10)
-        ps.append(ico(mao, 0.055, (s * 0.250, 0, 0.257), smooth=True))
-        a = part(nome, ps, (s * 0.130, 0, OMBRO), corpo)
-        if s < 0:
-            group('handR', (-0.250, -0.005, 0.252), a)
+# ---------- corpo comum ----------
+
+TRONCO = np.array([  # z, rx, ry: barriguinha embaixo, ombro caido
+    (0.150, .100, .085), (0.165, .124, .107), (0.200, .139, .121), (0.250, .145, .126), (0.300, .144, .125),
+    (0.350, .140, .120), (0.400, .134, .113), (0.440, .125, .104), (0.475, .109, .090), (0.500, .088, .074),
+    (0.525, .066, .060), (0.560, .054, .050)])
 
 
-def pernas(calca, raiz, perna=None, sapato=None, sola=None, seg=10):
-    """perna=None: calca comprida. sola=None: patinha no lugar do sapato."""
-    for s, nome in ((1, 'legL'), (-1, 'legR')):
-        x = s * 0.080
-        fim = 0.095 if perna or not sola else 0.060
-        # a perna cabe inteira no fundo chato do quadril (z=0.13): juncao limpa
-        ps = tubo(calca, [an(fim, 0.070, 0.072, x), an(0.20, 0.066, 0.068, x)], 10, cap0=True, reto=True)
-        if perna:
-            ps += tubo(perna, [an(0.045, 0.046, 0.046, x), an(0.12, 0.046, 0.046, x)], 10, reto=True)
-        if sola:
-            ps += tubo(sola, [an(0, 0.058, 0.078, x, -0.022), an(0.024, 0.068, 0.090, x, -0.022)],
-                       seg, cap0=True, reto=True)
-            ps += tubo(sapato, [an(0.024, 0.068, 0.090, x, -0.022), an(0.078, 0.050, 0.062, x, -0.010)],
-                       seg, cap1=True, reto=True)
-        else:  # pata e canela numa peca so'
-            ps += tubo(sapato, [an(0, 0.058, 0.078, x, -0.022), an(0.026, 0.068, 0.090, x, -0.022),
-                                an(0.070, 0.054, 0.064, x, -0.010), an(0.115, 0.047, 0.047, x)],
-                       seg, cap0=True, reto=True)
-        part(nome, ps, (x, 0, QUADRIL), raiz)
+def an(z, off=0.0, w=1.0, t=0.0):
+    """Anel do tronco na altura z, afastado off; w = largura do personagem; t = z real (barra, forro)."""
+    return (t or z, np.interp(z, TRONCO[:, 0], TRONCO[:, 1]) * w + off, np.interp(z, TRONCO[:, 0], TRONCO[:, 2]) * w + off)
 
 
-def quadril(cor, seg):
-    return tubo(cor, [an(0.13, 0.165, 0.142), an(0.165, 0.187, 0.162), an(0.225, 0.190, 0.163)],
-                seg, cap0=True, reto=True)
+def no_tronco(off=0.0, w=1.0):
+    """Superficie (angulo em graus, z, off) do tronco, para pano()."""
+    def s(a, z, o):
+        _, rx, ry = an(z, off + o, w)
+        a = math.radians(a)
+        return (rx * math.sin(a), -ry * math.cos(a), z)
+    return s
 
 
-def encaixa_cabeca(cab, e):
-    """Amplia a cabeca pronta (o rosto vai junto) e assenta no tronco. Orelhas mudam so' de lugar."""
-    m = Matrix.Diagonal((*e, 1))
-    cab.data.transform(m)
-    for o in cab.children:
-        if not o.name.startswith('ear'):
-            o.data.transform(m)
-        o.location = [a * b for a, b in zip(o.location, e)]
-    cab.location = (0, 0, PESCOCO - QUADRIL)
-    bpy.context.view_layer.update()
+BRACO = 25  # graus que o braco abre em repouso
 
 
-def orelha(nome, P, W, fora, ponta, dentro, pai):
-    """P: centros (o ultimo e' a ponta), W: meia largura. Miolo rosa so' na frente."""
-    P = [Vector(p) for p in P]
-    f = (0, -1, 0)
-    ps = tubo(fora, [(p, w * 0.45, w) for p, w in zip(P, W)], 8, ref=f, top=ponta)
-    frente = lambda w: Vector((0, -0.55 * 0.45 * w, 0))
-    m = [(P[0].lerp(P[1], 0.7) + frente(W[1] * 0.6), 0, 0)]
-    m += [(p + frente(w), 0.73 * 0.45 * w, 0.6 * w) for p, w in zip(P[1:-1], W[1:-1])]
-    m.append((P[-2].lerp(P[-1], 0.6) + frente(W[-2] * 0.6), 0, 0))
-    ps += tubo(dentro, m, 8, ref=f)
-    part(nome, ps, P[0], pai)
+def braco_m(w=1.0):
+    """Do espaco do braco esquerdo (ombro na origem, mao em -Z) para o modelo."""
+    return T(OMBRO_X * w, 0, OMBRO) @ G('Y', -BRACO)
+
+
+def mao(c, tris=170, comeco=-.150, punho=.029, ombro=0, sombra=.25):
+    """Luva: palma com os quatro dedos juntos e o polegar solto, virado para a frente e para dentro.
+    ombro > 0: vem junto o braco inteiro, com esse raio no ombro."""
+    pulso = gomo([(0, 0, 0, ombro), (0, 0, -.10, (ombro + punho) / 2), (0, 0, -.195, punho)] if ombro else
+                 [(0, 0, comeco + .02, punho), (0, 0, -.195, punho)])
+    gz = G('Z', 32)
+    palma = funde(.030, pulso, bola(gz @ Vector((.002, 0, -.232)), (.045, .031, .050), gz))
+    ded = [(-.026, -.002, -.212, .019), (-.050, -.010, -.226, .0185), (-.063, -.014, -.244, .016)]
+    f = funde(.010, palma, gomo([(*(gz @ Vector(d[:3])), d[3]) for d in ded]))
+    return massa(c, f, tris, .008, sombra, bola((0, 0, comeco + .04), .046) if not ombro else None, alcance=.02)
+
+
+def manga(c, r0, r1, fim, barra=None, tam=.018, seg=12, forro=None):
+    """Manga com ombro redondo e barra com espessura. fim = z da ponta (negativo)."""
+    b = barra or c
+    e = .006
+    an_ = [(fim + .03, r1 - .010, r1 - .010), (fim, r1 - .008, r1 - .008), (fim - .001, r1 + e * .6, r1 + e * .6),
+           (fim + tam, r1 + e * .6, r1 + e * .6), (fim + tam + .002, r1, r1)]
+    cs = [forro or b, b, b, b]
+    meio = (fim + tam) * .45
+    an_ += [(meio, r1 + (r0 - r1) * .62, r1 + (r0 - r1) * .62), (0, r0, r0)]
+    an_ += [(r0 * math.sin(t), r0 * math.cos(t), r0 * math.cos(t)) for t in (.5, 1.0)] + [(r0, 0, 0)]
+    return torno(an_, cs + [c] * 5, seg)
+
+
+def bracos(ps, corpo, w=1.0, nomes=('armL', 'armR'), no_mao=True):
+    """ps: pecas do braco ESQUERDO no espaco do braco; o direito espelha."""
+    p = move(junta(ps), braco_m(w))
+    out = []
+    for s, nome in zip((1, -1), nomes):
+        a = parte(nome, [p if s > 0 else espelha(p)], (s * OMBRO_X * w, 0, OMBRO), corpo if not isinstance(corpo, list) else corpo[s < 0])
+        if no_mao:
+            m = braco_m(w) @ Vector((0, 0, -.225))
+            group('hand' + 'LR'[s < 0], (s * m.x, m.y - .004, m.z), a)
+        out.append(a)
+    return out
+
+
+PERNA_X = 0.074
+
+
+def tenis(c, sola=CREME, bico=CREME, cordao=CREME):
+    """Tenis: sola grossa, biqueira, lingua e cadarco."""
+    x, k = 0, -.024
+    ps = [torno([(0, 0, 0, x, k), (0, .046, .074, x, k), (.005, .056, .086, x, k), (.021, .056, .086, x, k), (.026, .050, .080, x, k)],
+                sola, 16)]
+    corpo = funde(.03, bola((x, -.050, .034), (.050, .058, .036)), bola((x, .012, .046), (.047, .050, .040)),
+                  gomo([(x, .010, .060, .040), (x, .010, .078, .038)]))
+    corpo = recorta(.008, corpo, plano((0, 0, -1), -.020), plano((0, -.25, .97), .092))
+    ps.append(massa(c, corpo, 150, .008, .2, alcance=.02))
+    if bico:
+        ps.append(massa(bico, recorta(.004, cresce(corpo, .0035), bola((x, -.112, .024), (.060, .044, .034))), 44, .007, 0, corpo))
+    lingua = funde(.01, bola((x, -.034, .088), (.022, .011, .022), G('X', 24)))
+    ps.append(massa(cordao, lingua, 28, .006, 0))
+    for y, z in ((-.057, .0745), (-.040, .0850)):
+        ps.append(tubo(cordao, [(x - .024, y + .004, z - .008, .0045), (x, y - .002, z + .002, .0055), (x + .024, y + .004, z - .008, .0045)], 4, 3))
+    return ps
+
+
+def bota(c, sola='#5b463c', alto=.105, dobra=None):
+    k = -.022
+    ps = [torno([(0, 0, 0, 0, k), (0, .048, .076, 0, k), (.004, .056, .086, 0, k), (.018, .056, .086, 0, k), (.022, .050, .080, 0, k)], sola, 16)]
+    f = funde(.03, bola((0, -.050, .036), (.051, .056, .036)), gomo([(0, .008, .045, .047), (0, .006, alto, .045)]))
+    f = recorta(.006, f, plano((0, 0, -1), -.016), plano((0, 0, 1), alto))
+    ps.append(massa(c, f, 170, .009, .2, alcance=.02))
+    if dobra:
+        ps.append(torno([(alto - .014, .044, .044, 0, .006), (alto - .012, .052, .052, 0, .006), (alto + .004, .053, .053, 0, .006), (alto + .006, .040, .040, 0, .006)], dobra, 16))
+    return ps
+
+
+def pata(c, almofada=None, tam=1.0):
+    """Pe' de bicho: gordinho, com dois risquinhos de dedo."""
+    f = funde(.03, bola((0, -.034, .034), (.056 * tam, .072 * tam, .038)), gomo([(0, .008, .045, .043), (0, .004, .120, .044)]))
+    f = recorta(.010, f, plano((0, 0, -1), 0))
+    ps = [massa(c, f, 190, .009, .2, alcance=.02)]
+    if almofada:
+        for x in (-.018, .018):
+            p, q = frente(f, x, .044, .0005), frente(f, x, .026, .0005)
+            ps.append(tubo(almofada, [(*p[0], .0022), (*q[0], .0034), (*frente(f, x, .014, 0)[0], .002)], 4, 3))
+    return ps
+
+
+def pernas(ps, raiz, nomes=('legL', 'legR')):
+    p = junta(ps)
+    out = []
+    for i, (s, nome) in enumerate(zip((1, -1), nomes)):
+        q = move(p if s > 0 else espelha(p), T(s * PERNA_X, 0, 0))
+        out.append(parte(nome, [q], (s * PERNA_X, 0, QUADRIL), raiz if not isinstance(raiz, list) else raiz[i]))
+    return out
+
+
+def cano(c, z0, r0, r1=.062, barra=None, z1=.215, seg=14):
+    """Perna de calca com barra dobrada, centrada em x=0."""
+    b = barra or c
+    return torno([(z0 + .03, r0 - .010, r0 - .010), (z0, r0 - .008, r0 - .008), (z0 - .001, r0 + .005, r0 + .005), (z0 + .018, r0 + .005, r0 + .005),
+                  (z0 + .021, r0, r0), ((z0 + z1) / 2, (r0 + r1) / 2, (r0 + r1) / 2), (z1, r1 * .92, r1 * .92)],
+                 [b] * 4 + [c] * 2, seg)
+
+
+def quadril(c, off=0.006, w=1.0, topo=.255):
+    return torno([(.146, 0, 0), (.148, .060 * w, .050 * w), an(.155, off - .004, w), an(.172, off, w), an(.200, off, w), an(topo, off, w)], c, 20)
+
+
+# ---------- cabeca ----------
+
+H = np.array([0, 0, .80])  # centro da cabeca, referencia de angulos
+
+
+def direcao(az, el):
+    a, e = math.radians(az), math.radians(el)
+    return np.array([math.sin(a) * math.cos(e), -math.cos(a) * math.cos(e), math.sin(e)])
+
+
+def na_cabeca(f, az, el, off=0.0, c=H):
+    """Ponto a off da superficie: az 0 = frente, 90 = esquerda (+X), 180 = costas; el = altura em graus."""
+    d = direcao(az, el)
+    a, b = 0.0, 0.7
+    for _ in range(26):
+        m = (a + b) / 2
+        a, b = (m, b) if f((c + d * m)[None])[0] < off else (a, m)
+    return c + d * a
+
+
+def mecha(f, pts, n=8, c=H):
+    """Mecha grossa colada na cabeca f, por pontos (az, el, off do centro, raio)."""
+    Q = curva(pts, n)
+    return gomo([(*na_cabeca(f, a, e, o, c), max(r, .011)) for a, e, o, r in Q])
+
+
+def calota(f, off, linha, k=.022, c=H, borda=0):
+    """Couro do cabelo: a cabeca inchada em off, so' acima da linha [(az, el), ...] (az crescente, 0..360)."""
+    L = np.array(sorted(linha), float)
+    L = np.vstack([L[-1] - (360, 0), L, L[0] + (360, 0)])
+
+    def acima(P):
+        q = P - c
+        az = np.degrees(np.arctan2(q[:, 0], -q[:, 1])) % 360
+        el = np.degrees(np.arcsin(q[:, 2] / np.maximum(np.linalg.norm(q, axis=1), 1e-6)))
+        return np.radians(np.interp(az, L[:, 0], L[:, 1]) - el) * .27
+    return recorta(k, cresce(f, off), acima)
+
+
+def simetrica(pts):
+    """Linha do cabelo dada so' de 0 a 180."""
+    return [*pts, *[(360 - a, e) for a, e in pts if 0 < a < 180]]
 
 
 # ---------- jogador ----------
 # Pecas trocaveis (guarda-roupa): nos "hair_<estilo>", "top_<estilo>" e "bottom_<estilo>", filhos das
-# partes do rig com o mesmo pivo. Sao pintadas em CINZA: o jogo troca o cinza pela cor escolhida
+# partes do rig com o mesmo pivo. Pintadas em CINZA: o jogo troca o cinza pela cor escolhida
 # (0,8 = a cor; abaixo escurece; acima clareia ate' o branco). Cores nao cinzas ficam como estao.
-G_COR, G_SOMBRA, G_FUNDO, G_CLARO = '#cccccc', '#a6a6a6', '#808080', '#f2f2f2'
-G_RAIZ = '#999999'  # base do cabelo (degrade' ate' G_COR no alto)
-FITA = '#e2705a'    # elastico do cabelo
+G_COR, G_SOMBRA, G_FUNDO, G_CLARO, G_MEIO = '#cccccc', '#adadad', '#8c8c8c', '#f4f4f4', '#dedede'
+FITA = '#e2705a'
 PADRAO = {'hair_topete', 'top_listrada', 'bottom_bermuda'}  # visual inicial (contado no orcamento)
-
-# Altura (graus) da borda do cabelo a cada 15 graus, da frente para a esquerda (+X) e dando a volta.
-FRANJA = [28, 20, 27, 18, 11, 4, 8, 2, -14, -30, -25, -38, -31,
-          -38, -25, -30, -14, 2, 8, 4, 12, 22, 33, 21]
-RETA = [22, 22, 21, 18, 12, 5, 2, -4, -14, -24, -28, -31, -31,
-        -31, -28, -24, -14, -4, 2, 5, 12, 18, 21, 22]
-LADO = [26, 22, 18, 14, 10, 5, 2, -4, -14, -24, -28, -31, -31,
-        -31, -28, -24, -14, -4, 3, 9, 17, 27, 34, 32]
+PIV_CAB, PIV_CORPO = (0, 0, PESCOCO), (0, 0, QUADRIL)
 
 
-def _volta(lst, n):
-    """Reamostra a lista circular em n pontos (borda mais lisa)."""
-    m, out = len(lst), []
-    for k in range(n):
-        t = k * m / n
-        i, f = int(t), t - int(t)
-        out.append(lst[i % m] * (1 - f) + lst[(i + 1) % m] * f)
-    return out
+def cabeca_jogador():
+    """Redonda e fofa: cranio largo, bochechas cheias, queixo suave."""
+    cranio = bola((0, .004, .822), (.272, .254, .252))
+    bochecha = funde(.05, bola((.128, -.062, .706), (.142, .150, .138)), bola((-.128, -.062, .706), (.142, .150, .138)))
+    queixo = bola((0, -.060, .655), (.130, .130, .110))
+    return funde(.09, cranio, bochecha, queixo)
 
 
-def capacete(C, R, franja, n=36):
-    """Casca do cabelo: borda pela franja, grossura na borda e topo fechado."""
-    F = _volta(franja, n)
-
-    def anel(t, s):
-        vs = []
-        for j, b in enumerate(F):
-            th, a = math.radians(b + (90 - b) * t), 2 * math.pi * j / n
-            vs.append((C[0] + s * R[0] * math.cos(th) * math.sin(a),
-                       C[1] - s * R[1] * math.cos(th) * math.cos(a), C[2] + s * R[2] * math.sin(th)))
-        return vs
-
-    # primeiro anel fica dentro da cabeca: da espessura a borda
-    camadas = [(0, 0.94), (0, 1.12), (0.2, 1.12), (0.4, 1.115), (0.6, 1.11), (0.8, 1.10)]
-    vs = sum((anel(t, k) for t, k in camadas), [])
-    vs.append((C[0], C[1], C[2] + 1.10 * R[2]))
-    fs, L = [], len(camadas)
-    for j in range(n):
-        l = (j + 1) % n
-        fs += [(i * n + j, i * n + l, i * n + n + l, i * n + n + j) for i in range(L - 1)]
-        fs.append(((L - 1) * n + j, (L - 1) * n + l, L * n))
-    return poly(G_RAIZ, vs, fs, True, G_COR)
+def pinta_cabelo(P, N):
+    """Raiz mais escura embaixo, brilho suave no alto."""
+    g = .70 + .11 * np.clip((P[:, 2] - .72) / .28, 0, 1) + .045 * np.exp(-((N[:, 2] - .72) / .16) ** 2)
+    return np.repeat(g[:, None], 3, 1)
 
 
-def mecha(pts, cor=G_COR, seg=8):
-    return tubo(cor, [(p, r, r) for p, r in pts], seg, ref=(0, 1, 0))
+def cabelos(f, cab):
+    LINHA = simetrica([(0, 40), (30, 36), (55, 22), (72, 6), (84, -6), (100, -16), (125, -30), (150, -36), (180, -38)])
+    BAIXA = simetrica([(0, 40), (30, 36), (55, 20), (70, 0), (80, -20), (100, -30), (140, -38), (180, -40)])
+    M = lambda *pts, n=7: mecha(f, pts, n)
+    nuca = [M((a, -8, .012, .040), (a, -28, .012, .038), (a + d, -45, .012, .010)) for a, d in
+            ((112, -6), (135, -4), (158, -3), (180, 5), (202, 3), (225, 4), (248, 6))]
 
+    def faz(nome, fs, tris, extra=(), k=.012, sombra=.42):
+        f_ = funde(k, *fs)
+        p = [massa(G_COR, f_, tris, .009, sombra, cresce(f, -.004), pinta_cabelo, alcance=.03)]
+        parte('hair_' + nome, p + list(extra), PIV_CAB, cab)
 
-def cabelos(C, R, cab):
-    """Cinco penteados, todos filhos da cabeca (pivo igual)."""
-    piv = (0, 0, 0.565)
-    topete = [capacete(C, R, FRANJA)]
-    for m in (
-        [((-0.02, -0.05, 1.02), .065), ((0.01, -0.09, 1.080), .052), ((0.07, -0.115, 1.108), .030), ((0.125, -0.11, 1.092), 0)],
-        [((0, 0.02, 1.03), .060), ((0.02, 0, 1.090), .044), ((0.065, -0.01, 1.125), .024), ((0.115, -0.005, 1.12), 0)],
-        [((-0.03, 0.07, 1.01), .052), ((-0.045, 0.10, 1.068), .038), ((-0.085, 0.12, 1.096), .020), ((-0.125, 0.125, 1.09), 0)],
-    ):
-        topete += mecha(m)
-    part('hair_topete', topete, piv, cab)
+    def costeleta(e=-14, r=.026):
+        return [M((s * 66, 24, .014, .036), (s * 73, 6, .016, r), (s * 76, e, .010, .008)) for s in (1, -1)]
 
-    part('hair_curto', [capacete(C, R, RETA)], piv, cab)
+    # franja jogada para o lado direito dele; serve a varios penteados
+    lado = [M((38, 62, .016, .050), (30, 40, .020, .050), (8, 27, .020, .036), (-10, 22, .012, .008)),
+            M((44, 58, .014, .048), (46, 36, .018, .044), (34, 21, .018, .030), (20, 14, .010, .007)),
+            M((50, 46, .012, .044), (60, 26, .016, .038), (58, 10, .014, .024), (52, 2, .008, .006)),
+            M((20, 70, .014, .050), (-8, 48, .020, .050), (-32, 31, .018, .038), (-46, 21, .010, .008)),
+            M((0, 74, .012, .048), (-36, 50, .018, .048), (-56, 28, .016, .036), (-64, 12, .008, .008))]
+    reta = [M((a * .8, 66, .012, .044), (a, 40, .018, .040), (a * 1.02, 24, .018, .032), (a * 1.02, t, .012, .014))
+            for a, t in ((-54, 7), (-36, 11), (-18, 13), (0, 14), (18, 13), (36, 11), (54, 7))]
 
-    rabo = [capacete(C, R, LADO)]
-    rabo += mecha([((0, 0.20, 0.93), .050), ((0, 0.285, 0.905), .072), ((0, 0.335, 0.83), .082),
-                   ((0, 0.345, 0.73), .072), ((0, 0.325, 0.64), .046), ((0, 0.30, 0.59), 0)], seg=10)
-    rabo += tubo(FITA, [((0, 0.255, 0.925), .045, .045), ((0, 0.285, 0.915), .045, .045)], 10, True, True, ref=(1, 0, 0))
-    part('hair_rabo', rabo, piv, cab)
+    # 1. topete: franja curta e tres mechas grossas subindo do redemoinho
+    tuf = [gomo(curva([(.02, -.10, 1.03, .070), (-.01, -.175, 1.085, .062), (-.075, -.200, 1.120, .040), (-.130, -.180, 1.118, .013)], 8)),
+           gomo(curva([(.06, -.06, 1.04, .065), (.070, -.135, 1.105, .054), (.030, -.165, 1.155, .034), (-.030, -.160, 1.168, .013)], 8)),
+           gomo(curva([(.05, .03, 1.05, .060), (.070, -.02, 1.112, .044), (.060, -.040, 1.160, .024), (.020, -.050, 1.180, .013)], 7)),
+           gomo(curva([(-.02, .09, 1.04, .055), (-.030, .125, 1.085, .036), (-.055, .165, 1.105, .013)], 6))]
+    cur = [M((26, 58, .014, .050), (34, 38, .018, .046), (26, 25, .018, .032), (12, 19, .010, .007)),
+           M((46, 50, .012, .046), (52, 32, .016, .040), (48, 17, .014, .026), (38, 9, .008, .006)),
+           M((-8, 60, .014, .050), (-14, 40, .020, .046), (-26, 28, .018, .032), (-38, 21, .010, .007)),
+           M((-34, 56, .012, .046), (-46, 34, .016, .042), (-56, 18, .014, .026), (-62, 8, .008, .006))]
+    faz('topete', [calota(f, .026, LINHA), *cur, *tuf, *nuca, *costeleta()], 880)
 
-    coque = [capacete(C, R, LADO), ball(G_COR, (.105, .10, .095), (0, 0.10, 1.07), seg=10, rings=7, top=G_CLARO)]
-    coque += tubo(FITA, [((0, 0.075, 0.985), .07, .07), ((0, 0.085, 1.005), .07, .07)], 10, True, True, ref=(1, 0, 0))
-    part('hair_coque', coque, piv, cab)
+    # 2. curtinho: tigela macia com franja de lado
+    faz('curto', [calota(f, .030, LINHA), *lado, *nuca, *costeleta(-18, .030)], 1100)
 
-    chiq = [capacete(C, R, RETA)]
+    # 3. rabo de cavalo
+    rabo = [gomo(curva([(0, .235, .955, .045), (0, .330, .960, .070), (.010, .395, .880, .080), (.015, .405, .770, .070),
+                        (.005, .385, .670, .045), (-.015, .350, .600, .013)], 12)),
+            gomo(curva([(0, .300, .960, .050), (.050, .385, .900, .052), (.062, .400, .790, .046), (.050, .390, .700, .013)], 8)),
+            gomo(curva([(0, .300, .960, .050), (-.045, .385, .890, .052), (-.050, .405, .770, .046), (-.055, .390, .660, .013)], 8))]
+    argola = lambda c, r, e, M_: tubo(FITA, [(*(M_ @ Vector((r * math.cos(t), r * math.sin(t), 0))), e) for t in np.arange(12) * math.pi / 6], 6, 0, True)
+    faz('rabo', [calota(f, .026, LINHA), *lado, *costeleta(-26, .026), *rabo], 1250,
+        [argola(FITA, .044, .015, T(0, .262, .958) @ G('X', 82))])
+
+    # 4. coque
+    esp = [(.078 * math.sin(t) * (1 - t / 22), .055 + .078 * math.cos(t) * (1 - t / 22), 1.120 + t * .0085, .042 - t * .0012) for t in np.arange(0, 11, .55)]
+    faz('coque', [calota(f, .026, LINHA), *lado, *costeleta(-20, .024), bola((0, .055, 1.135), (.085, .085, .070)), gomo(esp)], 1250,
+        [argola(FITA, .070, .016, T(0, .050, 1.080) @ G('X', -8))], .010)
+
+    # 5. chiquinhas
+    chi = []
     for s in (1, -1):
-        chiq += mecha([((s * 0.240, 0.05, 0.90), .045), ((s * 0.300, 0.065, 0.875), .068), ((s * 0.345, 0.075, 0.80), .078),
-                       ((s * 0.355, 0.07, 0.71), .068), ((s * 0.340, 0.055, 0.64), .045), ((s * 0.320, 0.045, 0.60), 0)], seg=10)
-        chiq += tubo(FITA, [((s * 0.268, 0.058, 0.892), .042, .042), ((s * 0.292, 0.063, 0.882), .042, .042)], 10, True, True,
-                     ref=(0, 1, 0))
-    part('hair_chiquinhas', chiq, piv, cab)
+        q = [[(.265, .040, .930, .040), (.335, .050, .925, .062), (.390, .045, .850, .074), (.395, .030, .750, .060), (.370, .010, .665, .006)],
+             [(.310, .040, .930, .040), (.350, .085, .890, .050), (.375, .100, .800, .046), (.365, .100, .710, .006)]]
+        chi += [gomo(curva([(s * x, y, z, r) for x, y, z, r in l], 9)) for l in q]
+    faz('chiquinhas', [calota(f, .026, BAIXA), *reta, *chi], 1300,
+        [argola(FITA, .040, .014, T(s * .285, .043, .930) @ G('Y', 90)) for s in (1, -1)])
+
+    # 6. cacheado: nuvem de cachos
+    ca, n = [], 74
+    for i in range(n):
+        el = math.degrees(math.asin(1 - 1.62 * (i + .5) / n))
+        az = (i * 137.508) % 360
+        d = min(az, 360 - az)
+        lim = 24 if d < 42 else 24 - (d - 42) * 1.05 if d < 80 else -16 - (d - 80) * .32
+        if el < lim:
+            continue
+        r = .054 + .010 * math.sin(i * 2.4)
+        ca.append(bola(na_cabeca(f, az, el, .034), r))
+    ca += [bola(na_cabeca(f, a, e, .022), .042) for a, e in ((-48, 20), (-26, 25), (-4, 27), (18, 25), (40, 21), (62, 8), (-66, 7))]
+    faz('cacheado', [calota(f, .030, LINHA), *ca], 1500, k=.010, sombra=.5)
+
+    # 7. longo: cortina atras ate' o meio das costas e duas mechas na frente
+    lon = []
+    for x, z, y in ((-.185, .47, .120), (-.110, .42, .185), (0, .40, .210), (.110, .42, .185), (.185, .47, .120)):
+        lon.append(gomo(curva([(x * 1.05, y * .95, .84, .075), (x * 1.12, y * 1.18, .68, .078), (x * 1.02, y * 1.15, .55, .066), (x * .9, y * 1.02, z, .010)], 9)))
+    for s in (1, -1):
+        lon.append(gomo(curva([(s * .235, -.020, .90, .045), (s * .285, -.045, .78, .042), (s * .285, -.060, .64, .036), (s * .245, -.075, .52, .013)], 9)))
+        lon.append(gomo(curva([(s * .245, .050, .88, .060), (s * .285, .060, .72, .058), (s * .255, .070, .56, .046), (s * .215, .060, .47, .013)], 9)))
+    faz('longo', [calota(f, .028, BAIXA), *lado, *lon], 1500)
+
+    # 8. franjinha: chanel com franja reta
+    cha = []
+    for a in range(76, 290, 21):
+        cha.append(M((a, 40, .012, .050), (a, 5, .026, .054), (a, -22, .030, .052), (a, -40 if 90 < a < 270 else -32, .012, .022)))
+    faz('franjinha', [calota(f, .028, BAIXA), *reta, *cha], 1400)
+
+    # 9. tranca caindo na frente do ombro
+    tr = [gomo(curva([(.10, .235, .74, .050), (.215, .190, .625, .050), (.262, .060, .560, .046)], 7))]
+    tr += [bola((.268 - .006 * i + (.014 if i % 2 else -.014), -.010 - .026 * i, .540 - .030 * i), (.040 - .002 * i, .040 - .002 * i, .034)) for i in range(5)]
+    tr.append(gomo([(.240, -.135, .378, .022), (.236, -.142, .350, .026), (.230, -.150, .318, .005)]))
+    faz('tranca', [calota(f, .026, BAIXA), *lado, *tr], 1400, [argola(FITA, .020, .011, T(.241, -.130, .388) @ G('X', -14))], .009, .5)
+
+    # 10. espetado
+    es = [M((20, 60, .014, .048), (22, 38, .020, .040), (10, 22, .020, .006)), M((44, 56, .014, .046), (48, 32, .018, .036), (40, 14, .016, .006)),
+          M((-6, 60, .014, .048), (-12, 40, .020, .040), (-24, 22, .020, .006)), M((-34, 56, .014, .046), (-42, 32, .018, .036), (-52, 14, .016, .006))]
+    for az, el, L in ((0, 66, .13), (60, 60, .13), (-60, 60, .13), (120, 58, .15), (-120, 58, .15), (180, 58, .15), (90, 26, .12), (-90, 26, .12),
+                      (130, 22, .15), (-130, 22, .15), (180, 24, .16), (154, -8, .11), (-154, -8, .11), (108, -6, .09), (-108, -6, .09), (0, 89, .15)):
+        a, b = na_cabeca(f, az, el, -.01), na_cabeca(f, az, el, .02)
+        ponta = na_cabeca(f, az, el, L) + np.array([0, .02, .045])
+        es.append(gomo([(*a, .076), (*b, .066), (*ponta, .005)]))
+    faz('espetado', [calota(f, .026, LINHA), *es, *costeleta(-10)], 1350, k=.016)
+
+    # 11. moicano: lados raspados e crista
+    raspa = massa(G_COR, calota(f, .009, LINHA, .012), 420, .012, 0, cresce(f, -.004), lambda P, N: np.full((len(P), 3), .60))
+    cr = []
+    for i, (a, e, L) in enumerate(((0, 34, .075), (0, 52, .130), (0, 72, .165), (180, 86, .180), (180, 64, .175), (180, 42, .155), (180, 20, .125), (180, -2, .090), (180, -22, .055))):
+        b = na_cabeca(f, a, e, -.01)
+        t = na_cabeca(f, a, e, L)
+        cr.append(gomo([(*b, .062), (*((b + t) / 2 + np.array([0, .004, .004])), .052), (*(t + np.array([.008 * (-1) ** i, .022, .018])), .012)]))
+    p = massa(G_COR, funde(.014, *cr), 800, .009, .42, cresce(f, -.004), pinta_cabelo, alcance=.03)
+    parte('hair_moicano', [raspa, p], PIV_CAB, cab)
 
 
-def tronco(cor, aneis, seg=16):
-    return tubo(cor, aneis, seg, reto=True)
+def corpo_blusa(cores, off=.010, z0=.218, w=1.0, barra=None, gola=None, seg=22, topo=.545, abre=0.0):
+    """Tronco vestido. cores: [(ate_z, cor), ...] de baixo para cima. gola = cor do anel do pescoco."""
+    b = barra or cores[0][1]
+    e = .005 if barra else .002
+    o = off + abre
+    ans = [an(.235, off - .014, w), an(z0, o - .010, w, z0), an(z0, o + e, w, z0 - .002), an(z0 + .018, o + e, w), an(z0 + .021, o, w)]
+    cs = [G_FUNDO if len(set(np.round(cor(b), 3))) == 1 else b] + [b] * 3
+    zs = sorted({z for z in (.30, .36, .41, .445, .475, .502, .525, topo) if z <= topo and z > z0 + .03} | {z for z, _ in cores if z0 + .03 < z < topo})
+    for z in zs:
+        cs.append(next(c for lim, c in cores if z <= lim + 1e-6))
+        ans.append(an(z, off + abre * max(0, 1 - (z - z0) / .10), w))
+    ps = [torno(ans, cs, seg)]
+    if gola:
+        ps.append(torno([an(topo - .022, off - .004, w), an(topo - .018, off + .008, w), an(topo - .004, off + .008, w), an(topo, off - .010, w, topo + .002)], gola, seg))
+    return ps
 
 
-def mangas(nome, braco, aneis, punho=None):
-    """aneis: [(x, z, raio)] do ombro para a mao, com x do lado esquerdo (o direito espelha)."""
-    for s, b in ((1, braco[0]), (-1, braco[1])):
-        ps = tubo(G_COR, [((s * x, 0, z), r, r) for x, z, r in aneis], 10, cap1=punho is None)
-        if punho:
-            x, z, r = aneis[-1]
-            x0, z0, _ = aneis[-2]
-            d = Vector((x - x0, 0, z - z0)).normalized() * 0.022
-            ps += tubo(G_SOMBRA, [((s * (x - d.x), 0, z - d.z), punho, punho), ((s * (x + d.x * 0.3), 0, z + d.z * 0.3), punho, punho)],
-                       10, False, True)
-        part(nome, ps, (s * 0.130, 0, OMBRO), b)
+def botao(sup, a, z, c, r=.0085, off=.002):
+    p = np.array(sup(a, z, off))
+    q = np.array(sup(a, z, off + .01))
+    n = (q - p) / np.linalg.norm(q - p)
+    rot = Vector(n).to_track_quat('Z', 'Y').to_matrix().to_4x4()
+    return torno([(-.004, r, r), (.002, r, r), (.004, r * .7, r * .7), (.0045, 0, 0)], c, 8, T(*p) @ rot)
 
 
 def jogador():
     raiz = group('player')
-    C, R = (0, 0, 0.80), (0.265, 0.240, 0.245)
+    corpo = parte('body', [torno([(.500, .050, .046), (.600, .050, .046)], PELE, 14)], PIV_CORPO, raiz)
 
-    # corpo: so' o pescoco; blusa e calca sao pecas trocaveis
-    corpo = part('body', tronco(PELE, [an(0.50, 0.056, 0.050), an(0.585, 0.056, 0.050)], 12), (0, 0, QUADRIL), raiz)
+    f = cabeca_jogador()
+    nariz = bola((0, -.246, .730), (.021, .022, .017))
+    orelhas = []
+    for s in (1, -1):
+        fora = bola((s * .278, .012, .762), (.030, .042, .056), G('Y', s * 12) @ G('Z', s * -18))
+        orelhas.append(tira(.012, fora, bola((s * .300, -.020, .764), (.016, .024, .034))))
+    tudo = funde(.018, funde(.022, f, nariz), *orelhas)
 
-    # cabeca fechada e redonda (o cabelo cobre o alto)
-    an_c = [((0, 0, C[2] - R[2]), 0, 0)]
-    for g in (-74, -56, -38, -20, -2, 16, 34, 52, 70):
-        c, sn = math.cos(math.radians(g)), math.sin(math.radians(g))
-        an_c.append(an(C[2] + R[2] * sn, R[0] * c, R[1] * c))
-    an_c.append(((0, 0, C[2] + R[2]), 0, 0))
-    ps = tubo(PELE, an_c, 22, reto=True)
-    ps += [ico(PELE, (0.030, 0.038, 0.045), (s * 0.262, 0.01, C[2] - 0.037), smooth=True) for s in (1, -1)]
-    cab = part('head', ps, (0, 0, 0.565), corpo)
-    rosto(C, R, (0.098, -0.030, 0.058), (C, R, -0.108, 0.042), (0.168, -0.098), (0, 0, 0.565), cab)
-    cabelos(C, R, cab)
-    encaixa_cabeca(cab, (1.15, 1.11, 1.11))
+    # o que TODO cabelo cobre nao precisa de malha
+    escondida = simetrica([(0, 56), (40, 52), (70, 30), (90, 18), (125, -8), (180, -14)])
 
-    # bracos de pele inteiros (a regata mostra) + mao
-    bracos_ = []
-    for s, nome in ((1, 'armL'), (-1, 'armR')):
-        ps = tubo(PELE, [((s * 0.100, 0, 0.470), 0.036, 0.036), ((s * 0.170, 0, 0.395), 0.040, 0.040),
-                         ((s * 0.236, 0, 0.278), 0.036, 0.036)], 10)
-        ps.append(ico(PELE, 0.055, (s * 0.250, 0, 0.257), smooth=True))
-        a = part(nome, ps, (s * 0.130, 0, OMBRO), corpo)
-        if s < 0:
-            group('handR', (-0.250, -0.005, 0.252), a)
-        bracos_.append(a)
+    def pinta(P, N):
+        C = np.tile(cor(PELE), (len(P), 1))
+        n = np.exp(-(((P - (0, -.285, .728)) / (.030, .030, .024)) ** 2).sum(1))
+        o = np.clip((np.abs(P[:, 0]) - .268) / .02, 0, 1) * np.clip((-P[:, 1] + .02) / .03, 0, 1)
+        return C + (cor('#f2a48c') - C) * (.40 * n + .35 * o)[:, None]
+    cab = parte('head', [massa(PELE, tudo, 700, .0115, .16, calota(f, .06, escondida, .002), pinta, True)], PIV_CAB, corpo)
+    rosto(f, (.108, .775, .100), (None, .672, .052), (.182, .690, .050), PIV_CAB, cab)
+    cabelos(f, cab)
+
+    bra = bracos([mao(PELE, 210, ombro=.036)], corpo)
+    per = pernas([torno([(.060, .036, .036, 0, .006), (.110, .039, .039), (.200, .046, .046)], PELE, 14), *tenis('#e0644f')], raiz)
 
     # ----- blusas -----
-    baixo = [an(0.215, 0.200, 0.172), an(0.295, 0.193, 0.166)]
-    meio = [an(0.295, 0.193, 0.166), an(0.360, 0.180, 0.155)]
-    cima = [an(0.360, 0.180, 0.155), an(0.460, 0.148, 0.128), an(0.525, 0.110, 0.096), an(0.565, 0.060, 0.054)]
-    curta = [(0.100, 0.470, 0.030), (0.145, 0.422, 0.054), (0.200, 0.345, 0.060)]
-    longa = [(0.100, 0.470, 0.030), (0.145, 0.422, 0.052), (0.195, 0.350, 0.050), (0.233, 0.293, 0.046)]
+    def blusa(nome, ps, mangas=None):
+        parte('top_' + nome, ps, PIV_CORPO, corpo)
+        if mangas:
+            bracos(mangas, bra, 1, ('top_' + nome,) * 2, False)
 
-    part('top_listrada', tronco(G_COR, baixo) + tronco(G_CLARO, meio) + tronco(G_COR, cima), (0, 0, QUADRIL), corpo)
-    mangas('top_listrada', bracos_, curta)
+    curta = lambda c=G_COR, b=None: manga(c, .048, .054, -.092, b)
+    longa = lambda c=G_COR, b=G_SOMBRA, r=.0: manga(c, .048 + r, .040 + r, -.172, b, .024)
+    s0, L = no_tronco(.010), lambda a, b, n: np.linspace(a, b, n)
 
-    gola = tronco(G_COR, baixo + meio[1:] + cima[:-1])
-    gola += tronco(G_CLARO, [an(0.505, 0.128, 0.111), an(0.535, 0.120, 0.105), an(0.575, 0.072, 0.066)])
-    part('top_manga', gola, (0, 0, QUADRIL), corpo)
-    mangas('top_manga', bracos_, longa, 0.050)
+    blusa('listrada', corpo_blusa([(.280, G_COR), (.312, G_CLARO), (.350, G_COR), (.382, G_CLARO), (.6, G_COR)], barra=G_COR, gola=G_SOMBRA), [curta(G_COR, G_CLARO)])
+    blusa('manga', corpo_blusa([(.6, G_COR)], barra=G_SOMBRA, gola=G_CLARO)
+          + [massa(G_CLARO, funde(.004, *[bola(np.array(no_tronco(.010)(a, z, 0)), (r, .008, r)) for a, z, r in ((-5, .375, .020), (5, .375, .020), (0, .362, .020))]), 90, .006, 0, bola((0, 0, .37), (.10, .10, .2)))],
+          [longa()])
 
-    reg = tronco(G_COR, baixo + meio[1:] + [an(0.440, 0.155, 0.134)])
-    reg += tronco(G_CLARO, [an(0.440, 0.155, 0.134), an(0.462, 0.147, 0.127)])
-    reg += tronco(PELE, [an(0.462, 0.147, 0.127), an(0.525, 0.110, 0.096), an(0.565, 0.060, 0.054)])
-    part('top_regata', reg, (0, 0, QUADRIL), corpo)
+    # regata: cavas abertas e alcas
+    reg = corpo_blusa([(.405, G_COR), (.6, PELE)], barra=G_CLARO)
+    frente_ = pano(no_tronco(.012), L(-42, 42, 9), L(.395, .470, 5), G_COR, .006)
+    costas = pano(no_tronco(.012), L(138, 222, 9), L(.395, .470, 5), G_COR, .006)
+    alcas = [pano(no_tronco(.014), L(a - 11, a + 11, 4), L(.455, .545, 6), G_CLARO, .006) for a in (31, -31, 149, 211)]
+    debrum = [pano(no_tronco(.015), L(a - 42, a + 42, 9), L(.462, .474, 2), G_CLARO, .006) for a in (0, 180)]
+    blusa('regata', reg + [frente_, costas] + alcas + debrum)
 
-    k = 1.07
-    aneis = [(0.205, 0.200, 0.172)] + [(a[0][2], a[1], a[2]) for a in baixo[1:] + meio[1:] + cima[1:]]
-    mol = tronco(G_COR, [an(z, rx * k, ry * k) for z, rx, ry in aneis])
-    mol += tronco(G_SOMBRA, [an(0.195, 0.212, 0.183), an(0.222, 0.215, 0.186)])               # barra
-    mol.append(box(G_SOMBRA, (0.19, 0.03, 0.085), (0, -0.182, 0.295), (-6, 0, 0), bevel=0.012))  # bolso
-    mol.append(ball(G_SOMBRA, (0.150, 0.075, 0.072), (0, 0.105, 0.545), seg=10, rings=6))       # capuz
-    mol += [box(G_CLARO, (0.012, 0.012, 0.075), (s * 0.04, -0.128, 0.465), (-12, 0, 0)) for s in (1, -1)]
-    part('top_moletom', mol, (0, 0, QUADRIL), corpo)
-    mangas('top_moletom', bracos_, [(x, z, r * 1.08) for x, z, r in longa], 0.056)
+    # moletom: folgado, capuz, bolso e cordoes
+    mol = corpo_blusa([(.6, G_COR)], .020, .212, barra=G_SOMBRA, topo=.520)
+    capuz = tira(.012, bola((0, .075, .530), (.150, .105, .062)), bola((0, -.020, .575), (.115, .110, .075)))
+    mol.append(massa(G_COR, funde(.02, capuz, gomo([(math.sin(a) * .105, -.018 - math.cos(a) * .080, .508 + .012 * abs(math.sin(a)), .021) for a in np.linspace(-1.9, 1.9, 9)])), 380, .010, .35))
+    mol.append(pano(no_tronco(.026), L(-34, 34, 8), L(.232, .312, 5), G_SOMBRA))
+    mol += [tubo(G_CLARO, [(s * .034, -.112, .498, .006), (s * .040, -.138, .462, .006), (s * .042, -.152, .425, .006)], 6, 5) for s in (1, -1)]
+    mol += [torno([(-.012, 0, 0), (-.010, .009, .009), (.008, .008, .008), (.010, 0, 0)], G_CLARO, 7, T(s * .042, -.154, .420)) for s in (1, -1)]
+    blusa('moletom', mol, [longa(G_COR, G_SOMBRA, .008)])
 
-    # ----- calcas (quadril no corpo + pernas) -----
-    pernas_ = []
-    for s, nome in ((1, 'legL'), (-1, 'legR')):
-        x = s * 0.080
-        ps = tubo(PELE, [an(0.045, 0.046, 0.046, x), an(0.20, 0.050, 0.050, x)], 10, reto=True)
-        ps += tubo('#fff6e0', [an(0, 0.058, 0.078, x, -0.022), an(0.024, 0.068, 0.090, x, -0.022)], 12, cap0=True, reto=True)
-        ps += tubo('#d95f4b', [an(0.024, 0.068, 0.090, x, -0.022), an(0.078, 0.050, 0.062, x, -0.010)], 12, cap1=True, reto=True)
-        pernas_.append(part(nome, ps, (x, 0, QUADRIL), raiz))
+    # jardineira: camiseta clara listrada por baixo, peitilho e alcas na cor
+    jar = corpo_blusa([(.285, G_COR), (.6, G_CLARO)], .012, .215, barra=G_COR, gola=G_MEIO)
+    jar.append(pano(no_tronco(.018), L(-46, 46, 9), L(.275, .425, 6), G_COR))
+    jar.append(pano(no_tronco(.025), L(-22, 22, 6), L(.315, .378, 4), G_SOMBRA))
+    jar.append(pano(no_tronco(.018), L(150, 210, 7), L(.275, .380, 4), G_COR))
+    for s in (1, -1):
+        jar.append(pano(no_tronco(.020), L(s * 33 - 8, s * 33 + 8, 3), L(.400, .530, 7), G_COR))
+        jar.append(pano(no_tronco(.020), L(180 + s * 22 - 8, 180 + s * 22 + 8, 3), L(.360, .530, 7), G_COR))
+        jar.append(botao(no_tronco(.024), s * 33, .408, DESTAQUE, .011))
+    blusa('jardineira', jar, [curta(G_CLARO, G_MEIO)])
 
-    def calcas(nome, quadril_, perna):
-        part(nome, quadril_, (0, 0, QUADRIL), corpo)
+    # colete aberto sobre camiseta clara
+    col = corpo_blusa([(.6, G_CLARO)], .008, .222, gola=G_MEIO)
+    abre = lambda z: 20 + 26 * max(0, (z - .36) / .16)
+    sc = no_tronco(.018)
+    col.append(pano(lambda u, z, o: sc(abre(z) + (360 - 2 * abre(z)) * u, z, o), L(0, 1, 27), L(.226, .505, 9), G_COR))
+    for s in (1, -1):
+        col.append(pano(lambda u, z, o: sc(s * abre(z) + s * u, z, o + .004) if s > 0 else sc(s * abre(z) - (9 - u), z, o + .004), L(0, 9, 3), L(.226, .505, 9), G_SOMBRA))
+        col.append(pano(no_tronco(.024), L(s * 50 - 15, s * 50 + 15, 4), L(.250, .300, 3), G_SOMBRA))
+        col.append(botao(no_tronco(.024), s * 25, .345, DESTAQUE, .009))
+    blusa('colete', col, [curta(G_CLARO, G_MEIO)])
+
+    # social: colarinho, abotoadura e gravatinha
+    so = corpo_blusa([(.6, G_COR)], .010, .218)
+    so.append(pano(no_tronco(.014), L(-7, 7, 3), L(.222, .500, 8), G_CLARO))
+    so += [botao(no_tronco(.015), 0, z, ESCURO, .0065) for z in (.245, .295, .345)]
+    sg = no_tronco(.018)
+    for s in (1, -1):
+        so.append(pano(lambda u, v, o: sg(s * (4 + u * 100), .505 + .032 * v - .040 * max(0, 1 - u * 3.2) * (1 - v), o + .010 * (1 - v)), L(0, 1, 9) if s > 0 else L(1, 0, 9), L(0, 1, 3), G_CLARO))
+    so.append(pano(lambda u, z, o: no_tronco(.024)(u * np.interp(z, [.375, .395, .480], [2, 10, 5]), z, o), L(-1, 1, 5), L(.375, .485, 6), FITA))
+    so.append(massa(FITA, bola((0, -.092, .490), (.017, .014, .015)), 50, .006, 0))
+    so.append(pano(no_tronco(.015), L(28, 56, 4), L(.375, .425, 3), G_MEIO))
+    blusa('social', so, [longa(G_COR, G_CLARO)])
+
+    # vestido: cintura marcada e saia rodada com babado
+    ve = [torno([an(.30, .004), an(.310, .010), an(.345, .008), an(.39, .010), an(.42, .010), an(.445, .010), an(.470, .010), an(.495, .010), an(.518, .010), an(.545, .010)], G_COR, 28)]
+    ve.append(torno([an(.306, .008), an(.308, .018), an(.330, .018), an(.332, .008)], G_CLARO, 28))
+    ve.append(torno([an(.17, .010, 1, .200), (.128, .190, .170), (.118, .218, .196), (.115, .224, .202), (.121, .227, .205), (.140, .222, .200), (.143, .216, .194), (.18, .203, .180), (.22, .188, .164), (.265, .172, .150), an(.312, .010)],
+                    [G_FUNDO, G_FUNDO, G_CLARO, G_CLARO, G_CLARO, G_CLARO, G_COR, G_COR, G_COR, G_COR], 32))
+    gol = no_tronco(.020)
+    for s in (1, -1):
+        ve.append(pano(lambda u, v, o: gol(s * (3 + u * 172), .492 + .040 * v - .012 * math.sin(math.pi * min(1, u * 2.6)) * (1 - v), o + .012 * (1 - v)), L(0, 1, 12) if s > 0 else L(1, 0, 12), L(0, 1, 3), G_CLARO))
+    laco = funde(.006, bola((.026, 0, 0), (.026, .012, .018), G('Y', -14)), bola((-.026, 0, 0), (.026, .012, .018), G('Y', 14)), bola((0, -.004, 0), (.011, .013, .012)))
+    ve.append(massa(FITA, lambda P: laco(P - (0, -.112, .486)), 150, .006, .3, alcance=.015))
+    bufante = torno([(-.075, .032, .032), (-.080, .042, .042), (-.070, .044, .044), (-.060, .043, .043), (-.045, .060, .060), (-.015, .066, .066), (.015, .062, .062), (.040, .044, .044), (.056, 0, 0)],
+                    [G_CLARO] * 3 + [G_COR] * 5, 16)
+    blusa('vestido', ve, [bufante])
+
+    # ----- parte de baixo (quadril no corpo + pernas) -----
+    def calcas(nome, q, perna=None):
+        parte('bottom_' + nome, q, PIV_CORPO, corpo)
         if perna:
-            for s, p in ((1, pernas_[0]), (-1, pernas_[1])):
-                part(nome, perna(s * 0.080), (s * 0.080, 0, QUADRIL), p)
+            pernas(perna, per, ('bottom_' + nome,) * 2)
 
-    calcas('bottom_bermuda', quadril(G_COR, 16),
-           lambda x: tubo(G_COR, [an(0.095, 0.070, 0.072, x), an(0.20, 0.066, 0.068, x)], 10, cap0=True, reto=True))
-    calcas('bottom_calca', quadril(G_COR, 16),
-           lambda x: tubo(G_COR, [an(0.052, 0.064, 0.068, x), an(0.13, 0.065, 0.068, x), an(0.20, 0.066, 0.068, x)], 10,
-                          cap0=True, reto=True)
-           + tubo(G_SOMBRA, [an(0.050, 0.067, 0.071, x), an(0.074, 0.067, 0.071, x)], 10, reto=True))
-    saia = tubo(G_COR, [an(0.105, 0.252, 0.224), an(0.160, 0.226, 0.198), an(0.215, 0.196, 0.169), an(0.240, 0.190, 0.163)],
-                16, reto=True)
-    saia += tubo(G_FUNDO, [an(0.112, 0.246, 0.218), an(0.112, 0, 0)], 16, reto=True)  # forro (visto de baixo)
-    saia += tubo(G_CLARO, [an(0.100, 0.256, 0.228), an(0.118, 0.250, 0.222)], 16, reto=True)  # barra
-    calcas('bottom_saia', saia, None)
+    calcas('bermuda', [quadril(G_COR)], [cano(G_COR, .100, .062, .066, G_SOMBRA)])
+    calcas('calca', [quadril(G_COR)], [cano(G_COR, .074, .053, .066, G_MEIO)])
+    calcas('shortinho', [quadril(G_COR), *[pano(no_tronco(.010), L(s * 38 - 11, s * 38 + 11, 4), L(.180, .225, 3), G_MEIO, .006) for s in (1, -1)]],
+           [cano(G_COR, .124, .066, .067, G_CLARO)])
+    calcas('jogger', [quadril(G_COR, .010)],
+           [torno([(.115, .046, .046), (.080, .045, .045), (.074, .048, .048), (.077, .052, .052), (.092, .052, .052), (.095, .049, .049), (.110, .064, .064), (.135, .070, .070), (.165, .069, .069), (.215, .060, .060)],
+                  [G_FUNDO] + [G_SOMBRA] * 4 + [G_COR] * 4, 16),
+            pano(lambda a, z, o: ((np.interp(z, [.10, .135, .165, .2], [.059, .072, .071, .066]) + o) * math.sin(math.radians(a)), -(np.interp(z, [.10, .135, .165, .2], [.059, .072, .071, .066]) + o) * math.cos(math.radians(a)), z), L(76, 104, 3), L(.102, .196, 5), G_CLARO, .006)])
+
+    def saia(z0, r0, meio, listra):
+        ans = [an(.165, .004, 1, .185), (z0 + .008, r0 - .016, r0 * .9 - .016), (z0 - .001, r0 - .006, r0 * .9 - .006), (z0 - .002, r0, r0 * .9), (z0 + .004, r0 + .004, r0 * .9 + .004), (z0 + .020, r0 + .001, r0 * .9 + .001)]
+        cs = [G_FUNDO, G_FUNDO] + [listra] * 3
+        for z, r in meio:
+            ans.append((z, r, r * .89))
+            cs.append(G_COR)
+        return torno(ans + [an(.235, .006), an(.262, .006), an(.270, -.006)], cs + [G_COR, G_SOMBRA, G_SOMBRA], 32)
+    calcas('saia', [quadril(G_SOMBRA, .001), saia(.112, .212, [(.150, .198), (.190, .180)], G_CLARO)])
+    calcas('saia_longa', [quadril(G_SOMBRA, .001), saia(.052, .205, [(.085, .200), (.118, .196)], G_CLARO),
+                          torno([(.116, .195, .174), (.118, .201, .179), (.128, .199, .177), (.130, .190, .170)], G_CLARO, 32)])
     return raiz
-
-
-# ---------- vizinhos ----------
-
-CV, RV = (0, 0, 0.76), (0.255, 0.230, 0.235)  # cabeca dos vizinhos
-
-
-def coelho():
-    raiz = group('coelho')
-    pelo, branco, rosa = '#f7efe2', '#fffdf8', '#f2a3a0'
-    macacao, blusa = '#8f7cc8', '#f7b3aa'
-
-    # macacao inteirico, sem emenda no quadril
-    ps = tubo(macacao, [an(0.13, 0.165, 0.142), an(0.175, 0.190, 0.164), an(0.270, 0.196, 0.169),
-                        an(0.360, 0.180, 0.155)], 14, cap0=True, reto=True)
-    ps += tubo(blusa, [an(0.360, 0.180, 0.155), an(0.460, 0.148, 0.128), an(0.525, 0.110, 0.096),
-                       an(0.565, 0.060, 0.054)], 14, reto=True)
-    ps.append(box(macacao, (0.130, 0.036, 0.095), (0, -0.145, 0.395), (-15, 0, 0)))  # peitilho
-    ps += [box(DESTAQUE, (0.020, 0.014, 0.020), (s * 0.044, -0.158, 0.420), (-15, 0, 0)) for s in (1, -1)]
-    corpo = part('body', ps, (0, 0, QUADRIL), raiz)
-
-    Cf, Rf = (0, -0.200, 0.685), (0.085, 0.045, 0.055)  # focinho
-    ps = [ball(pelo, RV, CV, seg=14, rings=8), ball(branco, Rf, Cf, seg=8, rings=4)]
-    ps.append(decal('#e9807f', Cf, Rf, 0, 0.024, 0.019, 0.013, 0.006, 0.006, n=10))
-    cab = part('head', ps, (0, 0, 0.535), corpo)
-    # o dentinho agora e' desenhado na boca (face.js)
-    rosto(CV, RV, (0.105, -0.005, 0.055), (Cf, Rf, -0.017, 0.034), (0.165, -0.078), (0, 0, 0.535), cab)
-    # uma orelha em pe', outra dobrada: marca do personagem
-    W = (0.034, 0.050, 0.052, 0.040, 0)
-    orelha('earL', [(0.075, 0, 0.955), (0.098, 0.010, 1.06), (0.118, 0.018, 1.16), (0.128, 0.020, 1.25),
-                    (0.130, 0.018, 1.32)], W, pelo, '#c9987a', rosa, cab)
-    orelha('earR', [(-0.075, 0, 0.955), (-0.100, 0.010, 1.07), (-0.140, 0.005, 1.165), (-0.205, -0.010, 1.165),
-                    (-0.255, -0.020, 1.095)], W, pelo, '#c9987a', rosa, cab)
-
-    encaixa_cabeca(cab, (1.22, 1.20, 1.20))
-
-    part('tail', [ball(branco, 0.062, (0, 0.198, 0.240), seg=7, rings=4)], (0, 0.155, 0.240), corpo)
-    bracos(blusa, pelo, pelo, corpo, False)
-    pernas(macacao, raiz, None, '#f08f86', '#fffdf8')
-    return raiz
-
-
-def raposa():
-    raiz = group('raposa')
-    pelo, creme, meia = '#e8823a', '#fff3df', '#5a3c30'
-    colete, short, lenco = '#2f858c', '#6f5140', '#fff0c9'
-
-    ps = tubo(colete, [an(0.215, 0.200, 0.172), an(0.340, 0.185, 0.159), an(0.460, 0.148, 0.128),
-                       an(0.565, 0.060, 0.054)], 14, reto=True)
-    ps += quadril(short, 14)
-    ps += tubo(lenco, [an(0.470, 0.134, 0.116), an(0.515, 0.172, 0.152), an(0.575, 0.125, 0.112)], 14, reto=True)
-    ps.append(box(lenco, (0.060, 0.034, 0.110), (0.055, -0.130, 0.435), (-14, 0, 8), top='#f0c987'))
-    corpo = part('body', ps, (0, 0, QUADRIL), raiz)
-
-    Cf, Rf = (0, -0.205, 0.690), (0.075, 0.085, 0.050)
-    ps = [ball(pelo, RV, CV, seg=14, rings=8), ball(creme, Rf, Cf, seg=8, rings=4, top=pelo)]
-    ps += [decal(creme, CV, RV, s * 0.115, -0.085, 0.085, 0.070, 0.002, 0.0, n=14) for s in (1, -1)]
-    ps.append(decal('#3a2a27', Cf, Rf, 0, 0.012, 0.022, 0.016, 0.006, 0.008, n=10))
-    cab = part('head', ps, (0, 0, 0.535), corpo)
-    rosto(CV, RV, (0.105, -0.005, 0.055), (Cf, Rf, -0.024, 0.034), (0.165, -0.080), (0, 0, 0.535), cab)
-    for s, nome in ((1, 'earL'), (-1, 'earR')):
-        orelha(nome, [(s * 0.125, 0, 0.90), (s * 0.155, 0.005, 1.00), (s * 0.180, 0.010, 1.09),
-                      (s * 0.195, 0.012, 1.16)], (0.085, 0.064, 0.034, 0), pelo, meia, creme, cab)
-
-    # rabo grande, curvado para a esquerda: aparece ate' de frente
-    encaixa_cabeca(cab, (1.22, 1.20, 1.20))
-    rabo = tubo(pelo, [((0, 0.130, 0.240), 0.032, 0.032), ((0.06, 0.235, 0.255), 0.066, 0.066),
-                       ((0.15, 0.330, 0.345), 0.086, 0.086), ((0.21, 0.360, 0.455), 0.074, 0.074),
-                       ((0.24, 0.350, 0.540), 0.046, 0.046), ((0.23, 0.330, 0.600), 0, 0)],
-                10, cor2=creme, k=3)
-    part('tail', rabo, (0, 0.145, 0.240), corpo)
-    bracos(colete, pelo, meia, corpo, False)
-    pernas(short, raiz, None, meia)
-    return raiz
-
-
-# ---------- criaturas ----------
-
-def ave(nome, e, barriga, dorso, asa, bico, pe, bico_w, cauda, crista=None):
-    """Pato e passarinho: mesma receita, medidas do pato multiplicadas por e."""
-    def v(x, y, z):
-        return Vector((x, y, z)) * e
-    raiz = group(nome)
-    corpo = part('body', [
-        ball(barriga, v(.100, .140, .085), v(0, .02, .14), seg=7, rings=4, top=dorso),
-        espeto(asa, [v(-.045, .115, .17), v(.045, .115, .17), v(.035, .130, .13), v(-.035, .130, .13)], v(*cauda)),
-    ], v(0, .02, .11), raiz)
-    C, R = v(0, -.07, .262), v(.078, .075, .075)
-    ps = [ball(dorso, R, C, seg=7, rings=4),
-          cone(bico, bico_w * e, 0, .075 * e, v(0, -.160, .250), (90, 0, 0), 5, scale=(1, .55, 1))]
-    ps += [decal('#2b201e', C, R, s * .038 * e, .014 * e, .014 * e, .019 * e, .004 * e, .003 * e, -.018 * e, 4 if crista else 5)
-           for s in (1, -1)]
-    if crista:
-        ps.append(espeto(crista, [v(-.025, -.09, .315), v(.025, -.09, .315), v(.025, -.04, .315), v(-.025, -.04, .315)],
-                         v(0, -.015, .385)))
-    part('head', ps, v(0, -.06, .20), corpo)
-    for s, l in ((1, 'L'), (-1, 'R')):
-        part('wing' + l, [octa(asa, v(s * .092, .035, .155), v(0, .085, .012), v(0, -.008, .042), v(.018, 0, 0))],
-             v(s * .088, -.02, .175), corpo)
-        x = s * .045
-        part('leg' + l, [espeto(pe, [v(x - .028, -.055, 0), v(x + .028, -.055, 0), v(x + .012, .02, 0),
-                                     v(x - .012, .02, 0)], v(x, .01, .088))], v(x, .01, .08), raiz)
-    return raiz
-
-
-def borboleta():
-    """Origem no centro do corpo (quem voa decide a altura). Asas abertas na horizontal."""
-    raiz = group('borboleta')
-    ps = tubo('#5a4038', [((0, -.062, 0), 0, 0), ((0, -.045, 0), .015, .015), ((0, 0, 0), .012, .012),
-                          ((0, .040, 0), .010, .010), ((0, .068, 0), 0, 0)], 5)
-    for s in (1, -1):
-        ps += tubo('#5a4038', [((s * .005, -.050, .006), .004, .004), ((s * .030, -.100, .030), 0, 0)], 3)
-    corpo = part('body', ps, (0, 0, 0), raiz)
-
-    cima = [(.005, -.005), (.050, -.085), (.110, -.100), (.135, -.070), (.120, -.025), (.060, .004)]
-    baixo = [(.005, .004), (.060, .005), (.100, .035), (.090, .080), (.055, .090), (.020, .050)]
-    pinta = [(.085, -.070), (.107, -.072), (.107, -.050), (.085, -.048)]
-
-    def folha(cor, pts, z, s, esc=1.0):
-        """Uma face virada para o lado do sinal de z."""
-        mx, my = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
-        vs = [(s * (mx + (x - mx) * esc), my + (y - my) * esc, z) for x, y in pts]
-        f = tuple(range(len(vs)))
-        return poly(cor, vs, [f if s * z > 0 else tuple(reversed(f))])
-
-    for s, l in ((1, 'L'), (-1, 'R')):
-        ps = []
-        for lobo, cor in ((cima, '#ff9ec4'), (baixo, '#ffc46b')):
-            for z in (1, -1):
-                ps.append(folha('#7a4a6e', lobo, z * .001, s))
-                ps.append(folha(cor, lobo, z * .004, s, 0.78))
-        ps.append(folha('#fffdf8', pinta, .007, s))
-        part('wing' + l, ps, (s * .005, 0, 0), corpo)
-    return raiz
-
-
-def caranguejo():
-    raiz = group('caranguejo')
-    casco, claro, escuro = '#e8604c', '#ff9a7a', '#c9483a'
-    C, R = (0, 0, .085), (.110, .080, .055)
-    ps = [ball('#f7b48e', R, C, seg=8, rings=4, top=casco), sorriso(BOCA, C, R, -.008, .024, .009, .0045, n=2)]
-    for s in (1, -1):
-        ps += tubo(casco, [((s * .034, -.042, .105), .009, .009), ((s * .038, -.050, .165), .008, .008)], 3)
-        ps.append(octa('#2b201e', (s * .038, -.052, .175), (.019, 0, 0), (0, .019, 0), (0, 0, .024)))
-    corpo = part('body', ps, (0, 0, .085), raiz)
-    for s, l in ((1, 'L'), (-1, 'R')):
-        part('claw' + l, [
-            octa(casco, (s * .135, -.080, .098), (s * .045, -.058, .012), (s * .030, .023, 0), (0, -.005, .030), top=claro),
-            octa(claro, (s * .128, -.118, .118), (s * -.010, -.038, .014), (s * .015, 0, 0), (0, 0, .015)),
-        ], (s * .095, -.030, .088), corpo)
-        pe = []
-        for y in (-.025, .015, .050):
-            b = [(s * .070, y - .012, .070), (s * .070, y + .012, .070), (s * .070, y + .012, .098), (s * .070, y - .012, .098)]
-            pe.append(espeto(escuro, b, (s * .160, y * 1.6, 0)))
-        part('leg' + l, pe, (s * .080, .010, .080), raiz)
-    return raiz
-
-
-# ---------- montagem ----------
-
-reset()
-FILA = [
-    (jogador(), 0.0, 2600), (coelho(), 1.1, 2200), (raposa(), 2.2, 2200),
-    (ave('pato', 1.0, '#fff0b8', '#ffd964', '#f5bd45', '#f08a3c', '#f08a3c', .040, (0, .200, .215)), 3.0, 300),
-    (borboleta(), 3.5, 300), (caranguejo(), 4.0, 300),
-    (ave('passarinho', 0.62, '#fff3df', '#5b8fd8', '#3f6fb8', '#f5b03c', '#8a5a44', .024, (0, .290, .190), '#3f6fb8'), 4.45, 300),
-]
-for raiz, x, limite in FILA:
-    raiz.location.x = x
-    n = 0
-    for o in raiz.children_recursive:
-        nome = o.name.split('.')[0]
-        if o.type == 'MESH' and (not nome.startswith(('hair_', 'top_', 'bottom_')) or nome in PADRAO):
-            o.data.calc_loop_triangles()
-            n += len(o.data.loop_triangles)
-    print(f'VISUAL INICIAL {raiz.name}: {n} triangulos')
-    if n > limite:
-        print(f'ATENCAO {raiz.name}: {n} triangulos, limite {limite}')
-bpy.context.view_layer.update()
-
-export('personagens')
-
-FILA[4][0].location.z = 0.35  # so' para a foto: borboleta voando
-bpy.context.view_layer.update()
-preview('personagens', (1600, 700), (2.2, 0, 0.6), 8, 8, 0, 5.6)
-preview('personagens_jogo', (1600, 700), (2.2, 0, 0.5), 8, 42, 0, 5.6)
-preview('jogador_frente', (900, 900), (0, 0, 0.6), 4, 8, -20, 1.45)
-preview('jogador_costas', (900, 900), (0, 0, 0.6), 4, 15, 160, 1.45)
-preview('vizinhos_perto', (1400, 900), (1.65, 0, 0.66), 5, 10, -18, 2.4)
-preview('criaturas_perto', (1400, 700), (3.75, 0, 0.22), 4, 20, -20, 2.0)

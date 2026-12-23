@@ -1,35 +1,46 @@
 // Mundo da ilha: alturas, pisos, objetos e as regras do terreno.
 // Lógica pura, sem THREE nem DOM (roda também nos testes em Node).
-import { N, LEVEL_H, cellX, cellZ, toCell, idx, inMap } from './core.js';
+import { N, KINDS, LEVEL_H, cellX, cellZ, toCell, idx, inMap } from './core.js';
+import { BUILDINGS, isBuilding } from './data/buildings.js';
 
 export const MAX_LEVEL = 3;
-const GRASS = 0, SAND = 1, PATH = 2;
-const HOUSE_W = 5, HOUSE_D = 4;
+const SAND = 1;
 const PATH_LIMIT = N * N; // máximo de células visitadas por busca
 
 // Letra do mapa -> [nível, piso]
-const LETTERS = {
-  '.': [0, SAND], a: [1, SAND], g: [1, GRASS], c: [1, PATH],
-  G: [2, GRASS], C: [2, PATH], H: [3, GRASS],
+export const LETTERS = {
+  '.': [0, 1],
+  a: [1, 1], g: [1, 0], c: [1, 2], k: [1, 3], m: [1, 4], f: [1, 5], s: [1, 6],
+  p: [1, 7], t: [1, 8], d: [1, 9], l: [1, 10], r: [1, 11],
+  G: [2, 0], C: [2, 2], K: [2, 3], M: [2, 4], F: [2, 5], P: [2, 7],
+  H: [3, 0], N: [3, 4],
 };
 
-const NEXT_KIND = { [GRASS]: PATH, [PATH]: SAND, [SAND]: GRASS };
-const BLOCKING = new Set(['house', 'tree', 'sapling', 'rock', 'sellbox', 'mailbox', 'lamp', 'fence', 'bench', 'bush']);
-const TYPES = new Set([...BLOCKING, 'sprout', 'flower_red', 'flower_yellow', 'flower_blue', 'shell']);
+const BLOCKING = new Set([...Object.keys(BUILDINGS), 'tree', 'sapling', 'rock', 'sellbox', 'mailbox', 'lamp',
+  'fence', 'bench', 'bush', 'palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate']);
+const TYPES = new Set([...BLOCKING, 'sprout', 'shell', 'flower_red', 'flower_yellow', 'flower_blue',
+  'flower_pink', 'flower_white', 'flower_purple']);
 
 const isInt = Number.isInteger;
+
+const okKinds = (t) => {
+  for (let i = 0; i < t.length; i++) if (!(parseInt(t[i], 36) < KINDS.length)) return false;
+  return true;
+};
 
 /** O mundo salvo tem o formato certo? (usado também por save.js) */
 export function validWorld(w) {
   return !!w
     && typeof w.heights === 'string' && w.heights.length === N * N && /^[0-3]+$/.test(w.heights)
-    && typeof w.kinds === 'string' && w.kinds.length === N * N && /^[0-2]+$/.test(w.kinds)
+    && typeof w.kinds === 'string' && w.kinds.length === N * N && okKinds(w.kinds)
     && Array.isArray(w.objects)
-    && w.objects.some((o) => o?.type === 'house' && houseFits(o));
+    && w.objects.some((o) => o?.type === 'house' && buildingFits(o));
 }
 
-const houseFits = (o) => isInt(o.cx) && isInt(o.cz)
-  && o.cx >= 1 && o.cz >= 1 && o.cx + HOUSE_W < N && o.cz + HOUSE_D < N - 1;
+const buildingFits = (o) => {
+  const { w, d } = BUILDINGS[o.type];
+  return isInt(o.cx) && isInt(o.cz) && o.cx >= 1 && o.cz >= 1 && o.cx + w < N && o.cz + d < N - 1;
+};
 
 export function createWorld(map, saved, events = { emit() {} }) {
   const heights = new Uint8Array(N * N);
@@ -37,6 +48,8 @@ export function createWorld(map, saved, events = { emit() {} }) {
   const objects = [];
   const byId = new Map();
   const grid = new Array(N * N).fill(null); // objeto que ocupa cada célula
+  const buildings = [];                     // { obj, def, door:{cx,cz} }
+  const reserved = new Uint8Array(N * N);   // faixa livre em frente às portas
   let nextId = 1;
 
   // ---------- consultas ----------
@@ -107,16 +120,16 @@ export function createWorld(map, saved, events = { emit() {} }) {
 
   // ---------- objetos ----------
   function cellsOf(o) {
-    if (o.type !== 'house') return [idx(o.cx, o.cz)];
-    const list = [];
-    for (let z = 0; z < HOUSE_D; z++) for (let x = 0; x < HOUSE_W; x++) list.push(idx(o.cx + x, o.cz + z));
+    if (!isBuilding(o.type)) return [idx(o.cx, o.cz)];
+    const { w, d } = BUILDINGS[o.type], list = [];
+    for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) list.push(idx(o.cx + x, o.cz + z));
     return list;
   }
 
   /** Põe o objeto na grade, completando os campos. Devolve null se não couber. */
   function insert(data) {
     if (!data || !TYPES.has(data.type) || !isInt(data.cx) || !isInt(data.cz) || !inMap(data.cx, data.cz)) return null;
-    if (data.type === 'house' && !houseFits(data)) return null;
+    if (isBuilding(data.type) && !buildingFits(data)) return null;
     const cells = cellsOf(data);
     if (cells.some((k) => grid[k])) return null;
 
@@ -133,8 +146,23 @@ export function createWorld(map, saved, events = { emit() {} }) {
     objects.push(data);
     byId.set(data.id, data);
     for (const k of cells) grid[k] = data;
+    if (isBuilding(data.type)) addBuilding(data);
     return data;
   }
+
+  function addBuilding(obj) {
+    const def = BUILDINGS[obj.type];
+    const door = { cx: obj.cx + def.porta, cz: obj.cz + def.d };
+    buildings.push({ obj, def, door });
+    if (!def.acao) return;
+    // As 3 células em frente à porta ficam livres e em terra: ninguém fica preso.
+    for (let i = -1; i <= 1; i++) {
+      const k = idx(door.cx + i, door.cz);
+      reserved[k] = 1;
+      if (heights[k] === 0) heights[k] = 1;
+    }
+  }
+  const building = (type) => buildings.find((b) => b.obj.type === type) ?? null;
 
   function add(obj) {
     const o = insert(obj);
@@ -144,7 +172,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
 
   function remove(id) {
     const o = byId.get(id);
-    if (!o) return false;
+    if (!o || isBuilding(o.type)) return false; // construção não sai do lugar
     byId.delete(id);
     objects.splice(objects.indexOf(o), 1);
     for (const k of cellsOf(o)) grid[k] = null;
@@ -161,29 +189,33 @@ export function createWorld(map, saved, events = { emit() {} }) {
   const no = (reason) => ({ ok: false, reason });
   const YES = { ok: true, reason: '' };
   const isRing = (cx, cz) => cx <= 0 || cz <= 0 || cx >= N - 1 || cz >= N - 1;
-  // As 3 células logo à frente da parede da porta.
-  const isReserved = (cx, cz) => cz === house.door.cz && Math.abs(cx - house.door.cx) <= 1;
+  const isReserved = (cx, cz) => reserved[idx(cx, cz)] === 1;
 
-  function canEdit(op, cx, cz, occupied = []) {
-    if (op !== 'raise' && op !== 'lower' && op !== 'path') return no('Ferramenta errada.');
+  /** op: 'raise' | 'lower' | 'floor' (este usa `floor`, índice em KINDS). */
+  function canEdit(op, cx, cz, occupied = [], floor = undefined) {
+    if (op !== 'raise' && op !== 'lower' && op !== 'floor') return no('Ferramenta errada.');
     if (isRing(cx, cz)) return no('O mar é fundo demais aqui.');
     const o = objectAt(cx, cz);
-    if (o?.type === 'house') return no('A casa está aqui.');
+    if (o && isBuilding(o.type)) return no(o.type === 'house' ? 'A casa está aqui.' : 'Tem uma construção aqui.');
     if (isReserved(cx, cz)) return no('A frente da porta fica livre.');
     if (o) return no('Tem algo em cima.');
     if (occupied.some((c) => c[0] === cx && c[1] === cz)) return no('Tem alguém aqui.');
     const level = h(cx, cz);
     if (op === 'raise' && level >= MAX_LEVEL) return no('Já está bem alto.');
     if (op === 'lower' && level <= 0) return no('Aqui já é água.');
-    if (op === 'path' && level <= 0) return no('Não dá para pôr piso na água.');
+    if (op === 'floor') {
+      if (level <= 0) return no('Não dá para pôr piso na água.');
+      if (!isInt(floor) || !KINDS[floor]) return no('Escolha um piso.');
+      if (kind(cx, cz) === floor) return no('Já é esse piso.');
+    }
     return YES;
   }
 
-  function edit(op, cx, cz, occupied = []) {
-    const r = canEdit(op, cx, cz, occupied);
+  function edit(op, cx, cz, occupied = [], floor = undefined) {
+    const r = canEdit(op, cx, cz, occupied, floor);
     if (!r.ok) return r;
     const k = idx(cx, cz);
-    if (op === 'path') kinds[k] = NEXT_KIND[kinds[k]];
+    if (op === 'floor') kinds[k] = floor;
     else {
       // Água que sobe (ou terra que vira água) fica com fundo de areia.
       if (heights[k] === 0 || (op === 'lower' && heights[k] === 1)) kinds[k] = SAND;
@@ -198,7 +230,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
 
   const serialize = () => ({
     heights: heights.join(''),
-    kinds: kinds.join(''),
+    kinds: Array.from(kinds, (k) => k.toString(36)).join(''), // 1 letra por célula
     objects: objects.map((o) => ({ ...o })),
   });
 
@@ -207,7 +239,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
   if (usesSave) {
     for (let i = 0; i < N * N; i++) {
       heights[i] = +saved.heights[i];
-      kinds[i] = +saved.kinds[i];
+      kinds[i] = parseInt(saved.kinds[i], 36);
     }
   } else {
     for (let cz = 0; cz < N; cz++) {
@@ -221,27 +253,22 @@ export function createWorld(map, saved, events = { emit() {} }) {
   }
 
   const list = usesSave ? saved.objects : map.objects;
-  const homeData = list.find((o) => o?.type === 'house' && houseFits(o));
+  const homeData = list.find((o) => o?.type === 'house' && buildingFits(o));
   if (!homeData) throw new Error('O mapa precisa de uma casa.');
   const home = insert({ ...homeData });
   const house = {
-    cx: home.cx, cz: home.cz, w: HOUSE_W, d: HOUSE_D,
-    door: { cx: home.cx + Math.floor(HOUSE_W / 2), cz: home.cz + HOUSE_D },
+    cx: home.cx, cz: home.cz, w: BUILDINGS.house.w, d: BUILDINGS.house.d,
+    door: { ...buildings[0].door },
   };
-  // A frente da porta é sempre terra: é o lugar seguro do jogo.
-  for (let i = -1; i <= 1; i++) {
-    const k = idx(house.door.cx + i, house.door.cz);
-    if (heights[k] === 0) heights[k] = 1;
-  }
-  for (const o of list) {
-    if (!o || o === homeData || o.type === 'house') continue;
-    if (h(o.cx, o.cz) > 0) insert({ ...o }); // ignora o que ficou na água ou sobreposto
-  }
+  // Construções primeiro (têm prioridade no espaço); depois o resto, menos o que ficou na água ou sobreposto.
+  const isOther = (o) => o && o !== homeData && o.type !== 'house';
+  for (const o of list) if (isOther(o) && isBuilding(o.type)) insert({ ...o });
+  for (const o of list) if (isOther(o) && !isBuilding(o.type) && h(o.cx, o.cz) > 0) insert({ ...o });
 
   const spawn = { ...map.spawn, x: cellX(map.spawn.cx), z: cellZ(map.spawn.cz) };
 
   return {
-    heights, kinds, objects, house, spawn, points: map.points ?? {},
+    heights, kinds, objects, house, buildings, building, spawn, points: map.points ?? {},
     h, kind, topY, groundY, objectAt, blocked, canStep, canEdit, edit, canPlace,
     add, remove, change, find, path, serialize,
   };

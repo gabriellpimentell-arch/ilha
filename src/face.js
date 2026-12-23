@@ -1,45 +1,40 @@
-// Rosto em sprite: olhos, boca e bochechas são desenhos num atlas (canvas), colados em
+// Rosto em sprite: olhos (com sobrancelha), boca e bochechas são desenhos num atlas (canvas), colados em
 // adesivos da cabeça (malha "face" do GLB). Trocar a expressão = trocar o UV dos adesivos.
-import { CanvasTexture, MeshLambertMaterial, SRGBColorSpace } from 'three';
+// O jogador tem um atlas só dele, redesenhado ao trocar o estilo; os vizinhos dividem outro.
+import { CanvasTexture, Color, MeshLambertMaterial, SRGBColorSpace } from 'three';
 import { curve } from './material.js';
 
-const CELL = 128, COLS = 8, ROWS = 4;
-
-// Quadros de cada linha do atlas. mirror: o olho direito usa o desenho espelhado.
 export const EYES = ['aberto', 'meio', 'fechado', 'feliz', 'surpreso', 'triste'];
 export const MOUTHS = ['sorriso', 'aberta', 'aberta2', 'risada', 'o', 'reta', 'triste'];
 export const CHEEKS = ['normal', 'forte', 'nada'];
-const EYE_MIRROR = new Set(['triste']);
-const ROW = { olho: 0, boca: 1, bocaDente: 2, bochecha: 3 };
+export const EYE_STYLES = ['redondo', 'brilhante', 'gatinho', 'sonolento', 'pontinho', 'estrela', 'cilios', 'sereno'];
+const DEFAULT_COLOR = '#6b4030';
+
+// Olhos dos vizinhos: [estilo, cor] de cada linha do atlas deles e a linha de cada modelo.
+const NPC_EYES = [['redondo', '#6b4030'], ['gatinho', '#4f9a63'], ['sonolento', '#5a3a2c'], ['cilios', '#5a6fae']];
+const NPC_ROW = { gato: 1, capivara: 2, urso: 0, ovelha: 3, cachorra: 3, coruja: 0 };
 
 // Vagas dos adesivos (igual a VAGA em blender/personagens.py).
-const OLHO_L = 0, OLHO_R = 1, BOCA = 2, BOCHECHA_L = 3, BOCHECHA_R = 4;
+const BOCHECHA_L = 3; // 0 e 1 olhos, 2 boca, 3 e 4 bochechas
 
-const ESCURO = '#2b201e', IRIS = '#7a5040', TRACO = '#3a2a27';
-const LABIO = '#9c4a3e', GOELA = '#7a2e2a', LINGUA = '#f08a8a', BLUSH = '#f39a8e';
+const ESCURO = '#2b201e', TRACO = '#3a2a27', PELO = 'rgba(92,62,50,0.9)';
+const LABIO = '#a04c40', GOELA = '#7a2e2a', LINGUA = '#f08a8a';
 
-// ---------- desenho do atlas ----------
-function eyeShape(g, cx, cy, rx, ry) {
+// ---------- desenho: cada quadro numa folha de 256x256 ----------
+// Olho ESQUERDO do personagem: canto de fora à direita. O direito sai espelhado (m = -1),
+// menos os brilhos, que ficam do mesmo lado nos dois.
+const X = 128, Y = 160;
+const tone = (hex, k) => { // k < 0 escurece, k > 0 clareia (em sRGB)
+  const c = new Color(hex).convertLinearToSRGB(), t = k < 0 ? 0 : 1, a = Math.abs(k);
+  const f = (v) => Math.round((v + (t - v) * a) * 255);
+  return `rgb(${f(c.r)},${f(c.g)},${f(c.b)})`;
+};
+function oval(g, cx, cy, rx, ry, fill, rot = 0) {
   g.beginPath();
-  g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  g.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
+  if (fill) { g.fillStyle = fill; g.fill(); }
 }
-function openEye(g, cx, cy, k = 1) {
-  const rx = 37 * k, ry = 54 * k;
-  const grad = g.createLinearGradient(0, cy - ry, 0, cy + ry);
-  grad.addColorStop(0, ESCURO);
-  grad.addColorStop(0.55, '#4a3029');
-  grad.addColorStop(1, IRIS);
-  eyeShape(g, cx, cy, rx, ry);
-  g.fillStyle = grad;
-  g.fill();
-  // brilhos (do mesmo lado nos dois olhos)
-  g.fillStyle = '#ffffff';
-  eyeShape(g, cx + 11 * k, cy - 21 * k, 12 * k, 16 * k);
-  g.fill();
-  eyeShape(g, cx - 11 * k, cy + 23 * k, 7 * k, 8 * k);
-  g.fill();
-}
-function arc(g, x0, y0, xm, ym, x1, y1, w = 8, color = TRACO) {
+function arc(g, x0, y0, xm, ym, x1, y1, w = 12, color = TRACO) {
   g.beginPath();
   g.moveTo(x0, y0);
   g.quadraticCurveTo(xm, ym, x1, y1);
@@ -48,159 +43,356 @@ function arc(g, x0, y0, xm, ym, x1, y1, w = 8, color = TRACO) {
   g.strokeStyle = color;
   g.stroke();
 }
+/** Traço que afina na ponta (cílio, rabinho do gatinho). */
+function lash(g, x0, y0, xm, ym, x1, y1, w) {
+  g.beginPath();
+  g.moveTo(x0 - w * 0.5, y0 - w * 0.4);
+  g.quadraticCurveTo(xm, ym - w * 0.5, x1, y1);
+  g.quadraticCurveTo(xm + w * 0.5, ym + w * 0.6, x0 + w * 0.3, y0 + w * 0.6);
+  g.closePath();
+  g.fillStyle = TRACO;
+  g.fill();
+}
+function star(g, cx, cy, r, fill, n = 5, inner = 0.45) {
+  g.beginPath();
+  for (let i = 0; i < n * 2; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / n, q = i % 2 ? r * inner : r;
+    g.lineTo(cx + Math.cos(a) * q, cy + Math.sin(a) * q);
+  }
+  g.closePath();
+  g.fillStyle = fill;
+  g.strokeStyle = fill;
+  g.lineJoin = 'round';
+  g.lineWidth = r * 0.22;
+  g.fill();
+  g.stroke();
+}
+function vgrad(g, y0, y1, ...stops) {
+  const q = g.createLinearGradient(0, y0, 0, y1);
+  stops.forEach(([t, c]) => q.addColorStop(t, c));
+  return q;
+}
+/** Íris da cor escolhida: escura em cima, clara embaixo, com pupila. */
+function iris(g, cx, cy, rx, ry, color, pupil = 0.5) {
+  oval(g, cx, cy, rx, ry, vgrad(g, cy - ry, cy + ry, [0, tone(color, -0.62)], [0.45, tone(color, -0.18)], [1, tone(color, 0.42)]));
+  if (pupil) oval(g, cx, cy - ry * 0.06, rx * pupil, ry * pupil, tone(color, -0.8));
+}
 
-const drawEye = {
-  aberto: (g, cx, cy) => openEye(g, cx, cy),
-  meio(g, cx, cy) { // esforço: pálpebra desce até o meio
+// Olho aberto de cada estilo. o = { color, m }.
+const OPEN = {
+  redondo(g, { color, m }) {
+    oval(g, X, Y, 47, 66, ESCURO);
+    oval(g, X, Y + 3, 41, 59, vgrad(g, Y - 56, Y + 62, [0, ESCURO], [0.42, tone(color, -0.55)], [1, tone(color, 0.18)]));
+    oval(g, X, Y - 2, 21, 31, ESCURO);
+    oval(g, X + 15 * m, Y - 27, 15, 20, '#fff');
+    oval(g, X - 16 * m, Y + 31, 8, 10, 'rgba(255,255,255,0.9)');
+  },
+  brilhante(g, { color, m }) {
+    oval(g, X, Y, 56, 70, ESCURO);
+    iris(g, X, Y + 5, 49, 61, color, 0.46);
+    oval(g, X, Y + 44, 30, 15, tone(color, 0.62));
+    oval(g, X + 19 * m, Y - 30, 20, 24, '#fff');
+    oval(g, X - 24 * m, Y + 20, 11, 13, '#fff');
+    oval(g, X + 25 * m, Y + 26, 6, 7, 'rgba(255,255,255,0.9)');
+    arc(g, X - 52, Y - 38, X, Y - 98, X + 54, Y - 36, 12);
+  },
+  gatinho(g, { color, m }) {
+    const shape = () => {
+      g.beginPath();
+      g.moveTo(X - 58, Y + 24);
+      g.quadraticCurveTo(X - 40, Y - 52, X + 20, Y - 50);
+      g.quadraticCurveTo(X + 52, Y - 46, X + 62, Y - 26);
+      g.quadraticCurveTo(X + 52, Y + 50, X - 4, Y + 52);
+      g.quadraticCurveTo(X - 42, Y + 50, X - 58, Y + 24);
+      g.closePath();
+    };
+    shape();
+    g.fillStyle = '#fffaf0';
+    g.fill();
     g.save();
-    g.beginPath();
-    g.rect(cx - 50, cy - 8, 100, 80);
     g.clip();
-    openEye(g, cx, cy);
+    oval(g, X + 2, Y, 44, 56, vgrad(g, Y - 56, Y + 56, [0, tone(color, -0.5)], [0.5, color], [1, tone(color, 0.5)]));
+    oval(g, X + 2, Y, 14, 44, ESCURO);
     g.restore();
-    arc(g, cx - 40, cy - 4, cx, cy - 16, cx + 40, cy - 4, 7);
-  },
-  fechado: (g, cx, cy) => arc(g, cx - 36, cy - 2, cx, cy + 30, cx + 36, cy - 2), // ‿
-  feliz: (g, cx, cy) => arc(g, cx - 36, cy + 12, cx, cy - 34, cx + 36, cy + 12), // ∩
-  surpreso(g, cx, cy) {
-    eyeShape(g, cx, cy, 36, 50);
-    g.fillStyle = '#fffaf2';
-    g.fill();
-    g.lineWidth = 5;
-    g.strokeStyle = TRACO;
-    g.stroke();
-    eyeShape(g, cx, cy + 4, 15, 19);
-    g.fillStyle = ESCURO;
-    g.fill();
-    eyeShape(g, cx + 5, cy - 3, 5, 6);
-    g.fillStyle = '#ffffff';
-    g.fill();
-  },
-  triste(g, cx, cy) { // canto de fora (direita do desenho) caído
-    g.save();
+    oval(g, X + 2 + 18 * m, Y - 22, 12, 15, '#fff');
+    oval(g, X + 2 - 18 * m, Y + 24, 6, 7, 'rgba(255,255,255,0.9)');
+    arc(g, X - 58, Y + 24, X - 42, Y + 50, X - 4, Y + 52, 4);
+    // delineado que sobe para fora
     g.beginPath();
-    g.moveTo(cx - 60, cy - 36);
-    g.lineTo(cx + 60, cy - 4);
-    g.lineTo(cx + 60, cy + 70);
-    g.lineTo(cx - 60, cy + 70);
+    g.moveTo(X - 62, Y + 28);
+    g.quadraticCurveTo(X - 42, Y - 56, X + 20, Y - 55);
+    g.quadraticCurveTo(X + 56, Y - 54, X + 94, Y - 64);
+    g.quadraticCurveTo(X + 82, Y - 32, X + 58, Y - 20);
+    g.quadraticCurveTo(X + 46, Y - 40, X + 18, Y - 40);
+    g.quadraticCurveTo(X - 34, Y - 38, X - 62, Y + 28);
     g.closePath();
+    g.fillStyle = TRACO;
+    g.fill();
+  },
+  sonolento(g, { color, m }) {
+    g.save();
+    g.beginPath();
+    g.rect(X - 80, Y - 12, 160, 110);
     g.clip();
-    openEye(g, cx, cy + 4, 0.92);
+    oval(g, X, Y + 2, 50, 58, ESCURO);
+    iris(g, X, Y + 5, 43, 50, color, 0.5);
     g.restore();
-    arc(g, cx - 38, cy - 30, cx, cy - 26, cx + 38, cy - 9, 6);
+    oval(g, X + 17 * m, Y + 6, 11, 10, '#fff');
+    oval(g, X - 16 * m, Y + 34, 6, 6, 'rgba(255,255,255,0.85)');
+    arc(g, X - 58, Y - 6, X, Y - 22, X + 60, Y - 2, 14);
+    arc(g, X - 34, Y - 36, X, Y - 46, X + 36, Y - 34, 6, 'rgba(92,62,50,0.55)'); // dobra da pálpebra
+  },
+  pontinho(g, { color, m }) {
+    oval(g, X, Y + 4, 29, 37, tone(color, -0.52));
+    oval(g, X + 9 * m, Y - 9, 9, 11, '#fff');
+  },
+  estrela(g, { color, m }) {
+    oval(g, X, Y, 55, 67, ESCURO);
+    iris(g, X, Y + 4, 48, 59, color, 0);
+    star(g, X, Y + 6, 34, '#fff3b0');
+    oval(g, X + 25 * m, Y - 36, 11, 13, '#fff');
+    oval(g, X - 28 * m, Y + 34, 6, 7, 'rgba(255,255,255,0.9)');
+  },
+  cilios(g, o) {
+    lash(g, X + 26, Y - 52, X + 48, Y - 66, X + 60, Y - 88, 14);
+    lash(g, X + 38, Y - 38, X + 64, Y - 44, X + 82, Y - 60, 14);
+    lash(g, X + 44, Y - 20, X + 70, Y - 18, X + 90, Y - 28, 13);
+    OPEN.redondo(g, o);
+    arc(g, X - 44, Y - 28, X - 20, Y - 76, X + 14, Y - 66, 10);
+    arc(g, X + 14, Y - 66, X + 40, Y - 56, X + 48, Y - 22, 12);
+  },
+  sereno(g, { color, m }) {
+    oval(g, X, Y + 2, 58, 52, '#fffaf0');
+    g.save();
+    g.clip();
+    iris(g, X, Y + 2, 36, 46, color, 0.5);
+    g.fillStyle = 'rgba(58,42,39,0.18)';
+    g.fillRect(X - 70, Y - 60, 140, 34);
+    g.restore();
+    oval(g, X + 13 * m, Y - 16, 11, 13, '#fff');
+    oval(g, X - 12 * m, Y + 22, 6, 6, 'rgba(255,255,255,0.9)');
+    arc(g, X - 60, Y - 2, X - 48, Y - 58, X + 2, Y - 54, 11);
+    arc(g, X + 2, Y - 54, X + 48, Y - 52, X + 64, Y - 8, 13);
+    arc(g, X - 34, Y + 50, X, Y + 60, X + 34, Y + 50, 4, 'rgba(92,62,50,0.6)');
   },
 };
+// Largura dos traços de olho fechado de cada estilo.
+const WIDE = { pontinho: 36, redondo: 48, sonolento: 54 };
 
-/** Desenha a boca e devolve o y do centro da borda de cima (para o dentinho). */
+function brow(g, eyes) {
+  const [y0, c, y1] = {
+    aberto: [56, 34, 66], meio: [60, 40, 68], fechado: [60, 40, 70],
+    feliz: [54, 24, 54], surpreso: [48, 14, 48], triste: [44, 42, 74],
+  }[eyes];
+  arc(g, X - 40, y0, X + 2, c, X + 46, y1, 11, PELO);
+}
+function outerLashes(g, y, up) {
+  lash(g, X + 38, y, X + 58, y + 6 * up, X + 76, y + 20 * up, 11);
+  lash(g, X + 26, y + 12, X + 44, y + 12 + 14 * up, X + 56, y + 12 + 30 * up, 11);
+}
+const EYE = {
+  aberto: (g, style, o) => OPEN[style](g, o),
+  meio(g, style, o) { // pálpebra desce até o meio
+    if (style === 'sonolento') { arc(g, X - 54, Y + 14, X, Y + 34, X + 56, Y + 14, 14); return; }
+    const w = WIDE[style] ?? 54;
+    g.save();
+    g.beginPath();
+    g.rect(0, Y - 8, 256, 120);
+    g.clip();
+    OPEN[style](g, o);
+    g.restore();
+    arc(g, X - w - 4, Y - 2, X, Y - 20, X + w + 4, Y - 2, 12);
+    if (style === 'gatinho') lash(g, X + 52, Y - 4, X + 74, Y - 8, X + 92, Y - 24, 13);
+    if (style === 'cilios') outerLashes(g, Y - 6, -0.7);
+  },
+  fechado(g, style) { // ‿
+    const w = WIDE[style] ?? 54;
+    arc(g, X - w, Y, X, Y + w * 0.8, X + w, Y, 13);
+    if (style === 'cilios') outerLashes(g, Y + 8, 0.9);
+    if (style === 'gatinho') lash(g, X + w - 4, Y + 2, X + w + 18, Y - 4, X + w + 34, Y - 18, 13);
+  },
+  feliz(g, style) { // ∩
+    const w = WIDE[style] ?? 54;
+    arc(g, X - w, Y + 22, X, Y - w * 1.05, X + w, Y + 22, 14);
+    if (style === 'cilios') outerLashes(g, Y - 6, -0.9);
+    if (style === 'gatinho') lash(g, X + w - 6, Y + 14, X + w + 16, Y + 6, X + w + 32, Y - 10, 13);
+  },
+  surpreso(g, style, o) {
+    if (style === 'pontinho') { oval(g, X, Y, 24, 30, tone(o.color, -0.52)); oval(g, X + 7 * o.m, Y - 11, 7, 9, '#fff'); return; }
+    oval(g, X, Y, 54, 66, '#fffaf2');
+    g.lineWidth = 9;
+    g.strokeStyle = TRACO;
+    g.stroke();
+    if (style === 'gatinho') oval(g, X, Y + 4, 10, 30, ESCURO);
+    else { iris(g, X, Y + 4, 25, 31, o.color, 0.55); if (style === 'estrela') star(g, X, Y + 5, 15, '#fff3b0'); }
+    oval(g, X + 9 * o.m, Y - 9, 8, 10, '#fff');
+    if (style === 'cilios') { lash(g, X + 36, Y - 48, X + 54, Y - 60, X + 66, Y - 78, 12); lash(g, X + 48, Y - 28, X + 70, Y - 34, X + 86, Y - 46, 12); }
+  },
+  triste(g, style, o) { // canto de fora caído
+    const top = style === 'sonolento' ? 12 : 0;
+    g.save();
+    g.beginPath();
+    g.moveTo(0, Y - 62 + top);
+    g.lineTo(256, Y + 4 + top);
+    g.lineTo(256, 256);
+    g.lineTo(0, 256);
+    g.closePath();
+    g.clip();
+    g.translate(X, Y + 6);
+    g.scale(0.94, 0.94);
+    g.translate(-X, -Y);
+    OPEN[style](g, o);
+    g.restore();
+    if (style !== 'pontinho') arc(g, X - 48, Y - 42 + top, X + 6, Y - 42 + top, X + 54, Y - 12 + top, 11);
+    oval(g, X - 14 * o.m, Y + 46, 9, 7, 'rgba(255,255,255,0.75)'); // olho marejado
+  },
+};
+function drawEye(g, style, color, eyes, m) {
+  g.save();
+  if (m < 0) { g.translate(256, 0); g.scale(-1, 1); }
+  EYE[eyes](g, style, { color, m });
+  brow(g, eyes);
+  g.restore();
+}
+
+/** Boca aberta; devolve o y do centro da borda de cima (para o dentinho). */
 function openMouth(g, cx, cy, w, h, top = 0, tongue = true) {
   g.beginPath();
   g.moveTo(cx - w, cy);
   g.quadraticCurveTo(cx, cy - top, cx + w, cy);
-  g.quadraticCurveTo(cx + w * 0.9, cy + h, cx, cy + h);
-  g.quadraticCurveTo(cx - w * 0.9, cy + h, cx - w, cy);
+  g.bezierCurveTo(cx + w * 0.98, cy + h * 0.75, cx + w * 0.55, cy + h, cx, cy + h);
+  g.bezierCurveTo(cx - w * 0.55, cy + h, cx - w * 0.98, cy + h * 0.75, cx - w, cy);
   g.closePath();
   g.fillStyle = GOELA;
   g.fill();
   if (tongue) {
     g.save();
     g.clip();
-    eyeShape(g, cx, cy + h * 0.95, w * 0.62, h * 0.48);
-    g.fillStyle = LINGUA;
-    g.fill();
+    oval(g, cx, cy + h * 1.0, w * 0.66, h * 0.48, LINGUA);
     g.restore();
   }
-  g.lineWidth = 4;
+  g.lineWidth = 8;
   g.lineJoin = 'round';
   g.strokeStyle = '#6b2a25';
   g.stroke();
   return cy - top / 2;
 }
-const drawMouth = {
-  sorriso(g, cx, cy) { arc(g, cx - 40, cy - 6, cx, cy + 20, cx + 40, cy - 6, 7, LABIO); return cy + 7; },
-  aberta: (g, cx, cy) => openMouth(g, cx, cy - 8, 26, 30),
-  aberta2: (g, cx, cy) => openMouth(g, cx, cy - 14, 32, 44),
-  risada: (g, cx, cy) => openMouth(g, cx, cy - 12, 42, 40, 10),
+const MOUTH = {
+  sorriso(g, cx, cy) { arc(g, cx - 66, cy - 12, cx, cy + 42, cx + 66, cy - 12, 13, LABIO); return cy + 14; },
+  aberta: (g, cx, cy) => openMouth(g, cx, cy - 18, 50, 58),
+  aberta2: (g, cx, cy) => openMouth(g, cx, cy - 30, 60, 90),
+  risada: (g, cx, cy) => openMouth(g, cx, cy - 26, 82, 82, 18),
   o(g, cx, cy) {
-    eyeShape(g, cx, cy + 4, 14, 18);
-    g.fillStyle = GOELA;
-    g.fill();
-    g.lineWidth = 4;
+    oval(g, cx, cy + 8, 27, 35, GOELA);
+    g.lineWidth = 8;
     g.strokeStyle = '#6b2a25';
     g.stroke();
-    return cy - 14;
+    return cy - 27;
   },
-  reta(g, cx, cy) { arc(g, cx - 24, cy + 4, cx, cy + 6, cx + 24, cy + 4, 7, LABIO); return cy + 5; },
-  triste(g, cx, cy) { arc(g, cx - 28, cy + 14, cx, cy - 10, cx + 28, cy + 14, 7, LABIO); return cy + 2; },
+  reta(g, cx, cy) { arc(g, cx - 44, cy + 8, cx, cy + 12, cx + 44, cy + 8, 13, LABIO); return cy + 10; },
+  triste(g, cx, cy) { arc(g, cx - 50, cy + 28, cx, cy - 22, cx + 50, cy + 28, 13, LABIO); return cy + 3; },
 };
 function tooth(g, cx, y) {
   g.beginPath();
-  g.roundRect(cx - 9, y + 1, 18, 19, [2, 2, 6, 6]);
+  g.roundRect(cx - 17, y + 2, 34, 34, [4, 4, 11, 11]);
   g.fillStyle = '#ffffff';
   g.fill();
-  g.lineWidth = 2.5;
+  g.lineWidth = 5;
   g.strokeStyle = '#d9c7bd';
   g.stroke();
 }
-
-function blush(g, cx, cy, a) {
-  const r = g.createRadialGradient(cx, cy, 4, cx, cy, 46);
-  r.addColorStop(0, `rgba(243,154,142,${a})`);
-  r.addColorStop(0.6, `rgba(243,154,142,${a * 0.75})`);
-  r.addColorStop(1, 'rgba(243,154,142,0)');
+function blush(g, a) {
+  const r = g.createRadialGradient(X, X, 8, X, X, 104);
+  r.addColorStop(0, `rgba(245,138,128,${a})`);
+  r.addColorStop(0.55, `rgba(245,138,128,${a * 0.7})`);
+  r.addColorStop(1, 'rgba(245,138,128,0)');
   g.save();
-  g.translate(cx, cy);
-  g.scale(1, 0.68);
-  g.translate(-cx, -cy);
+  g.translate(0, 40);
+  g.scale(1, 0.69);
   g.fillStyle = r;
-  g.fillRect(cx - 50, cy - 50, 100, 100);
+  g.fillRect(16, 16, 224, 224);
   g.restore();
 }
-const drawCheek = {
-  normal: (g, cx, cy) => blush(g, cx, cy, 0.85),
-  forte(g, cx, cy) {
-    blush(g, cx, cy, 1);
-    for (const dx of [-18, 0, 18]) arc(g, cx + dx - 6, cy + 9, cx + dx, cy, cx + dx + 6, cy - 9, 4, '#e2705a');
+const CHEEK = {
+  normal: (g) => blush(g, 0.62),
+  forte(g) {
+    blush(g, 0.95);
+    for (const dx of [-38, 0, 38]) arc(g, X + dx - 10, X + 16, X + dx, X, X + dx + 10, X - 16, 8, '#e2705a');
   },
   nada() {},
 };
 
-function drawAtlas() {
-  const c = document.createElement('canvas');
-  c.width = CELL * COLS;
-  c.height = CELL * ROWS;
-  const g = c.getContext('2d');
-  const at = (row, i) => [i * CELL + CELL / 2, row * CELL + CELL / 2];
-  EYES.forEach((n, i) => drawEye[n](g, ...at(ROW.olho, i)));
-  MOUTHS.forEach((n, i) => {
-    drawMouth[n](g, ...at(ROW.boca, i));
-    const [cx, cy] = at(ROW.bocaDente, i);
-    tooth(g, cx, drawMouth[n](g, cx, cy));
+// ---------- atlas ----------
+/**
+ * Folha de quadros. cell(nome) = casa de cada quadro ("e0L:aberto", "m:sorriso", "d:sorriso" com dentinho, "c:normal").
+ * sets = [[estilo, cor], ...]: um jogo de olhos por linha.
+ */
+function makeAtlas(sets, size, teeth) {
+  const cells = new Map(), draw = [];
+  const add = (name, fn) => { cells.set(name, draw.length); draw.push(fn); };
+  sets.forEach((_, s) => {
+    for (const e of EYES) add(`e${s}L:${e}`, (g) => drawEye(g, ...sets[s], e, 1));
+    for (const e of EYES) add(`e${s}R:${e}`, (g) => drawEye(g, ...sets[s], e, -1));
   });
-  CHEEKS.forEach((n, i) => drawCheek[n](g, ...at(ROW.bochecha, i)));
-  return c;
-}
+  const eyeCells = draw.length;
+  for (const n of MOUTHS) add('m:' + n, (g) => MOUTH[n](g, X, X));
+  if (teeth) for (const n of MOUTHS) add('d:' + n, (g) => tooth(g, X, MOUTH[n](g, X, X)));
+  for (const n of CHEEKS) add('c:' + n, (g) => CHEEK[n](g));
 
-let material = null;
-/** Material único dos rostos (o atlas é desenhado uma vez). */
-export function faceMaterial() {
-  if (material) return material;
-  const tex = new CanvasTexture(drawAtlas());
+  const cols = 8, rows = Math.ceil(draw.length / cols);
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * size;
+  canvas.height = rows * size;
+  const g = canvas.getContext('2d');
+  function paint(from, to) {
+    for (let i = from; i < to; i++) {
+      const x = (i % cols) * size, y = Math.floor(i / cols) * size;
+      g.clearRect(x, y, size, size);
+      g.save();
+      g.beginPath();
+      g.rect(x, y, size, size);
+      g.clip();
+      g.translate(x, y);
+      g.scale(size / 256, size / 256);
+      draw[i](g);
+      g.restore();
+    }
+  }
+  paint(0, draw.length);
+
+  const tex = new CanvasTexture(canvas);
   tex.flipY = false; // UV do GLB: v = 0 no alto
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 4;
-  material = curve(new MeshLambertMaterial({
+  const material = curve(new MeshLambertMaterial({
     map: tex, transparent: true, alphaTest: 0.04, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
   }));
   material.name = 'rosto';
-  return material;
+  return {
+    material, cells, cols, rows,
+    setEyes(style, color) { sets[0] = [style, color]; paint(0, eyeCells); tex.needsUpdate = true; },
+  };
 }
+
+let shared = null;
+const npcAtlas = () => (shared ??= makeAtlas(NPC_EYES, 192, true));
+/** Material dos rostos dos vizinhos (o atlas é desenhado uma vez). */
+export function faceMaterial() { return npcAtlas().material; }
+
+const goodStyle = (s) => (EYE_STYLES.includes(s) ? s : EYE_STYLES[0]);
+const goodColor = (c) => (/^#[0-9a-f]{6}$/i.test(c ?? '') ? c : DEFAULT_COLOR);
 
 /**
  * Controle de um rosto. kind = nome do modelo (a coelha tem dentinho).
  * set(olhos, boca, bochechas) só mexe no UV quando algo muda.
+ * setStyle(estilo, cor) troca os olhos do jogador; nos vizinhos não faz nada.
  */
-export function createFace(mesh, kind) {
+export function createFace(mesh, kind, { style, color } = {}) {
+  const own = kind === 'player';
+  let look = [goodStyle(style), goodColor(color)];
+  const atlas = own ? makeAtlas([look], 256, false) : npcAtlas();
+  mesh.material = atlas.material;
   mesh.geometry = mesh.geometry.clone(); // UV próprio deste personagem
   const uv = mesh.geometry.attributes.uv;
   const n = uv.count;
@@ -211,28 +403,33 @@ export function createFace(mesh, kind) {
     lu[i] = Math.min(1, Math.max(0, u - 2 * s));
     lv[i] = Math.min(1, Math.max(0, uv.getY(i)));
   }
-  const mouthRow = kind === 'coelho' ? ROW.bocaDente : ROW.boca;
+  const row = own ? 0 : NPC_ROW[kind] ?? 0;
+  const mouths = kind === 'coelho' ? 'd:' : 'm:';
   let cur = '';
 
+  const pick = (list, name) => (list.includes(name) ? name : list[0]);
   function set(eyes = 'aberto', mouth = 'sorriso', cheeks = 'normal') {
     const key = eyes + mouth + cheeks;
     if (key === cur) return;
     cur = key;
-    const fe = Math.max(0, EYES.indexOf(eyes)), fm = Math.max(0, MOUTHS.indexOf(mouth)), fc = Math.max(0, CHEEKS.indexOf(cheeks));
+    const e = pick(EYES, eyes), c = atlas.cells;
+    const at = [c.get(`e${row}L:${e}`), c.get(`e${row}R:${e}`), c.get(mouths + pick(MOUTHS, mouth))];
+    at[3] = at[4] = c.get('c:' + pick(CHEEKS, cheeks));
     for (let i = 0; i < n; i++) {
-      let row, col, u = lu[i];
-      switch (slot[i]) {
-        case OLHO_L: row = ROW.olho; col = fe; break;
-        case OLHO_R: row = ROW.olho; col = fe; if (EYE_MIRROR.has(eyes)) u = 1 - u; break;
-        case BOCA: row = mouthRow; col = fm; break;
-        case BOCHECHA_L: row = ROW.bochecha; col = fc; break;
-        default: row = ROW.bochecha; col = fc; u = 1 - u; // BOCHECHA_R
-      }
+      const s = slot[i], cell = at[s];
+      const u = s > BOCHECHA_L ? 1 - lu[i] : lu[i]; // a bochecha direita é o espelho
       // 1% de margem: nunca encosta no quadro vizinho
-      uv.setXY(i, (col + 0.01 + u * 0.98) / COLS, (row + 0.01 + lv[i] * 0.98) / ROWS);
+      uv.setXY(i, ((cell % atlas.cols) + 0.01 + u * 0.98) / atlas.cols, (Math.floor(cell / atlas.cols) + 0.01 + lv[i] * 0.98) / atlas.rows);
     }
     uv.needsUpdate = true;
   }
+  function setStyle(style, color) {
+    if (!own) return;
+    const next = [goodStyle(style), goodColor(color)];
+    if (next[0] === look[0] && next[1] === look[1]) return;
+    look = next;
+    atlas.setEyes(...next);
+  }
   set();
-  return { set, get current() { return cur; } };
+  return { set, setStyle, get current() { return cur; }, get style() { return own ? look[0] : NPC_EYES[row][0]; } };
 }

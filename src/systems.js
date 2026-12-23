@@ -1,7 +1,7 @@
-// Regras do jogo: tempo, plantas, coleta, inventário, moedas e amizade.
+// Regras do jogo: tempo, plantas, coleta, inventário, moedas, amizade, efeitos, álbum e sorteio de peixes.
 // Lógica pura, sem THREE nem DOM (roda em Node com um mundo falso).
-import { N, clamp } from './core.js';
-import { ITEMS } from './data/items.js';
+import { N, KINDS, cellX, cellZ, clamp, isGrass } from './core.js';
+import { ITEMS, PRIZES } from './data/items.js';
 
 /** Todos os números das regras ficam aqui. */
 export const RULES = {
@@ -13,15 +13,27 @@ export const RULES = {
   flowerAdult: 1, // estágio final da flor
   maxFruit: 3,
   seedChance: 0.5, // chance de semente ao colher uma flor
-  maxShells: 4,
+  maxShells: 8,
+  shellFromSea: 2, // conchas só a até tantas células do mar
   shellEveryHours: 3, // além de completar no dia novo
   maxFriend: 100,
+  maxBuff: 12 * 60, // minutos de jogo acumulados de um efeito
+  bootChance: 0.07, // bota velha no lugar do peixe (metade com isca)
+  fishPower: 1.6, // quanto maior, mais raros são os peixes raros...
+  fishHelp: 0.6, // ...e quanto a isca e o tônico tiram, cada um
 };
 
 const DAY = 24 * 60;
-const KIND_GRASS = 0;
 const KIND_SAND = 1;
-const STATS = ['frutas', 'conchas', 'plantadas', 'regadas', 'terraUp', 'terraDown', 'conversas'];
+const STATS = ['frutas', 'conchas', 'plantadas', 'regadas', 'terraUp', 'terraDown', 'conversas', 'peixes', 'bichos', 'presentes'];
+const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod'];
+const SHOVEL = ['raise', 'lower', 'floor'];
+const BUFFS = {
+  correr: { on: 'Que energia! Você corre mais rápido.', off: 'A energia extra acabou.' },
+  calma: { on: 'Os bichinhos confiam em você.', off: 'Os bichinhos voltaram a ficar ariscos.' },
+  sorte: { on: 'Os peixes vão morder logo!', off: 'A sorte na pesca passou.' },
+};
+const UPROOT = ['bush', 'rock', 'palm', 'pine']; // enfeites da natureza que dá para tirar
 
 /** Inteiro sem NaN nem infinito (inválido vira 0). */
 const int = (v) => (Number.isFinite(v) ? Math.trunc(v) : 0);
@@ -31,6 +43,12 @@ const adultStage = (type) => (type === 'tree' ? RULES.treeAdult : RULES.flowerAd
 // Planta sem estágio definido é tratada como adulta.
 const stageOf = (obj) => (Number.isFinite(obj.stage) ? obj.stage : adultStage(obj.type));
 const isAdult = (obj) => stageOf(obj) >= adultStage(obj.type);
+/** Vai para a mão (state.hold) e depois para o chão. */
+const holdable = (item) => !!(item?.planta || item?.coloca);
+const inAlbum = (item) => item?.tipo === 'peixe' || item?.tipo === 'bicho';
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+/** A hora h está em [ini, fim)? O intervalo pode virar a meia-noite. */
+const inHours = (range, h) => !range || (range[0] <= range[1] ? h >= range[0] && h < range[1] : h >= range[0] || h < range[1]);
 const itemDef = (id) => (Object.hasOwn(ITEMS, id) ? ITEMS[id] : null);
 
 export function createSystems(ctx) {
@@ -51,12 +69,21 @@ export function createSystems(ctx) {
   state.stats ??= {};
   for (const k of STATS) state.stats[k] = Math.max(0, int(state.stats[k]));
 
+  if (!TOOLS.includes(state.tool)) state.tool = 'hand';
+  if (!SHOVEL.includes(state.shovel)) state.shovel = 'raise';
+  if (!KINDS[state.floor]) state.floor = 2;
+  if (!holdable(itemDef(state.hold)) || !(state.inv[state.hold] > 0)) state.hold = null;
+  for (const k of ['room', 'album', 'prizes', 'buff', 'talkedDay']) if (!isObj(state[k])) state[k] = {};
+  for (const id of Object.keys(state.album)) {
+    if (!inAlbum(itemDef(id)) || !(int(state.album[id]) > 0)) delete state.album[id];
+  }
+  for (const k of Object.keys(state.buff)) {
+    if (!BUFFS[k] || !(state.buff[k] > 0)) delete state.buff[k];
+    else state.buff[k] = Math.min(state.buff[k], RULES.maxBuff);
+  }
+
   // ---------- contadores ----------
   const count = (key, n = 1) => { state.stats[key] = int(state.stats[key]) + n; };
-  events.on('item', ({ id, qtd }) => {
-    if (id === 'fruit') count('frutas', qtd);
-    else if (id === 'shell') count('conchas', qtd);
-  });
   events.on('plant', ({ obj }) => { if (isPlant(obj?.type)) count('plantadas'); });
   events.on('water', () => count('regadas'));
   events.on('terrain', ({ op }) => {
@@ -64,6 +91,7 @@ export function createSystems(ctx) {
     else if (op === 'lower') count('terraDown');
   });
   events.on('talk', () => count('conversas'));
+  events.on('gift', () => count('presentes'));
 
   // ---------- inventário, moedas e amizade ----------
   /** Dá n itens; devolve quantos entraram. */
@@ -80,7 +108,10 @@ export function createSystems(ctx) {
     const qtd = int(n);
     const have = Object.hasOwn(state.inv, id) ? int(state.inv[id]) : 0;
     if (qtd <= 0 || have < qtd) return false;
-    if (have === qtd) delete state.inv[id];
+    if (have === qtd) {
+      delete state.inv[id];
+      if (state.hold === id) state.hold = null;
+    }
     else state.inv[id] = have - qtd;
     return true;
   }
@@ -108,6 +139,129 @@ export function createSystems(ctx) {
     return value;
   }
 
+  /** Coletou no mundo: dá o item e manda para a bolsinha, saindo da célula. */
+  function gather(id, n, cx, cz, up = 0.4) {
+    const got = addItem(id, n);
+    if (got) ctx.bag?.collect(id, got, { x: cellX(cx), y: (world.topY?.(cx, cz) ?? 0.5) + up, z: cellZ(cz) });
+    return got;
+  }
+
+  // ---------- efeitos ----------
+  const buff = (tipo) => state.buff[tipo] > 0;
+
+  function addBuff(tipo, minutes) {
+    state.buff[tipo] = Math.min(RULES.maxBuff, (state.buff[tipo] || 0) + minutes);
+    events.emit('buff', { tipo });
+    toast(BUFFS[tipo].on);
+  }
+
+  function passBuffs(minutes) {
+    for (const tipo in state.buff) {
+      state.buff[tipo] -= minutes;
+      if (state.buff[tipo] > 0) continue;
+      delete state.buff[tipo];
+      toast(BUFFS[tipo]?.off);
+    }
+  }
+
+  // ---------- usar itens ----------
+  /** Usa o item: come, toma, aduba, solta o bicho ou põe na mão (hold). Só gasta se der certo. */
+  function useItem(id) {
+    const item = itemDef(id);
+    const no = (reason) => ({ ok: false, reason });
+    if (!item) return no('Isso não dá para usar.');
+    if (!(state.inv[id] > 0)) return no('Você não tem mais disso.');
+    if (holdable(item)) {
+      state.hold = id;
+      state.tool = 'hand';
+      ctx.save?.mark();
+      return { ok: true, reason: '', hold: true };
+    }
+    if (item.efeito) {
+      const [tipo, minutes] = item.efeito;
+      if (state.buff[tipo] >= RULES.maxBuff) return no('Você já tomou bastante. Guarde para depois!');
+      takeItem(id, 1);
+      addBuff(tipo, minutes);
+      events.emit('eat', { id });
+    } else if (id === 'med_adubo') {
+      const reason = fertilize();
+      if (reason) return no(reason);
+    } else if (item.tipo === 'bicho') {
+      if (ctx.mode === 'dentro') return no('Solte lá fora, ele vai gostar mais.');
+      const p = ctx.player.pos, r = ctx.player.rot;
+      if (!ctx.critters.release(item.modelo, p.x + Math.sin(r) * 0.9, p.z + Math.cos(r) * 0.9)) return no('Não dá para soltar aqui.');
+      takeItem(id, 1);
+      toast(`${item.nome}: livre de novo!`);
+    } else if (item.tipo === 'isca') return no('A isca vai sozinha quando você pesca.');
+    else if (id === 'bouquet') return no('Chegue perto de um vizinho para dar o buquê.');
+    else return no(item.tipo === 'peixe' ? 'Guarde para vender em qualquer loja.' : 'É bom para vender em qualquer loja.');
+    ctx.save?.mark();
+    return { ok: true, reason: '' };
+  }
+
+  /** Aduba a planta à frente (ou embaixo) do jogador; devolve o motivo se não der. */
+  function fertilize() {
+    if (ctx.mode === 'dentro') return 'O adubo é para as plantas lá de fora.';
+    const plants = [ctx.player.frontCell(), ctx.player.cell()].map((c) => world.objectAt(c[0], c[1])).filter((o) => o && isPlant(o.type));
+    if (!plants.length) return 'Fique de frente para uma planta.';
+    const obj = plants.find((o) => !isAdult(o));
+    if (!obj) return 'Essa planta já cresceu tudo.';
+    if (obj.type === 'tree' && occupied(obj.cx, obj.cz)) return 'Tem alguém em cima da muda.';
+    takeItem('med_adubo', 1);
+    obj.stage = stageOf(obj) + 1;
+    world.change(obj);
+    toast('A planta deu uma esticada!');
+    return '';
+  }
+
+  // ---------- álbum, pesca e prêmios ----------
+  /** Pegou um peixe ou bicho (ou a bota): dá o item e anota no álbum. */
+  function addCatch(id) {
+    const item = itemDef(id);
+    if (!item || !addItem(id, 1)) return false;
+    let novo = false;
+    if (inAlbum(item)) {
+      novo = !state.album[id];
+      state.album[id] = int(state.album[id]) + 1;
+      count(item.tipo === 'peixe' ? 'peixes' : 'bichos');
+    }
+    toast(novo ? `Novo na coleção: ${item.nome}!` : `+1 ${item.nome}`);
+    events.emit('catch', { id, novo, tipo: item.tipo });
+    if (novo && PRIZES.some((p) => p.marco === species())) toast('O prefeito tem um prêmio para você!');
+    return true;
+  }
+
+  const album = () => Object.keys(ITEMS).filter((id) => inAlbum(ITEMS[id])).map((id) => ({ id, vezes: int(state.album[id]) }));
+  /** Quantas espécies diferentes já foram pegas. */
+  const species = () => Object.keys(state.album).length;
+
+  /** Entrega os prêmios do prefeito já merecidos; devolve [{marco, coins, inv}] dos entregues agora. */
+  function claimPrizes() {
+    const n = species();
+    const won = PRIZES.filter((p) => n >= p.marco && !state.prizes[p.marco]);
+    for (const p of won) {
+      state.prizes[p.marco] = true; // marca antes: nenhum evento em cascata entrega de novo
+      addCoins(p.coins);
+      for (const id in p.inv) addItem(id, p.inv[id]);
+      events.emit('prize', { marco: p.marco });
+    }
+    if (won.length) ctx.save?.mark();
+    return won;
+  }
+
+  /** Sorteia o que morde. `isca`: usou isca neste arremesso? (sem dizer, vale ter isca na bolsa) */
+  function pickFish({ lago = false, isca = state.inv.isca > 0 } = {}) {
+    if (Math.random() < RULES.bootChance * (isca ? 0.5 : 1)) return 'boot';
+    const place = lago ? 'lago' : 'mar', h = hour();
+    const power = RULES.fishPower - RULES.fishHelp * ((isca ? 1 : 0) + (buff('sorte') ? 1 : 0));
+    const list = Object.entries(ITEMS)
+      .filter(([, f]) => f.tipo === 'peixe' && (f.onde === 'tudo' || f.onde === place) && inHours(f.horas, h))
+      .map(([id, f]) => [id, (1 - f.raro) ** power]);
+    let roll = Math.random() * list.reduce((sum, [, w]) => sum + w, 0);
+    for (const [id, w] of list) if ((roll -= w) < 0) return id;
+    return list[0][0];
+  }
+
   // ---------- mundo ----------
   /** Tem jogador ou vizinho na célula? (dentro de casa o jogador não conta) */
   function occupied(cx, cz) {
@@ -128,7 +282,7 @@ export function createSystems(ctx) {
     if (!world.canPlace(cx, cz)) return no('Não cabe aqui.');
     if (occupied(cx, cz)) return no('Tem alguém aí.');
     const grows = isPlant(type);
-    if (grows && world.kind(cx, cz) !== KIND_GRASS) return no('Plantas só crescem na grama.');
+    if (grows && !isGrass(world.kind(cx, cz))) return no('Plantas só crescem na grama.');
     if (!takeItem(itemId, 1)) return no('Você não tem mais disso.');
 
     const data = { type, cx, cz, rot: 0, day: state.day };
@@ -168,7 +322,8 @@ export function createSystems(ctx) {
     obj.fruit = 0;
     world.change(obj);
     events.emit('shake', { obj });
-    addItem('fruit', n);
+    gather('fruit', n, obj.cx, obj.cz, 1.1);
+    count('frutas', n);
     toast(n === 1 ? '+1 fruta' : `+${n} frutas`);
     return n;
   }
@@ -180,7 +335,8 @@ export function createSystems(ctx) {
 
     if (obj.type === 'shell') {
       world.remove(obj.id);
-      addItem('shell', 1);
+      gather('shell', 1, obj.cx, obj.cz);
+      count('conchas');
       toast('+1 concha');
       return true;
     }
@@ -190,15 +346,15 @@ export function createSystems(ctx) {
     }
     if (isFlower(obj.type)) {
       world.remove(obj.id);
-      addItem('flower', 1);
+      gather('flower', 1, obj.cx, obj.cz);
       const seed = Object.keys(ITEMS).find((id) => ITEMS[id].planta === obj.type);
-      const gotSeed = seed && Math.random() < RULES.seedChance && addItem(seed, 1) > 0;
+      const gotSeed = seed && Math.random() < RULES.seedChance && gather(seed, 1, obj.cx, obj.cz) > 0;
       toast(gotSeed ? '+1 flor e +1 semente' : '+1 flor');
       return true;
     }
     if (itemDef(obj.type)?.coloca) {
       world.remove(obj.id);
-      addItem(obj.type, 1);
+      gather(obj.type, 1, obj.cx, obj.cz);
       toast(`${itemDef(obj.type).nome}: de volta à mochila`);
       return true;
     }
@@ -210,25 +366,52 @@ export function createSystems(ctx) {
     const obj = live(target);
     if (!obj) return false;
     if (isFlower(obj.type) && isAdult(obj)) return collect(obj);
-    if (!isPlant(obj.type) && obj.type !== 'bush' && obj.type !== 'rock') return false;
+    if (!isPlant(obj.type) && !UPROOT.includes(obj.type)) return false;
     const seed = Object.keys(ITEMS).find((id) => ITEMS[id].planta === obj.type);
     const fruit = obj.type === 'tree' && isAdult(obj) ? clamp(int(obj.fruit), 0, RULES.maxFruit) : 0;
     world.remove(obj.id);
-    if (fruit) addItem('fruit', fruit);
-    if (seed) addItem(seed, 1);
+    if (fruit) {
+      gather('fruit', fruit, obj.cx, obj.cz, 1.1);
+      count('frutas', fruit);
+    }
+    if (seed) gather(seed, 1, obj.cx, obj.cz);
     toast(seed ? 'Arrancou e guardou a semente' : 'Espaço livre!');
     return true;
   }
 
-  /** Põe até `max` conchas na areia, sem passar do limite da ilha. */
+  /** Marca as células de mar: água ligada à borda do mapa (o resto da água é lago). */
+  function seaCells() {
+    const sea = new Uint8Array(N * N);
+    const stack = [];
+    const visit = (cx, cz) => {
+      if (cx < 0 || cz < 0 || cx >= N || cz >= N || sea[cz * N + cx] || world.h(cx, cz) !== 0) return;
+      sea[cz * N + cx] = 1;
+      stack.push(cx, cz);
+    };
+    for (let i = 0; i < N; i++) { visit(i, 0); visit(i, N - 1); visit(0, i); visit(N - 1, i); }
+    while (stack.length) {
+      const cz = stack.pop(), cx = stack.pop();
+      visit(cx + 1, cz); visit(cx - 1, cz); visit(cx, cz + 1); visit(cx, cz - 1);
+    }
+    return sea;
+  }
+
+  /** Põe até `max` conchas na praia, sem passar do limite da ilha. */
   function spawnShells(max) {
     let left = Math.min(max, RULES.maxShells - world.objects.filter((o) => o.type === 'shell').length);
     if (left <= 0) return;
     // Lista finita de células livres: sem sorteio às cegas, sem laço infinito.
     const free = [];
+    const sea = seaCells(), r = RULES.shellFromSea;
+    const nearSea = (cx, cz) => {
+      for (let z = Math.max(0, cz - r); z <= Math.min(N - 1, cz + r); z++) {
+        for (let x = Math.max(0, cx - r); x <= Math.min(N - 1, cx + r); x++) if (sea[z * N + x]) return true;
+      }
+      return false;
+    };
     for (let cz = 0; cz < N; cz++) {
       for (let cx = 0; cx < N; cx++) {
-        if (world.h(cx, cz) === 1 && world.kind(cx, cz) === KIND_SAND
+        if (world.h(cx, cz) === 1 && world.kind(cx, cz) === KIND_SAND && nearSea(cx, cz)
           && world.canPlace(cx, cz) && !occupied(cx, cz)) free.push([cx, cz]);
       }
     }
@@ -279,6 +462,7 @@ export function createSystems(ctx) {
 
   function update(dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    passBuffs(dt * RULES.minutesPerSecond);
     const total = state.minutes + dt * RULES.minutesPerSecond;
     const last = Math.floor(total / 60);
     for (let h = Math.floor(state.minutes / 60) + 1; h <= last; h++) {
@@ -297,6 +481,7 @@ export function createSystems(ctx) {
   /** Dorme até as próximas 7h. Depois da meia-noite o dia já virou: só avança o relógio. */
   function sleep() {
     const wake = RULES.wakeHour * 60;
+    passBuffs((wake - state.minutes + DAY) % DAY || DAY);
     if (state.minutes < wake) {
       state.minutes = wake;
       const grown = growAll(); // o que foi regado de madrugada também cresce
@@ -317,5 +502,6 @@ export function createSystems(ctx) {
   return {
     update, hour, clock, isNight, addFriend, water, plant, sleep,
     collect, uproot, shakeTree, addItem, takeItem, addCoins,
+    buff, useItem, addCatch, album, species, claimPrizes, pickFish,
   };
 }

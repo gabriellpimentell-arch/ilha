@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#59c9d6">
 <title>Ilha</title>
-<meta name="claude:search" content="Jogo casual 3D de vida numa ilha pequena, no estilo de Animal Crossing, feito em low-poly com personagem chibi. O jogador anda, conversa com vizinhos animais, planta e rega flores e árvores, eleva, baixa e pavimenta o terreno e troca cabelo e roupa no guarda-roupa de uma casinha com cama e TV. Tem ciclo de dia e noite, lojinha, objetivos e controles de toque.">
+<meta name="claude:search" content="Jogo casual 3D de vida numa ilha com uma vila, em estilo cartoon chibi e controles de teclado e toque. O jogador conversa com nove vizinhos animais, faz compras na farmacinha, na floricultura, no hortifruti e nas barraquinhas, visita o prefeito na prefeitura, pesca com vara no mar e no lago, pega borboletas e outros bichinhos com a rede e completa uma coleção com prêmios. Dá para plantar e regar, subir e abaixar blocos com a pá, trocar os pisos, guardar tudo na mochila em bloquinhos, mudar olhos, cabelo e roupas e arrumar os móveis da casa. Tem dia e noite e objetivos.">
 <link rel="icon" href="data:,">
 <!--CSS-->
 </head>
@@ -19,6 +19,7 @@
     <div class="pilula" id="moedas"><span class="moeda" aria-hidden="true"></span><b id="qtdMoedas">0</b></div>
     <div id="menu">
       <button class="redondo" id="btMochila" title="Mochila (I)" aria-label="Mochila"></button>
+      <button class="redondo" id="btColecao" title="Coleção (B)" aria-label="Coleção"></button>
       <button class="redondo" id="btSom" title="Som (M)" aria-label="Som"></button>
       <button class="redondo" id="btAjuda" title="Ajuda (H)" aria-label="Ajuda"></button>
     </div>
@@ -26,18 +27,38 @@
   <button id="objetivo" title="Ver objetivos (O)"><span class="estrela" aria-hidden="true">★</span><span id="objTexto"></span></button>
   <div id="avisos" role="status" aria-live="polite"></div>
 
-  <!-- Parte de baixo -->
+  <!-- Parte de baixo: dica no meio, direcional à esquerda, ações à direita -->
   <div id="baixo">
     <button id="dica" hidden><kbd>E</kbd><span id="dicaTexto"></span></button>
-    <div id="sementes" hidden></div>
-    <div id="ferramentas" role="toolbar" aria-label="Ferramentas"></div>
   </div>
-
-  <!-- Controles de toque -->
   <div id="direcional" aria-hidden="true"><div id="pino"></div></div>
   <div id="acoes">
-    <button id="btUsar" aria-label="Usar ferramenta"></button>
-    <button id="btAgir" aria-label="Interagir"></button>
+    <button id="btUsar" aria-label="Usar"><span id="btUsarIcone"></span><span id="btUsarTexto">Usar</span></button>
+    <button id="btAgir" class="apagado" title="Agir (E)">Agir</button>
+  </div>
+
+  <!-- Aba de ferramentas; a barrinha e os pisos só aparecem com a pá -->
+  <div id="ferragem">
+    <div id="pisos" role="group" aria-label="Pisos" hidden></div>
+    <div id="naMao" hidden><span id="naMaoTexto"></span><button id="btGuardar">Guardar</button></div>
+    <div id="modosPa" class="barra" role="group" aria-label="O que a pá faz" hidden></div>
+    <div id="painelFerramentas" class="barra" role="group" aria-label="Ferramentas" hidden></div>
+    <button id="btFerramentas" class="ferramenta" title="Ferramentas (1 a 5)" aria-label="Ferramentas" aria-controls="painelFerramentas" aria-expanded="false"></button>
+  </div>
+
+  <!-- Dentro de casa -->
+  <button id="btEditar" hidden></button>
+  <div id="editor" role="toolbar" aria-label="Editar casa" hidden>
+    <span id="editorDica" role="status"></span>
+    <div class="setas">
+      <button data-movel data-seta="-1,0" aria-label="Mover para a esquerda">◀</button>
+      <button data-movel data-seta="0,-1" aria-label="Mover para o fundo">▲</button>
+      <button data-movel data-seta="0,1" aria-label="Mover para a frente">▼</button>
+      <button data-movel data-seta="1,0" aria-label="Mover para a direita">▶</button>
+    </div>
+    <button id="btGirar" data-movel title="Girar (R)"></button>
+    <button id="btRestaurar"></button>
+    <button id="btPronto" title="Pronto (Esc)"></button>
   </div>
 
   <!-- Conversa -->
@@ -48,7 +69,7 @@
     <span id="seguir" aria-hidden="true">▼</span>
   </div>
 
-  <!-- Janela (loja, mochila, objetivos, ajuda) -->
+  <!-- Janela (loja, mochila, coleção, objetivos, ajuda) -->
   <div id="fundo" hidden>
     <section id="janela" role="dialog" aria-modal="true" aria-labelledby="titulo">
       <header><h2 id="titulo"></h2><button class="redondo" id="fechar" aria-label="Fechar">✕</button></header>

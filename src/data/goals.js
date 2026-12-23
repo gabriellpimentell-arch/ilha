@@ -1,77 +1,150 @@
 // Objetivos suaves, na ordem em que aparecem. Só dados: a lógica fica em progress.js.
 // filtro: { caminho: valor } ou { caminho: [valores aceitos] }; o caminho pode ter ponto ('obj.type').
 // distinto (opcional): caminho do campo que não pode repetir (ex.: vizinhos diferentes).
-const PLANTAS = ['tree', 'flower_red', 'flower_yellow', 'flower_blue'];
+// dica: cita o botão da tela e a tecla entre parênteses, para servir no celular e no computador.
+// Os ids ficam nos saves: não mude nem reaproveite.
+const PLANTAS = ['tree', 'flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
+const LOJAS_VILA = ['farmacia', 'floricultura', 'hortifruti', 'pesca', 'lanches'];
 
 export const GOALS = [
   {
     id: 'oi_vizinho',
     titulo: 'Diga oi a um vizinho',
-    dica: 'Ande com WASD, chegue pertinho e aperte E.',
+    dica: 'Chegue pertinho de alguém e toque em Agir (E).',
     evento: 'talk', alvo: 1,
     premio: { coins: 50 },
   },
   {
     id: 'sacudir_arvore',
     titulo: 'Sacuda uma árvore',
-    dica: 'Pare de frente para uma árvore e aperte E.',
+    dica: 'Pare de frente para uma árvore e toque em Agir (E).',
     evento: 'shake', alvo: 1,
     premio: { inv: { shell: 1 } }, // garante algo para vender em seguida
   },
   {
+    id: 'usar_item',
+    titulo: 'Coma alguma coisa',
+    dica: 'Abra a mochila (I), escolha uma maçã e toque em Comer. Dá pique para correr!',
+    evento: 'eat', alvo: 1,
+    premio: { inv: { orange: 1, med_vitamina: 1 } },
+  },
+  {
     id: 'primeira_venda',
     titulo: 'Venda um achado',
-    dica: 'Leve uma fruta ou concha até a caixa de vendas e aperte E.',
+    dica: 'Leve uma fruta ou concha à caixa de vendas perto de casa e toque em Agir (E).',
     evento: 'sell', alvo: 1,
     premio: { coins: 50 },
   },
   {
+    id: 'pegar_bicho',
+    titulo: 'Pegue um bichinho',
+    dica: 'Escolha a rede (4), chegue perto de um bichinho e toque em Usar (Espaço).',
+    evento: 'catch', filtro: { tipo: 'bicho' }, alvo: 1,
+    premio: { inv: { med_cha: 1 } },
+  },
+  {
     id: 'criar_terreno',
     titulo: 'Faça a ilha crescer',
-    dica: 'Aperte 2, vire para a água e use Espaço para criar chão.',
+    dica: 'Pegue a pá (2), escolha Subir (Z), vire para a água e toque em Usar (Espaço).',
     evento: 'terrain', filtro: { op: 'raise' }, alvo: 3,
     premio: { coins: 80 },
   },
   {
     id: 'remover_terreno',
     titulo: 'Cave um pouquinho',
-    dica: 'Aperte 3 e use Espaço para baixar o chão à sua frente.',
+    dica: 'Com a pá (2), escolha Abaixar (X) e toque em Usar (Espaço).',
     evento: 'terrain', filtro: { op: 'lower' }, alvo: 2,
     premio: { inv: { seed_red: 1, seed_yellow: 1 } }, // sementes para o próximo objetivo
   },
   {
+    id: 'trocar_piso',
+    titulo: 'Decore o chão',
+    dica: 'Com a pá (2), escolha Piso (C) e um dos modelos. Depois toque em Usar (Espaço).',
+    evento: 'terrain', filtro: { op: 'floor' }, alvo: 3,
+    premio: { inv: { fence_white: 4 } },
+  },
+  {
     id: 'plantar',
     titulo: 'Plante uma sementinha',
-    dica: 'Aperte 6, escolha uma semente e use Espaço num chão livre.',
+    dica: 'Na mochila (I), segure uma semente. Vire para a grama livre e toque em Usar (Espaço).',
     evento: 'plant', filtro: { 'obj.type': PLANTAS }, alvo: 1,
     premio: { inv: { seed_tree: 1 } },
   },
   {
     id: 'regar',
     titulo: 'Dê água a uma plantinha',
-    dica: 'Aperte 5, olhe para a planta e use Espaço. Ela cresce até amanhã!',
+    dica: 'Pegue o regador (3), olhe para a planta e toque em Usar (Espaço). Ela cresce até amanhã!',
     evento: 'water', alvo: 1,
     premio: { inv: { seed_blue: 1 } },
   },
   {
+    id: 'visitar_vila',
+    titulo: 'Conheça a vila',
+    dica: 'Siga os caminhos até a praça do chafariz, ao lado da sua ilha.',
+    evento: 'visit', filtro: { ponto: 'vila' }, alvo: 1,
+    premio: { coins: 60 },
+  },
+  {
+    id: 'falar_prefeito',
+    titulo: 'Conheça o prefeito',
+    dica: 'O Prefeito Barnabé costuma ficar na praça ou na prefeitura. Toque em Agir (E) para falar.',
+    evento: 'talk', filtro: { 'npc.id': 'capivara' }, alvo: 1,
+    premio: { inv: { isca: 5 } },
+  },
+  {
+    id: 'comprar_vila',
+    titulo: 'Faça compras na vila',
+    dica: 'Vá ao balcão de uma loja ou barraquinha da vila e toque em Agir (E).',
+    evento: 'buy', filtro: { loja: LOJAS_VILA }, alvo: 1,
+    premio: { coins: 40 },
+  },
+  {
+    id: 'pescar_peixe',
+    titulo: 'Pesque um peixe',
+    dica: 'Pegue a vara (5), vire para a água e toque em Usar (Espaço). Quando a boia afundar, puxe!',
+    evento: 'catch', filtro: { tipo: 'peixe' }, alvo: 1,
+    premio: { inv: { isca: 5, med_tonico: 1 } },
+  },
+  {
     id: 'entrar_em_casa',
     titulo: 'Conheça sua casinha',
-    dica: 'Vá até a porta da casa e aperte E para entrar.',
+    dica: 'Vá até a porta da sua casa e toque em Agir (E).',
     evento: 'enter', alvo: 1,
     premio: { inv: { lamp: 1 } },
   },
   {
+    id: 'mover_movel',
+    titulo: 'Arrume a casa do seu jeito',
+    dica: 'Dentro de casa, toque em Editar casa, arraste um móvel e toque em Pronto.',
+    evento: 'room', alvo: 1,
+    premio: { inv: { flowerpot: 1 } },
+  },
+  {
+    id: 'trocar_visual',
+    titulo: 'Mude o visual',
+    dica: 'No guarda-roupa da sua casa, toque em Agir (E) e troque os olhos, o cabelo ou a roupa.',
+    evento: 'look', alvo: 1,
+    premio: { coins: 60 },
+  },
+  {
     id: 'dormir',
     titulo: 'Tire uma boa soneca',
-    dica: 'Dentro de casa, chegue perto da cama e aperte E.',
+    dica: 'Dentro de casa, chegue perto da cama e toque em Agir (E).',
     evento: 'sleep', alvo: 1,
     premio: { coins: 100 },
   },
   {
-    id: 'dois_vizinhos',
-    titulo: 'Converse com os dois vizinhos',
-    dica: 'O coelho e a raposa adoram visita. Chegue perto e aperte E.',
-    evento: 'talk', distinto: 'npc.id', alvo: 2,
+    id: 'dois_vizinhos', // id antigo; hoje são quatro
+    titulo: 'Converse com 4 vizinhos diferentes',
+    dica: 'De dia, os lojistas ficam na vila. Chegue perto e toque em Agir (E).',
+    evento: 'talk', distinto: 'npc.id', alvo: 4,
     premio: { coins: 100, inv: { bench: 1 } },
+  },
+  {
+    id: 'cinco_especies',
+    titulo: 'Colecione 5 espécies diferentes',
+    dica: 'Valem peixes e bichinhos. Veja a coleção (B) e busque os prêmios na prefeitura.',
+    evento: 'catch', filtro: { tipo: ['peixe', 'bicho'] }, distinto: 'id', alvo: 5,
+    premio: { coins: 150, inv: { bouquet: 1 } },
   },
 ];
