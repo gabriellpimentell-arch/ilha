@@ -20,6 +20,15 @@ export const KINDS = [
   { id: 'madeira', nome: 'Deque de madeira', cor: ['#d8a56c', '#c08e58'], som: 'madeira' },
   { id: 'lajota', nome: 'Lajota clara', cor: ['#f4e7cf', '#cfe0dc'], som: 'caminho' },
   { id: 'terra', nome: 'Terra fofa', cor: ['#a5764c', '#8d623e'], som: 'areia' },
+  // 0.7
+  { id: 'cascalho', nome: 'Cascalho', cor: ['#d6cfc2', '#b9b0a2'], som: 'caminho' },
+  { id: 'seixos', nome: 'Seixos', cor: ['#a9b7bd', '#8d9ba3'], som: 'caminho' },
+  { id: 'mosaico', nome: 'Mosaico', cor: ['#5fb3c4', '#f3ead6'], som: 'caminho' },
+  { id: 'rodelas', nome: 'Rodelas de tronco', cor: ['#c9935c', '#8fbf62'], som: 'madeira' },
+  { id: 'parquet', nome: 'Taco de madeira', cor: ['#c88a55', '#b0713f'], som: 'madeira' },
+  { id: 'pisantes', nome: 'Pedras na grama', cor: ['#8fcf5f', '#cfcabd'], som: 'caminho' },
+  { id: 'folhas', nome: 'Folhas secas', cor: ['#d98f4a', '#b9683a'], som: 'grama' },
+  { id: 'areia_rosa', nome: 'Areia rosa', cor: ['#f7d3c4', '#eebcae'], som: 'areia' },
 ];
 export const isGrass = (k) => !!KINDS[k]?.grama;
 

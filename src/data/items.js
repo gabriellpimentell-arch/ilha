@@ -12,6 +12,7 @@
 const fruta = (nome, venda, compra, desc) => ({ nome, tipo: 'fruta', venda, compra, desc, efeito: ['correr', 60], amizade: 4 });
 const lanche = (nome, venda, compra, minutos, desc) => ({ nome, tipo: 'lanche', venda, compra, desc, efeito: ['correr', minutos], amizade: 6 });
 const flor = (cor, nome, desc) => ({ nome: `Semente de flor ${nome}`, tipo: 'semente', venda: 4, compra: 40, planta: `flower_${cor}`, desc });
+const muda = (fruta, nome, desc) => ({ nome: `Semente de ${nome}`, tipo: 'semente', venda: 12, compra: 120, planta: 'tree', fruta, desc });
 const enfeite = (nome, venda, compra, desc) => ({ nome, tipo: 'enfeite', venda, compra, coloca: true, desc });
 const peixe = (nome, venda, onde, horas, raro, desc) => ({ nome, tipo: 'peixe', venda, compra: null, onde, horas, raro, desc });
 const bicho = (modelo, nome, venda, desc) => ({ nome, tipo: 'bicho', venda, compra: null, modelo, desc });
@@ -25,6 +26,9 @@ export const ITEMS = {
   banana: fruta('Banana', 7, 18, 'Energia que já vem embalada.'),
   watermelon: fruta('Melancia', 12, 30, 'Refrescante e enorme. Cuidado com as sementes!'),
   strawberry: fruta('Morango', 10, 24, 'Pequeno, vermelho e muito querido.'),
+
+  cherry: fruta('Cereja', 11, 26, 'Sempre vem em dupla, como boas amigas.'),
+  peach: fruta('Pêssego', 11, 26, 'Aveludado e cheiroso. Cuidado com o caroço!'),
 
   // Lanches
   suco: lanche('Suco', 9, 22, 90, 'Geladinho, feito na hora. Dá pique para correr.'),
@@ -44,7 +48,12 @@ export const ITEMS = {
   bouquet: { nome: 'Buquê', tipo: 'achado', venda: 20, compra: 60, amizade: 12, desc: 'Um presente que todo vizinho adora.' },
 
   // Sementes
-  seed_tree: { nome: 'Semente de árvore', tipo: 'semente', venda: 10, compra: 100, planta: 'tree', desc: 'Regue por 2 dias e ela dá maçãs para sempre.' },
+  seed_tree: { nome: 'Semente de macieira', tipo: 'semente', venda: 10, compra: 100, planta: 'tree', desc: 'Regue por 2 dias e ela dá maçãs para sempre.' },
+  seed_orange: muda('orange', 'laranjeira', 'Regue por 2 dias e colha laranjas todo dia.'),
+  seed_pear: muda('pear', 'pereira', 'Regue por 2 dias e colha peras todo dia.'),
+  seed_cherry: muda('cherry', 'cerejeira', 'Copa cor-de-rosa e cerejas todo dia.'),
+  seed_peach: muda('peach', 'pessegueiro', 'Regue por 2 dias e colha pêssegos todo dia.'),
+  seed_banana: muda('banana', 'bananeira', 'Folhas enormes e bananas todo dia.'),
   seed_red: flor('red', 'vermelha', 'Um pontinho de cor para o jardim.'),
   seed_yellow: flor('yellow', 'amarela', 'Alegre como um dia de sol.'),
   seed_blue: flor('blue', 'azul', 'Da cor do céu de manhã.'),
@@ -92,7 +101,7 @@ export const SHOPS = {
   lojinha: { nome: 'Lojinha', itens: ['seed_red', 'seed_yellow', 'seed_blue', 'seed_tree', 'fence', 'fence_white', 'bench', 'parasol', 'lamp'] },
   farmacia: { nome: 'Farmacinha', itens: ['med_vitamina', 'med_cha', 'med_tonico', 'med_adubo'] },
   floricultura: { nome: 'Floricultura', itens: ['bouquet', 'flower', 'flowerpot', 'seed_pink', 'seed_white', 'seed_purple', 'seed_red', 'seed_yellow', 'seed_blue', 'seed_tree'] },
-  hortifruti: { nome: 'Hortifruti', itens: ['fruit', 'orange', 'pear', 'grape', 'banana', 'watermelon', 'strawberry'] },
+  hortifruti: { nome: 'Hortifruti', itens: ['fruit', 'orange', 'pear', 'grape', 'banana', 'watermelon', 'strawberry', 'cherry', 'peach', 'seed_orange', 'seed_pear', 'seed_cherry', 'seed_peach', 'seed_banana'] },
   pesca: { nome: 'Barraca de pesca', itens: ['isca'] },
   lanches: { nome: 'Barraca de lanches', itens: ['suco', 'sanduiche', 'sorvete'] },
 };
