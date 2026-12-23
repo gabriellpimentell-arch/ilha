@@ -176,6 +176,13 @@ def suaviza():
         md.mode = 'FACE_AREA'
         md.keep_sharp = True
         bpy.ops.object.modifier_apply(modifier='wn')
+        alvo = me.attributes.get('nalvo')  # folhagem (folhas.py): normal do volume, nao da folha
+        if alvo:
+            ns = [Vector(d.vector) for d in alvo.data]
+            loops = [ns[l.vertex_index] if ns[l.vertex_index].length > .1 else Vector(c.vector)
+                     for l, c in zip(me.loops, me.corner_normals)]
+            me.normals_split_custom_set([tuple(n.normalized()) for n in loops])
+            me.attributes.remove(me.attributes['nalvo'])
 
 
 def export(filename):

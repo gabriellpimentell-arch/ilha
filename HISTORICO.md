@@ -101,3 +101,12 @@ Entradas novas vão no fim. Nunca apague as antigas.
 - Direção: anda para onde o corpo aponta; arranca, freia, inclina na curva e olha antes de virar.
 - Medido em `tests/jogo.cjs` (cenário `andar`): deslize do pé de 95% para 36% andando e de 90% para 40% correndo.
 - Regra aprendida: com perna curta, passo longo patina. Aumentar o ritmo e o ângulo da perna, não o comprimento do passo.
+
+## Versão 0.5: vegetação nova (2026-12-23)
+**Pedido do criador:** plantas, árvores e grama "muito sem graça"; o limite de polígonos foi retirado para melhorar ao máximo.
+- Todas as plantas refeitas folha por folha e pétala por pétala (`blender/flora.py`): árvore em dois desenhos, arbusto florido e hortênsia, pinheiro, palmeira, muda, broto, seis flores e vaso. Fachadas e floricultura também.
+- Gramado 3D (`src/grass.js`): altura e cor por tipo de grama, vento em rajadas, abre onde alguém pisa, brilha sob os postes; florzinhas, samambaias e cogumelos de enfeite.
+- Cada planta varia de tom, tamanho e giro. Folhas tremem com o vento.
+- Peso: vista mais cheia foi de ~168 mil para ~550 mil triângulos (com sombra). Em toque o gramado começa em 70%; se o quadro passar de 36 ms por 3 s, ele rareia sozinho.
+- Regra aprendida: folhagem fica macia quando a normal é a do volume, não a da folha. Luz somada no chão precisa ser somada também no que cresce sobre ele.
+**Pendências:** medir quadros por segundo em celular e computador fraco de verdade.

@@ -40,12 +40,12 @@ function noise(x, z) {
   u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
   return lerp(lerp(hash(x0, z0, 3), hash(x0 + 1, z0, 3), u), lerp(hash(x0, z0 + 1, 3), hash(x0 + 1, z0 + 1, 3), u), v);
 }
-const topColor = (kind, x, z) => mix(TOP[kind][0], TOP[kind][1], VARY[kind] * noise(x * 0.38 + 50, z * 0.38 + 50));
+export const topColor = (kind, x, z) => mix(TOP[kind][0], TOP[kind][1], VARY[kind] * noise(x * 0.38 + 50, z * 0.38 + 50));
 
 // Deforma de leve a grade (até ~0,07 m): tira o ar de quadriculado sem afetar a colisão.
 const WA = 0.045, WB = 0.025; // o shader do chão usa os mesmos números
-const warpX = (x, z) => x + WA * Math.sin(z * 1.3 + 0.7) + WB * Math.sin(x * 0.9 + z * 2.1);
-const warpZ = (x, z) => z + WA * Math.sin(x * 1.45 + 2.1) + WB * Math.sin(z * 1.1 - x * 1.9);
+export const warpX = (x, z) => x + WA * Math.sin(z * 1.3 + 0.7) + WB * Math.sin(x * 0.9 + z * 2.1);
+export const warpZ = (x, z) => z + WA * Math.sin(x * 1.45 + 2.1) + WB * Math.sin(z * 1.1 - x * 1.9);
 
 // ---------- pisos ----------
 // O desenho de cada piso (juntas, tábuas, tufos, florzinhas) sai no shader, a partir da posição e do
@@ -82,7 +82,7 @@ vec3 desenhaPiso(vec3 c) {
     float x = (q.x + q.y) * 4.0, d = min(fract(x), 1.0 - fract(x)) / 4.0;
     return c * (0.9 + 0.16 * rnd(vec2(floor(x), 5.0))) * (1.0 - 0.42 * risco(d, 0.008, px) * fina);
   }
-  if (k == 0) return c * (1.0 - 0.17 * tufos(q, 1.8, 0.3, px) * fina);
+  if (k == 0) return c * (1.0 - 0.1 * tufos(q, 1.8, 0.3, px) * fina); // o gramado 3D (grass.js) cresce por cima
   if (k == 1) {
     float o = sin(q.y * 8.0 + 1.6 * sin(q.x * 1.3) + sin(q.x * 3.1 + q.y));
     return c * (1.0 + (0.022 * o - 0.12 * pontos(q, 5.0, 0.16, 0.12, px) + 0.05 * pontos(q + 9.3, 4.0, 0.15, 0.13, px)) * fina);

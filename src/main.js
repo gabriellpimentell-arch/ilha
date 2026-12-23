@@ -8,6 +8,7 @@ import { MAP } from './data/map.js';
 import { createWorld } from './world.js';
 import { createTerrain } from './terrain.js';
 import { createProps } from './props.js';
+import { createGrass } from './grass.js';
 import { createSky } from './sky.js';
 import { createSystems } from './systems.js';
 import { createAudio } from './audio.js';
@@ -111,6 +112,7 @@ async function start() {
   state.world = null; // daqui em diante quem manda é ctx.world (o save lê de lá)
   ctx.terrain = createTerrain(ctx);
   ctx.props = createProps(ctx);
+  ctx.grass = createGrass(ctx);
   ctx.sky = createSky(ctx);
   ctx.systems = createSystems(ctx);
   ctx.audio = createAudio(ctx);
@@ -313,6 +315,7 @@ function tick(dt) {
     ctx.critters.update(dt);
     ctx.terrain.update(dt);
     ctx.props.update(dt);
+    ctx.grass.update(dt);
   } else ctx.interior.update(dt); // depois do jogador: segura a pose no sofá e na cama
   ctx.bag.update(dt);
   ctx.fishing.update(dt);
@@ -327,6 +330,17 @@ function tick(dt) {
 const render = () => ctx.renderer.render(ctx.mode === 'dentro' ? ctx.interior.scene : ctx.scene, ctx.camera);
 
 let last = 0;
+/** Aparelho lento: rareia o gramado aos poucos até o jogo voltar a fluir. */
+let slow = 0;
+function easeLoad(real) {
+  if (real > 0.25) return; // engasgo isolado ou aba que voltou
+  slow = Math.max(0, slow + (real > 1 / 28 ? real : -real * 0.5));
+  if (slow < 3) return;
+  slow = 0;
+  if (ctx.grass.quality > 0.3) ctx.grass.quality -= 0.25;
+  else if (ctx.renderer.getPixelRatio() > 1) ctx.renderer.setPixelRatio(1);
+}
+
 function loop(now) {
   if (!running) return;
   requestAnimationFrame(loop); // com a aba oculta o navegador não chama: o jogo pausa sozinho
@@ -336,6 +350,7 @@ function loop(now) {
   try {
     tick(Math.min(MAX_DT, real));
     render();
+    if (!TEST) easeLoad(real);
     onFrame?.(real);
   } catch (e) {
     showError(e);

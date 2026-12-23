@@ -9,6 +9,7 @@ import objetos from '../assets/objetos.glb';
 import moveis from '../assets/moveis.glb';
 import bichos from '../assets/bichos.glb';
 import lojas from '../assets/lojas.glb';
+import flora from '../assets/flora.glb';
 
 // Nomes repetidos: o Blender gera "head.001" e o Three "head_1"; cortamos os dois sufixos.
 const clean = (o) => (o.userData.name ?? o.name).replace(/_\d+$/, '').replace(/\.?\d{3}$/, '');
@@ -21,7 +22,7 @@ export async function loadAssets() {
   const models = new Map();
   const merged = new Map();
   const loader = new GLTFLoader();
-  for (const bytes of [personagens, objetos, moveis, bichos, lojas]) {
+  for (const bytes of [personagens, objetos, moveis, bichos, lojas, flora]) {
     const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
     const gltf = await loader.parseAsync(buf, '');
     for (const root of [...gltf.scene.children]) {

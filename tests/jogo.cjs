@@ -12,7 +12,7 @@ const URL_JOGO = `${pathToFileURL(ARQUIVO)}?teste`;
 const [PASTA, FILTRO] = process.argv.slice(2);
 const KEY1 = 'ilha-prototipo-v1', KEY2 = 'ilha-prototipo-v2';
 // Teto por vista, contando a sombra: no zoom normal e com a câmera toda afastada.
-const LIMITE = { calls: 165, tri: 135000 }, LONGE = { calls: 225, tri: 180000 };
+const LIMITE = { calls: 205, tri: 480000 }, LONGE = { calls: 270, tri: 640000 };
 const NPCS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra'];
 const BICHOS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
 
@@ -824,7 +824,7 @@ const CENARIOS = {
     await j.passo(2);
     await j.foto('12-vila');
     const cheios = linhas.filter((l) => { const t = l.nome.endsWith('longe') ? LONGE : LIMITE; return l.calls > t.calls || l.tri > t.tri; });
-    deve(!cheios.length, `${cheios.length} de ${linhas.length} vistas (${cheios.filter((l) => !l.nome.endsWith('longe')).length} no zoom normal) acima de ${LIMITE.calls} calls / ${LIMITE.tri} tri; ${j.nota}`);
+    deve(!cheios.length, `${cheios.length} de ${linhas.length} vistas (${cheios.filter((l) => !l.nome.endsWith('longe')).length} no zoom normal) (${cheios.slice(0, 3).map((l) => `${l.nome} ${l.calls}/${l.tri}`).join(", ")}) acima de ${LIMITE.calls} calls / ${LIMITE.tri} tri; ${j.nota}`);
     return j;
   },
 

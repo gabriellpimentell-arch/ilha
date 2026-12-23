@@ -1,4 +1,5 @@
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from lib import *
+from folhas import *
 import bmesh
 from mathutils.bvhtree import BVHTree
 
@@ -157,66 +158,7 @@ def boneco(x, y):
                            ball('#f7d0ae', .25, (x, y, .85))])
 
 
-# ---------- plantas ----------
-def arvore():
-    modelo('tree', [
-        torno(TRONCO, [(.23, 0), (.14, .22), (.13, 1.15)], 6, tampa=False, top='#ac7b52'),
-        ico(FOLHA, (.82, .82, .62), (0, 0, 1.55), sub=3, smooth=True, top=FOLHA2),
-        ball('#69b955', (.56, .56, .46), (0, 0, 2.12), seg=8, rings=5, top='#9ada72')])
-
-
-def muda():
-    modelo('sapling', [
-        torno(TRONCO, [(.06, 0), (.035, .5)], 5, tampa=False),
-        ball(FOLHA, (.27, .27, .25), (0, 0, .64), seg=8, rings=5, top='#9ada72'),
-        folha(FOLHA2, (.03, 0, .26), .2, .06, 0, 30),
-        folha(FOLHA2, (-.03, 0, .32), .18, .06, 180, 30)])
-
-
-def broto():
-    modelo('sprout', [
-        torno('#a0744a', [(.17, 0), (.1, .05)], 6, top=TERRA),
-        torno(FOLHA, [(.022, .03), (.018, .17)], 4, tampa=False),
-        folha(FOLHA2, (0, 0, .15), .2, .07, -15, 35, top='#a4e07c'),
-        folha(FOLHA2, (0, 0, .15), .18, .065, 165, 40, top='#a4e07c')])
-
-
-def fruta():
-    # origem no centro da fruta, para pendurar na copa
-    modelo('fruit', [
-        ball(OURO, (.12, .12, .11), seg=6, rings=4, top=CORAL),
-        torno(TRONCO, [(.012, .09), (.012, .16)], 3, tampa=False),
-        folha(FOLHA2, (0, 0, .12), .12, .04, -30, 20, .012)])
-
-
-def arbusto():
-    p = [cupula(FOLHA, .33, .52, (0, .04, 0), 10, FOLHA2),
-         cupula('#4f9c49', .24, .36, (-.23, -.05, 0), 8, '#74bf56'),
-         cupula('#4f9c49', .23, .33, (.24, -.08, 0), 8, '#74bf56')]
-    for x, y, z in ((-.26, -.27, .2), (.02, -.28, .28), (.27, -.29, .18), (.12, -.2, .42)):
-        p.append(gema('#ffb3a1', .042, (x, y, z), BRANCO))
-    modelo('bush', p)
-
-
-def flores():
-    tulipa = [(0, 0), (.115, .07), (.08, .23)]
-    modelo('flower_red', [
-        haste(-.1, .05, .34), haste(.13, -.06, .22),
-        torno('#d94f4a', tulipa, 5, (-.1, .05, .32), '#ff8a76', smooth=False),
-        torno('#d94f4a', tulipa, 5, (.13, -.06, .2), '#ff8a76', smooth=False),
-        folha(FOLHA, (-.1, .05, 0), .28, .05, 200, 55, top=FOLHA2),
-        folha(FOLHA, (.12, -.06, 0), .24, .05, -20, 50, top=FOLHA2)])
-    modelo('flower_yellow', [
-        haste(-.1, .07, .4), haste(.13, -.08, .24),
-        petalas('#ffd75e', 5, .19, .52, -.03, '#e58a3c', (-.1, .06, .42), .07),
-        petalas('#ffe38a', 5, .16, .52, -.03, '#e58a3c', (.13, -.09, .26), .06),
-        folha(FOLHA, (-.1, .07, 0), .28, .06, 200, 45, top=FOLHA2)])
-    modelo('flower_blue', [
-        haste(-.11, .07, .36), haste(.13, -.07, .24),
-        petalas('#6f8fe8', 5, .17, .78, .05, OURO, (-.11, .06, .38), .055),
-        petalas('#93aef5', 5, .15, .78, .05, OURO, (.13, -.08, .26), .05),
-        folha(FOLHA, (.12, -.07, 0), .24, .06, -10, 45, top=FOLHA2)])
-
+# As plantas soltas ficam em flora.py.
 
 # ---------- natureza ----------
 def pedra():
@@ -499,6 +441,11 @@ def vidro_remedio(cor, x, y, z, h=.2, r=.05, tampa=BRANCO):
             torno(tampa, [(r * .6, h * .76), (r * .6, h)], 5, (x, y, z))]
 
 
+def moita(lobos, n, comp, larg, semente=1, cores=('#3d8a3c', '#5fb04c', '#a6dd6c')):
+    """Folhagem com volume por dentro."""
+    return [*miolos(lobos, cores[0], cores[1], .88, 2), Malha(semente).copa(lobos, n, comp, larg, cores).obj()]
+
+
 def vasinho(cor, x, y, z, r=.12, h=.2, top=None):
     return torno(cor, [(r * .72, 0), (r, h)], 6, (x, y, z), top=top)
 
@@ -507,24 +454,23 @@ def topiaria(x, y, h=.62):
     """Arvorezinha redonda no vaso, para ladear as portas."""
     return [vasinho('#c97a58', x, y, 0, .15, .24, '#e09a76'),
             torno(TRONCO, [(.028, .22), (.028, h)], 3, (x, y, 0), tampa=False),
-            ball(FOLHA, (.2, .2, .2), (x, y, h + .08), seg=6, rings=5, top='#9ada72')]
+            *moita([(x, y, h + .1, .19, .19, .19)], 95, .1, .042, int(x * 90 + 200))]
 
 
-def ramo(c, x, y, z, cor, miolo=OURO, r=.1, n=5):
-    """Florzinha de vitrine: so' o lado de cima (15 triangulos)."""
-    m = Matrix.Translation(Vector((x, y, z))) @ Matrix.Rotation(math.radians(38), 4, 'X')
-    v = [(0, 0, 0)]
-    for i in range(2 * n):
-        a, k = math.pi * i / n - math.pi / 2, r if i % 2 == 0 else r * .66
-        v.append((k * math.cos(a), k * math.sin(a), .03 if i % 2 == 0 else .012))
-    c.append(poly(cor, [tuple(m @ Vector(p)) for p in v], [(0, 1 + i, 1 + (i + 1) % (2 * n)) for i in range(2 * n)]))
-    b = [(r * .38 * math.cos(math.tau * i / 5), r * .38 * math.sin(math.tau * i / 5), .004) for i in range(5)] + [(0, 0, r * .45)]
-    c.append(poly(miolo, [tuple(m @ Vector(p)) for p in b], [(i, (i + 1) % 5, 5) for i in range(5)]))
+def ramo(c, x, y, z, cor, miolo=OURO, r=.1, n=6):
+    """Flor de vitrine, virada para cima e para a frente."""
+    m = Malha(int(x * 71 + y * 37 + z * 53) & 1023)
+    escura = tuple(v * .8 for v in rgb(cor)[:3])
+    m.flor((x, y, z), (0, -.62, .78), n, r, r * .42, cor, cor, 18, -30, (miolo, '#fff0a8'), r * .3, r * .24, giro=x * 9)
+    for i in range(0, len(m.c)):  # base da petala um pouco mais escura
+        if i % 8 < 2 and i < n * 8:
+            m.c[i] = (*escura, 1.0)
+    c.append(m.obj())
 
 
 def balde_flores(c, x, y, z, vaso, cor, miolo=OURO):
     c.append(torno(vaso, [(.095, 0), (.13, .22)], 8, (x, y, z), tampa=False, exato=True))
-    c.append(meia_fruta(FOLHA, .15, x, y, z + .2, FOLHA2))
+    c.extend(moita([(x, y, z + .24, .13, .13, .1)], 34, .11, .036, int(x * 50 + 99)))
     for dx, dy, dz in ((-.085, -.03, .33), (.09, -.04, .32), (0, .05, .42)):
         ramo(c, x + dx, y + dy, z + dz, cor, miolo, .1)
 
@@ -694,7 +640,9 @@ def prefeitura():
         for y in (.4,):
             janela(s * 3.04, y, 1.36, .44, .9, 'l' if s > 0 else 'o', c, v)
         # canteiros com flores
-        c.append(loft('#4f9c49', [(.72, .17, .1, 0), (.74, .19, .1, .34), (.66, .12, .1, .42)], (s * 2.33, -1.72, 0), FOLHA2, 2))
+        c.append(loft('#3d8a3c', [(.68, .13, .1, 0), (.7, .15, .1, .3), (.62, .1, .1, .38)], (s * 2.33, -1.72, 0), '#5fb04c', 2))
+        lobos = [(s * 2.33 + (i - 2) * .29, -1.72, .24, .19, .18, .2) for i in range(5)]
+        c.append(Malha(5).copa(lobos, 300, .13, .046, ('#3d8a3c', '#5fb04c', '#a6dd6c'), (s * 2.33, -1.6, 0), fundo=-.95).obj())
         for i, cor in enumerate(('#ff8a76', '#fffaf0', '#ffd75e', '#ff9ec2')):
             ramo(c, s * 2.33 + (i - 1.5) * .34, -1.8 + .05 * (i % 2), .45, cor, OURO if i != 2 else '#e58a3c', .1)
         # lampioes nas colunas de dentro
@@ -833,10 +781,10 @@ def barraca_lanches():
 # ---------- chales (4 x 4) ----------
 def jardineira(c, x, y, z, w, cores):
     c.append(box(TRONCO, (w, .18, .15), (x, y - .1, z), top='#b8845a'))
+    c.extend(moita([(x + (i - 2) * w * .2, y - .1, z + .11, w * .13, .1, .085) for i in range(5)], 130, .1, .034, int(x * 40 + 77)))
     for i, cor in enumerate(cores):
         k = x + (i - (len(cores) - 1) / 2) * w / len(cores)
-        c.append(meia_fruta(FOLHA, .11, k, y - .1, z + .06, FOLHA2))
-        ramo(c, k, y - .15, z + .19, cor, r=.09)
+        ramo(c, k, y - .17, z + .2, cor, r=.09)
 
 
 def lampiao(c, v, x, y, z):
@@ -954,49 +902,6 @@ def chafariz():
     modelo('fountain', c, water=(a, (0, 0, 0)))
 
 
-def palmeira():
-    c = []
-    verts, faces = [], []
-    eixo = [(-.16, 0, .16), (-.15, .3, .13), (-.14, .3, .105), (-.09, .72, .125), (-.09, .72, .095), (-.01, 1.15, .115),
-            (-.01, 1.15, .085), (.09, 1.6, .105), (.09, 1.6, .078), (.22, 2.05, .09)]
-    n = 9
-    for x, z, r in eixo:
-        verts += [(x + r * math.cos(math.tau * i / n), r * math.sin(math.tau * i / n), z) for i in range(n)]
-    for k in range(len(eixo) - 1):
-        faces += [(k * n + i, k * n + (i + 1) % n, k * n + n + (i + 1) % n, k * n + n + i) for i in range(n)]
-    c.append(poly('#a8794e', verts, faces, top='#cb9f6e'))
-    tx, tz = .22, 2.06
-    for i in range(8):
-        g, comp, sobe = 45 * i + 12, 1.0 + .1 * (i % 2), .34 - .16 * (i % 2)
-        L = []
-        for t, larg in ((0, .04), (.25, .17), (.5, .2), (.76, .15), (1, 0)):
-            x, z = comp * t, sobe * math.sin(t * 2.3) * 1.2 - .62 * t * t
-            L += [(x, -larg, z - larg * .45), (x, 0, z), (x, larg, z - larg * .45)]
-        f = [q for j in range(4) for q in ((3 * j, 3 * j + 3, 3 * j + 4, 3 * j + 1), (3 * j + 1, 3 * j + 4, 3 * j + 5, 3 * j + 2))]
-        c.append(mover(dupla('#4f9c49' if i % 2 else FOLHA, L, f, top='#8fd06a'), (tx, 0, tz), g))
-    for a in (40, 170, 290):
-        c.append(ball('#7d5436', .085, (tx + .11 * math.cos(math.radians(a)), .11 * math.sin(math.radians(a)), tz - .07), seg=5, rings=4, top='#a87a52'))
-    modelo('palm', c)
-
-
-def pinheiro():
-    c = [torno(TRONCO, [(.17, 0), (.11, .16), (.1, .6)], 6, tampa=False, top='#ac7b52')]
-    for r, z, h, a, b in ((.72, .42, .72, '#3f8a56', '#5aa866'), (.58, .88, .66, '#46935b', '#66b56e'),
-                          (.43, 1.32, .58, '#4f9c60', '#78c57c'), (.27, 1.72, .5, '#5aa866', '#98d98c')):
-        c.append(torno(a, [(r * .55, .06), (r * .96, -.02), (r, .05), (r * .72, h * .42), (r * .34, h * .8), (0, h)], 7, (0, 0, z), b, tampa=False))
-    modelo('pine', c)
-
-
-def vaso_flor():
-    c = [torno('#c97a58', [(.2, 0), (.27, .3)], 8, tampa=False, top='#de9470'),
-         torno('#de9470', [(.3, .28), (.31, .37), (.25, .37)], 8, base=True, tampa=False, top='#eeb090'),
-         cupula(FOLHA, .27, .26, (0, 0, .33), 8, FOLHA2)]
-    for x, y, z, cor in ((-.15, -.14, .55, '#ff8a76'), (.13, -.17, .53, '#ffd75e'), (0, -.02, .66, '#ff9ec2'),
-                         (.19, .08, .56, '#fffaf0'), (-.17, .1, .57, '#c79bea')):
-        ramo(c, x, y, z, cor, OURO if cor != '#ffd75e' else '#e58a3c', .11)
-    modelo('flowerpot', c)
-
-
 def placa():
     seta = lambda s, z: [(s * -.3, z), (s * .27, z), (s * .4, z + .11), (s * .27, z + .22), (s * -.3, z + .22)][::s]
     c = [torno(TRONCO, [(.07, 0), (.055, 1.12)], 6, tampa=False, top='#b8845a'), cupula('#b8845a', .075, .08, (0, 0, 1.1), 6),
@@ -1058,23 +963,6 @@ def caixote():
     for x in (-.14, .14):
         c.append(box('#a8794e', (.02, .56, .01), (x, 0, .581)))
     modelo('crate', c)
-
-
-def flores_novas():
-    modelo('flower_pink', [
-        haste(-.1, .06, .36), haste(.13, -.07, .23),
-        petalas('#ff8fbb', 5, .2, .74, .05, '#fff0a8', (-.1, .05, .38), .06),
-        petalas('#ffb5d0', 5, .16, .74, .05, '#fff0a8', (.13, -.08, .25), .05),
-        folha(FOLHA, (-.1, .06, 0), .26, .06, 200, 45, top=FOLHA2)])
-    modelo('flower_white', [
-        haste(-.1, .07, .38), haste(.13, -.07, .24),
-        petalas('#fffdf6', 6, .18, .5, -.01, OURO, (-.1, .06, .4), .075),
-        petalas('#fff6e6', 6, .15, .5, -.01, OURO, (.13, -.08, .26), .062)])
-    c = []
-    for x, y, h, e in ((-.12, .05, .2, 1.1), (.12, .03, .15, .95), (.02, -.12, .1, .85)):
-        c.append(haste(x, y, h + .04))
-        c.append(torno('#8a5cc8', [(0, 0), (.07 * e, .06 * e), (.055 * e, .18 * e), (0, .32 * e)], 4, (x, y, h), '#c9a4f2', smooth=False))
-    modelo('flower_purple', c)
 
 
 # ---------- objetos da praca ----------
@@ -1164,13 +1052,13 @@ def fila(nomes, colunas, dx, dy, z=0.0):
 
 if __name__ == '__main__':
     reset()
-    for f in (arvore, muda, broto, fruta, arbusto, flores, pedra, concha, casa,
+    for f in (pedra, concha, casa,
               caixa_venda, correio, poste, cerca, banco, ferramentas,
               farmacia, floricultura, hortifruti, prefeitura, barraca_pesca, barraca_lanches,
-              chale_a, chale_b, chale_c, chafariz, palmeira, pinheiro, vaso_flor, placa, cerca_branca,
-              guarda_sol, barril, caixote, flores_novas):
+              chale_a, chale_b, chale_c, chafariz, placa, cerca_branca,
+              guarda_sol, barril, caixote):
         f()
     for n in ('pharmacy', 'florist', 'grocer', 'townhall', 'stall_fish', 'stall_food', 'cottage_a', 'cottage_b',
-              'cottage_c', 'fountain', 'flowerpot', 'sign', 'barrel', 'crate'):
+              'cottage_c', 'fountain', 'sign', 'barrel', 'crate'):
         enxuga(n)
     export('objetos')

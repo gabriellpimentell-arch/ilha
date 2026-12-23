@@ -28,7 +28,7 @@ Não pode: anel externo do mapa (0 e N-1), célula com objeto, casa e as 3 célu
 Água que sobe vira nível 1 de areia. `kinds`: 0 grama, 1 areia, 2 caminho.
 
 ## Orçamento de leveza
-Objetos, bonecos e criaturas do mapa inicial ≤ 25 mil triângulos (sem terreno e sombra), ≤ 100 draw calls. Jogador ≤ 2600 tri (visual inicial), vizinho ≤ 2200, criatura ≤ 300, árvore ≤ 600, flor ≤ 70, casa ≤ 1000, móvel ≤ 600.
+**Vegetação sem limite apertado (pedido do criador, 0.5):** árvore ≤ 8000 tri, arbusto ≤ 5500, pinheiro e palmeira ≤ 3500, flor ≤ 2500. Vista mais cheia com sombra e gramado: ver `LIMITE`/`LONGE` em `tests/jogo.cjs`. Para o resto: Jogador ≤ 2600 tri (visual inicial), vizinho ≤ 2200, criatura ≤ 300, prédio ≤ 4800 com as flores da fachada, móvel ≤ 600.
 Suavidade (em `blender/lib.py`): esferas, cones e tornos ganham `LADOS`x lados; na exportação toda malha fica suave até `SUAVE` graus entre faces, com normal ponderada pela área (faces grandes continuam retas).
 Sem texturas de imagem nos GLB: cor por vértice e o material `toon`. Única exceção: o material do rosto (`src/face.js`), com um atlas desenhado por código. Uma única luz com sombra (mapa 1024).
 
@@ -43,6 +43,7 @@ grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, 
 | `src/world.js`, `src/main.js`, `src/ui.js`, `src/interact.js`, `src/save.js`, `src/index.html`, `src/style.css` | programador |
 | `blender/personagens.py` → `assets/personagens.glb` | personagens |
 | `blender/objetos.py` → `assets/objetos.glb`; `blender/moveis.py` → `assets/moveis.glb` | objetos |
+| `blender/folhas.py` (folhas, pétalas, caules), `blender/flora.py` → `assets/flora.glb`; `src/grass.js` (gramado 3D) | exteriores |
 | `src/data/map.js` | level |
 | `src/terrain.js`, `src/sky.js`, `src/props.js` | exteriores |
 | `src/interior.js` | interiores |
@@ -56,7 +57,7 @@ grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, 
 | `tests/check.mjs` | agrimensor |
 
 ## Objeto `ctx` (criado em main.js, passado a todos)
-`ctx = { scene, camera, renderer, assets, state, events, world, terrain, props, sky, player, cam, npcs, critters, systems, shop, progress, interior, audio, ui, mode, input }`
+`ctx = { scene, camera, renderer, assets, state, events, world, terrain, props, sky, player, cam, npcs, critters, systems, shop, progress, interior, audio, ui, grass, mode, input }`
 - `mode`: `'fora'` ou `'dentro'`. `scene` é sempre a cena externa; a interna é `interior.scene`.
 - Ordem de criação: state, world, terrain, props, sky, systems, audio, ui, player, cam, npcs, critters, shop, progress, interior, interact. Nos construtores use só o que já existe; no resto leia de `ctx` na hora do uso.
 - `input = { x, z, run }`: direção já na tela (x direita, z para baixo), -1..1.
@@ -84,6 +85,7 @@ Início: `minutes=480` (8h), `day=1`, `coins` e `inv` vêm de `START` em `data/i
   No GLB os nomes de nós repetidos viram `head.001` etc.; assets.js corta o sufixo.
 - **objetos.glb**: `tree`, `sapling`, `sprout`, `fruit`, `bush`, `flower_red`, `flower_yellow`, `flower_blue`, `rock`, `shell`, `house`(nós `body`, `door` com pivô na dobradiça, `windows` malha das janelas), `sellbox`, `mailbox`, `lamp`(nós `body`, `bulb`), `fence`, `bench`, e ferramentas `shovel`, `can`, `brush` (pivô no cabo, pendendo para baixo -Y do jogo/ -Z do Blender).
   Origem no chão, no centro da célula. `tree` sem frutas (props pendura `fruit`).
+- **flora.glb** (0.5): todas as plantas saíram de objetos.glb para cá, com os mesmos nomes. `tree_b` e `bush_b` são desenhos alternativos que `props.js` sorteia pela célula (o tipo salvo não muda). `relva_*` são miudezas do gramado, só enfeite. As normais das folhas são as do volume da copa (atributo `nalvo`, aplicado em `lib.suaviza`).
 - **moveis.glb**: `bed`, `tv`(nós `body`, `screen`), `tvstand`, `sofa`, `table`, `chair`, `rug`, `plantpot`, `shelf`, `floorlamp`(nós `body`, `bulb`), `picture`, `stove`, `fridge`, `radio`, `wardrobe`, `window`, `doormat`. Origem no chão, centro da pegada; `picture` e `window`: origem no centro, costas em z=0 encostando na parede.
 
 ## Blender
@@ -100,6 +102,7 @@ Sem Blender instalado: `python3 -m venv bvenv && bvenv/bin/pip install bpy` (tes
 - **terrain.js**: `createTerrain(ctx)` → `{ group, rebuild(), update(dt) }` (ouve `terrain` e anima a célula). Cria água e espuma.
 - **props.js**: `createProps(ctx)` → `{ group, update(dt), shake(id), openDoor(bool) }` (ouve `object:*`; instancia; `pop` ao nascer).
 - **sky.js**: `createSky(ctx)` → `{ update(dt), night }` (`night` 0..1; luz, céu, névoa, nuvens; acende `lamp`/janelas via `ctx.props.setNight(n)`, também de props.js).
+- **grass.js**: `createGrass(ctx)` → `{ group, update(dt), quality }`. Tufos instanciados em pedaços de 8x8 células, cor tirada de `topColor`; ouve `terrain` e `object:*`; abre onde alguém pisa; `quality` 0..1 cai sozinha em aparelho lento (`easeLoad` em main.js).
 - **anim.js**: `createRig(group)` → `{ group, parts, face, update(dt, {speed, run, air, talking}), play(nome, {onHit,onDone}), playing, mood({eyes,mouth,cheeks}, s) }`. Ações: `dig build water plant shake pickup wave happy sit sleep`. Serve a jogador e vizinhos. Os canais `eyes`/`mouth` das ações escolhem o desenho do rosto (`faceFrames`).
 - **face.js**: `faceMaterial()`, `createFace(mesh, modelo)` → `{ set(olhos, boca, bochechas), current }`. Olhos `aberto meio fechado feliz surpreso triste`; bocas `sorriso aberta aberta2 risada o reta triste` (a coelha tem dentinho); bochechas `normal forte nada`.
 - **outfit.js**: `LOOK`, `DEFAULT_LOOK`, `validLook(raw)`, `createOutfit(group)` → `{ apply(look) }`.

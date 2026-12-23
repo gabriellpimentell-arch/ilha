@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cellX, cellZ, hash, clamp, damp } from './core.js';
 import { curve } from './material.js';
+import { flatLeaves } from './grass.js';
 import { BUILDINGS, isBuilding } from './data/buildings.js';
 
 const POP = 0.32, SHAKE = 0.6;
@@ -15,6 +16,9 @@ const SWAY = new Set(['tree', 'sapling', 'sprout', 'bush', 'palm', 'pine', ...FL
 const NATURAL = new Set(['sapling', 'sprout', 'bush', 'rock', 'shell', 'palm', 'pine', ...FLOWERS]);
 const JITTER = new Set(['sapling', 'sprout', 'shell', ...FLOWERS]);      // saem um pouco do centro da célula
 const NO_SHADOW = new Set(['sprout', 'shell', 'fruit', 'fence', 'fence_white', 'sign', 'flowerpot', 'mailbox', 'crate', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
+// Desenhos alternativos do mesmo tipo (escolhidos pela célula) e quanto a cor varia de planta para planta.
+const LOOKS = { tree: ['tree', 'tree_b'], bush: ['bush', 'bush_b'] };
+const TINT = { tree: 1, sapling: 0.7, bush: 0.8, pine: 0.8, palm: 0.6 };
 const LEAF = { tree: '#7cc65a', palm: '#7cc65a', pine: '#5aa866' };
 
 /** Modelo a desenhar conforme tipo e estágio. */
@@ -53,17 +57,23 @@ export function createProps(ctx) {
     m.customProgramCacheKey = () => key + '-furo';
   }
   const still = curve(new THREE.MeshLambertMaterial({ vertexColors: true }));
-  const leafy = curve(new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const leafy = curve(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
   const bend = leafy.onBeforeCompile;
   leafy.onBeforeCompile = (sh, r) => {
     bend(sh, r);
+    flatLeaves(sh);
     sh.uniforms.uTime = uTime;
     sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
       #ifdef USE_INSTANCING
       { float ph = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.9;
-        float k = 0.012 * max(transformed.y, 0.0) + 0.05 * clamp(transformed.y - 0.04, 0.0, 0.4);
+        float gust = 0.7 + 0.6 * sin(uTime * 0.55 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.25);
+        float k = (0.014 * max(transformed.y, 0.0) + 0.045 * clamp(transformed.y - 0.04, 0.0, 0.4)) * gust;
+        // cada folha treme um pouco (só o verde: tronco e pétala não)
+        float leaf = step(color.r, color.g) * 0.013 * smoothstep(0.15, 0.6, transformed.y) * gust;
+        transformed += leaf * vec3(sin(uTime * 3.4 + position.y * 17.0 + position.x * 11.0), sin(uTime * 4.1 + position.x * 19.0 + position.z * 13.0),
+          sin(uTime * 3.0 + position.z * 15.0));
         transformed.x += k * sin(uTime * 1.5 + ph);
         transformed.z += k * 0.6 * sin(uTime * 1.1 + ph * 1.7); }
       #endif`,
@@ -130,7 +140,7 @@ export function createProps(ctx) {
   for (const m of [still, leafy, glow]) seeThrough(m);
 
   // ---------- lotes de instâncias ----------
-  const batches = new Map();
+  const batches = new Map(), hue = new THREE.Color();
 
   function newMesh(b, cap) {
     const m = new THREE.InstancedMesh(b.geo, b.mat, cap);
@@ -139,6 +149,7 @@ export function createProps(ctx) {
     m.frustumCulled = false; // a curvatura e as instâncias enganam o recorte do motor
     m.visible = false;
     m.name = b.name;
+    if (b.tint) m.setColorAt(0, hue.set('#ffffff'));
     group.add(m);
     return m;
   }
@@ -147,9 +158,10 @@ export function createProps(ctx) {
     if (!b) {
       const lamp = name === 'lamp';
       b = {
-        name, geo: lamp ? litGeo(name) : assets.geo(name), mat: lamp ? glow : SWAY.has(name) ? leafy : still,
+        name, geo: lamp ? litGeo(name) : assets.geo(name), mat: lamp ? glow : SWAY.has(name.replace(/_b$/, '')) ? leafy : still, tint: 0,
         shadow: !NO_SHADOW.has(name), receive: name !== 'fruit', recs: [], cap: 16, mesh: null, // recs: só os visíveis
       };
+      b.tint = TINT[name.replace(/_b$/, '')] ?? 0;
       b.mesh = newMesh(b, b.cap);
       batches.set(name, b);
     }
@@ -162,6 +174,10 @@ export function createProps(ctx) {
     b.mesh = newMesh(b, b.cap);
     b.mesh.instanceMatrix.array.set(old.instanceMatrix.array);
     b.mesh.instanceMatrix.needsUpdate = true;
+    if (b.tint) {
+      b.mesh.instanceColor.array.set(old.instanceColor.array);
+      b.mesh.instanceColor.needsUpdate = true;
+    }
     group.remove(old);
     old.dispose();
   }
@@ -171,21 +187,22 @@ export function createProps(ctx) {
   }
 
   // ---------- frutas: posição na copa achada por raio contra o próprio modelo ----------
-  let fruitSpots = null, fruitCenter = null;
-  function findFruitSpots() {
-    const tree = assets.geo('tree'), fruit = assets.geo('fruit');
+  const fruitSpots = {};
+  let fruitCenter = null;
+  function findFruitSpots(look) {
+    const tree = assets.geo(look), fruit = assets.geo('fruit');
     tree.computeBoundingBox();
     fruit.computeBoundingBox();
     fruitCenter = fruit.boundingBox.getCenter(new THREE.Vector3());
     const top = tree.boundingBox.max.y;
-    const mesh = new THREE.Mesh(tree, still), ray = new THREE.Raycaster();
-    fruitSpots = [[-0.8, 0.56], [0.75, 0.52], [0.05, 0.68]].map(([a, f]) => {
+    const mesh = new THREE.Mesh(tree, leafy), ray = new THREE.Raycaster();
+    fruitSpots[look] = [[-0.8, 0.56], [0.75, 0.52], [0.05, 0.68]].map(([a, f]) => {
       const dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
       const from = dir.clone().multiplyScalar(6);
       from.y = top * f;
       ray.set(from, dir.clone().negate());
       const hit = ray.intersectObject(mesh, false)[0];
-      return hit ? hit.point.clone() : new THREE.Vector3(dir.x * 0.5, top * f, dir.z * 0.5);
+      return hit ? hit.point.clone().addScaledVector(dir, 0.03) : new THREE.Vector3(dir.x * 0.5, top * f, dir.z * 0.5);
     });
     tree.boundingSphere = null;
   }
@@ -242,6 +259,12 @@ export function createProps(ctx) {
     } else {
       r.batch.mesh.setMatrixAt(r.slot, mat);
       r.batch.mesh.instanceMatrix.needsUpdate = true;
+      const { tint } = r.batch;
+      if (tint) { // mais amarelada ou mais azulada, mais clara ou mais escura
+        const a = (hash(r.obj.cx, r.obj.cz, 25) - 0.5) * tint, l = 1 + (hash(r.obj.cx, r.obj.cz, 26) - 0.5) * 0.16 * tint;
+        r.batch.mesh.setColorAt(r.slot, hue.setRGB(l * (1 + 0.26 * a), l * (1 + 0.04 * a), l * (1 - 0.3 * a)));
+        r.batch.mesh.instanceColor.needsUpdate = true;
+      }
     }
   }
 
@@ -251,7 +274,6 @@ export function createProps(ctx) {
     let need = 0;
     for (const r of recs.values()) if (r.model === 'tree' && r.vis) need += clamp(r.obj.fruit || 0, 0, 3);
     if (!need && !batches.has('fruit')) return;
-    if (!fruitSpots) findFruitSpots();
     const b = getBatch('fruit');
     reserve(b, need);
     let i = 0;
@@ -259,9 +281,10 @@ export function createProps(ctx) {
       if (r.model !== 'tree' || !r.vis) continue;
       const n = clamp(r.obj.fruit || 0, 0, 3);
       if (!n) continue;
+      if (!fruitSpots[r.batch.name]) findFruitSpots(r.batch.name);
       compose(r);
       for (let k = 0; k < n; k++) {
-        fruitPos.copy(fruitSpots[k]).sub(fruitCenter);
+        fruitPos.copy(fruitSpots[r.batch.name][k]).sub(fruitCenter);
         fruitMat.makeTranslation(fruitPos.x, fruitPos.y, fruitPos.z).premultiply(mat);
         b.mesh.setMatrixAt(i++, fruitMat);
       }
@@ -358,7 +381,10 @@ export function createProps(ctx) {
     r.def = isBuilding(r.model) ? BUILDINGS[r.model] : null;
     r.halo = r.model === 'lamp' || !!r.def?.acao;
     if (r.def) build(r);
-    else r.batch = getBatch(r.model);
+    else {
+      const looks = LOOKS[r.model];
+      r.batch = getBatch(looks ? looks[Math.floor(hash(r.obj.cx, r.obj.cz, 27) * looks.length)] : r.model);
+    }
     place(r);
     show(r, near(r));
     write(r);
@@ -415,6 +441,13 @@ export function createProps(ctx) {
   }));
   const HALO = new THREE.Color('#ffb257');
   let halo = null, night = 0, haloCount = 0;
+  function haloAt(r) {
+    const def = r.def;
+    return {
+      x: def ? cellX(r.obj.cx + def.porta) : r.x, y: r.y, z: def ? r.z + def.d / 2 + 0.6 : r.z,
+      s: !def ? 1.9 : def.w > 5 ? 2.1 : def.w > 4 ? 1.5 : 1.3,
+    };
+  }
   function writeHalos() {
     if (!halo || halo.instanceMatrix.count < halos.length) {
       if (halo) { group.remove(halo); halo.dispose(); }
@@ -426,8 +459,7 @@ export function createProps(ctx) {
     haloCount = 0;
     for (const r of halos) {
       if (!r.vis || (known && Math.hypot(r.x - atX, r.z - atZ) > FAR + 2)) continue; // sem névoa: longe, brilharia demais
-      const def = r.def, s = !def ? 1.9 : def.w > 5 ? 2.1 : def.w > 4 ? 1.5 : 1.3;
-      const x = def ? cellX(r.obj.cx + def.porta) : r.x, z = def ? r.z + def.d / 2 + 0.6 : r.z;
+      const { x, z, s } = haloAt(r);
       mat.compose(pos.set(x, r.y + 0.03, z), quat.identity(), scl.set(s, 1, s));
       halo.setMatrixAt(haloCount++, mat);
     }
@@ -477,6 +509,9 @@ export function createProps(ctx) {
 
   return {
     group,
+    /** Luzes no chão, para o gramado brilhar junto: [{x,y,z,s}] e a cor atual. */
+    lights: () => halos.map(haloAt),
+    lightColor: haloMat.color,
     setNight,
     /** Abre ou fecha a porta das construções do tipo; havendo várias iguais, abre só a mais perto do jogador. */
     openDoor(open, type = 'house') {
