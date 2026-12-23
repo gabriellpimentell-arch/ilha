@@ -295,6 +295,16 @@ export function createRig(group) {
   // sentar: desce o quadril até o assento, sobrando a meia espessura da perna
   const seatLift = 0.07 - (parts.legL ? parts.legL.position.y : 0.2);
 
+  // medidas da perna, para o pé tocar o chão exato: altura do quadril e sola atrás e à frente do tornozelo
+  const hip = parts.legL ? parts.legL.position.y : 0.16;
+  let heel = 0.04, toe = 0.06;
+  if (parts.legL?.geometry) {
+    const { geometry: g } = parts.legL;
+    if (!g.boundingBox) g.computeBoundingBox();
+    heel = clamp(-g.boundingBox.min.z * 0.8, 0.02, 0.08); // 0,8: a sola é arredondada nas pontas
+    toe = clamp(g.boundingBox.max.z * 0.8, 0.02, 0.1);
+  }
+
   const P = new Float32Array(SIZE);    // pose desejada
   const out = new Float32Array(SIZE);  // pose mostrada
   const from = new Float32Array(SIZE); // foto da pose no começo da transição
@@ -302,6 +312,8 @@ export function createRig(group) {
 
   let time = Math.random() * 10; // cada personagem respira fora de sincronia
   let phase = 0, moveW = 0, runW = 0, airW = 0, talkW = 0, lookW = 0;
+  let lastRot = null, turnV = 0;                   // giro do grupo, rad/s
+  let lastSpeed = 0, accel = 0, pitch = 0, pitchV = 0, bank = 0, glance = 0;
   let landT = 9, wasAir = false;
   let blinkIn = 1 + Math.random() * 3, blinkT = 9;
   let lookIn = 2, lookY = 0, lookX = 0, headY = 0, headX = 0;
@@ -356,43 +368,83 @@ export function createRig(group) {
     }
   }
 
-  function locomotion(dt, speed, run, grounded) {
-    // Passada cresce com a velocidade: o pé acompanha o chão e não patina.
-    // 2,2 m/s -> ciclo 0,50 s; 3,8 m/s -> ciclo 0,34 s.
-    const stride = lerp(lerp(0.6, 1.1, clamp(speed / 2.2, 0, 1)), 1.29, runW);
-    if (speed > 0.05 && grounded) {
-      const before = Math.floor((phase + 0.25) * 2);
-      phase += (speed / stride) * dt;
-      // contato do pé esquerdo em 0,25 e do direito em 0,75
-      if (Math.floor((phase + 0.25) * 2) !== before && rig.onStep) rig.onStep(run);
-      if (phase >= 1) phase -= 1;
-    } else if (moveW < 0.05) phase = 0;
+  /** Uma perna no instante u (0..1) do ciclo: 0 = pé toca o chão à frente; `duty` = parte do ciclo com o pé no chão. */
+  function step(leg, u, duty, reach, lift, w) {
+    let a, up = 0; // ângulo (+ = à frente) e altura do pé
+    if (u < duty) a = 1 - (2 * u) / duty; // apoiado: recua na velocidade do chão, sem patinar
+    else { // no ar: larga atrás, dobra e vai buscar o próximo apoio
+      const q = (u - duty) / (1 - duty), q2 = q * q, q3 = q2 * q, m = (-2 * (1 - duty)) / duty;
+      a = 6 * q2 - 4 * q3 - 1 + m * (0.6 * (q3 - 2 * q2 + q) + 0.35 * (q3 - q2));
+      up = lift * Math.sin(Math.PI * Math.pow(q, 0.8)) * w;
+    }
+    const ang = a * reach * w, sn = Math.sin(ang);
+    // apoio exato: a parte mais baixa do sapato (calcanhar à frente, ponta atrás) encosta no chão
+    const low = hip * Math.cos(ang) + (sn > 0 ? heel * sn : -toe * sn);
+    P[C[leg + '.rx']] -= ang;
+    P[C[leg + '.py']] += low - hip + up;
+    P[C[leg + '.pz']] += 0.022 * a * w; // o quadril acompanha e alonga o passo
+  }
+
+  function locomotion(dt, speed, turn, run, grounded) {
+    // Perna curta, passo ligeiro: o ritmo sobe com a velocidade. Girar parado também dá passinhos.
+    const pace = Math.max(speed, Math.min(1, Math.abs(turn) * 0.12));
+    if (pace > 0.05 && grounded) {
+      const before = Math.floor(phase * 2);
+      phase += (1.25 + 0.72 * Math.min(pace, 2.1) + 0.4 * Math.max(0, pace - 2.1)) * dt; // ciclos por segundo
+      // o pé esquerdo toca o chão em 0 e o direito em 0,5
+      if (Math.floor(phase * 2) !== before && speed > 0.05 && rig.onStep) rig.onStep(run);
+      phase %= 1;
+    } else if (moveW < 0.05) phase = 0.8; // o próximo passo já começa com o pé no ar
 
     const w = moveW * (1 - airW);
     if (w < 0.001) return;
-    const s = Math.sin(phase * TAU), c = Math.cos(phase * TAU);
-    const leg = lerp(0.62, 0.95, runW) * w, arm = lerp(0.55, 1.05, runW) * w;
-    P[C['legL.rx']] -= s * leg;
-    P[C['legR.rx']] += s * leg;
-    P[C['armL.rx']] += s * arm - 0.25 * runW * w;
-    P[C['armR.rx']] -= s * arm + 0.25 * runW * w;
-    P[C['armL.rz']] += lerp(0.1, 0.35, runW) * w;
-    P[C['armR.rz']] -= lerp(0.1, 0.35, runW) * w;
-    // sobe e desce duas vezes por ciclo: baixo no contato, alto na passagem
-    P[C['root.py']] += lerp(-0.025 + 0.047 * c * c, -0.045 + 0.1 * c * c, runW) * w;
-    P[C['root.sq']] += lerp(0.02, 0.045, runW) * (2 * c * c - 1) * w;
-    // peso passa para o pé de apoio
-    P[C['body.px']] -= c * lerp(0.016, 0.008, runW) * w;
-    P[C['body.rz']] += c * lerp(0.075, 0.04, runW) * w;
-    P[C['body.ry']] += s * lerp(0.1, 0.16, runW) * w;
-    P[C['body.rx']] += lerp(0.04, 0.21, runW) * w; // ~12 graus correndo
-    // cabeça compensa o corpo e balança com atraso
-    P[C['head.ry']] -= s * lerp(0.08, 0.13, runW) * w;
-    P[C['head.rz']] -= Math.cos(phase * TAU - 0.7) * 0.05 * w;
-    P[C['head.rx']] += (lerp(-0.02, -0.13, runW) + Math.cos(2 * phase * TAU - 1.1) * lerp(0.035, 0.06, runW)) * w;
+    const duty = lerp(0.5, 0.34, runW), reach = lerp(0.78, 1, runW), lift = lerp(0.035, 0.06, runW);
+    step('legL', phase, duty, reach, lift, w);
+    step('legR', (phase + 0.5) % 1, duty, reach, lift, w);
+
+    const mid = phase - duty / 2;              // 0 = meio do apoio do pé esquerdo
+    const side = Math.cos(mid * TAU);          // +1 peso no esquerdo, -1 no direito
+    const beat = Math.cos(2 * mid * TAU);      // +1 no meio de cada apoio
+    const s = Math.cos(phase * TAU);           // +1 perna esquerda à frente
+    const late = Math.cos((phase - 0.06) * TAU); // braços chegam um tico depois
+    // andando o corpo sobe sobre a perna de apoio; correndo afunda nela e voa entre os passos
+    P[C['body.py']] += lerp(-0.012 + 0.014 * beat, 0.006 - 0.032 * beat, runW) * w;
+    P[C['body.sq']] += lerp(0.012, -0.035, runW) * Math.cos(2 * mid * TAU - 0.5) * w;
+    P[C['body.px']] += side * lerp(0.014, 0.006, runW) * w;
+    P[C['body.rz']] -= side * lerp(0.05, 0.03, runW) * w;
+    P[C['body.ry']] += s * lerp(0.13, 0.2, runW) * w;
+    P[C['body.rx']] += lerp(0.05, 0.2, runW) * w;
+    // braços soltos, opostos às pernas; para a frente cruzam um pouco o corpo
+    const arm = lerp(0.6, 0.95, runW) * w, fold = 0.3 * runW * w, open = lerp(0.12, 0.3, runW) * w;
+    P[C['armL.rx']] += late * arm - fold;
+    P[C['armR.rx']] -= late * arm * (1 - rig.load) + fold;
+    P[C['armL.rz']] += open + 0.1 * late * w;
+    P[C['armR.rz']] -= open - 0.1 * late * w;
+    // a cabeça compensa quase tudo: o olhar fica firme à frente
+    P[C['head.ry']] -= s * lerp(0.11, 0.17, runW) * w;
+    P[C['head.rz']] += Math.cos(mid * TAU - 0.5) * lerp(0.03, 0.02, runW) * w;
+    P[C['head.rx']] += (lerp(-0.04, -0.15, runW) - Math.cos(2 * mid * TAU - 0.9) * lerp(0.015, 0.035, runW)) * w;
     P[C['tail.ry']] -= Math.sin(phase * TAU - 0.8) * 0.3 * w;
     P[C['earL.rx']] -= 0.25 * runW * w;
     P[C['earR.rx']] -= 0.25 * runW * w;
+  }
+
+  /** Peso do corpo: inclina ao arrancar, freia para trás, assenta com um leve balanço e deita nas curvas. */
+  function inertia(dt, speed, turn, look, free) {
+    const acc = clamp((speed - lastSpeed) / dt, -20, 20);
+    lastSpeed = speed;
+    accel = damp(accel, free ? acc : 0, 18, dt);
+    pitchV += (150 * (accel * 0.018 - pitch) - 13 * pitchV) * dt;
+    pitch = clamp(pitch + pitchV * dt, -0.22, 0.26);
+    bank = damp(bank, free ? clamp(turn * speed * 0.009, -0.17, 0.17) : 0, 11, dt);
+    glance = damp(glance, free ? clamp(look, -0.7, 0.7) : 0, 16, dt);
+    P[C['body.rx']] += pitch;
+    P[C['head.rx']] -= pitch * 0.55;
+    P[C['root.rz']] -= bank * 0.5;
+    P[C['body.rz']] -= bank * 0.7;
+    P[C['head.rz']] += bank * 0.6;
+    P[C['head.ry']] += glance * 0.6; // olha para onde vai antes de o corpo chegar
+    P[C['body.ry']] += glance * 0.15;
   }
 
   function idle(dt, resting) {
@@ -501,6 +553,7 @@ export function createRig(group) {
     group,
     parts,
     still: false, // true: não fica olhando em volta (guarda-roupa)
+    load: 0, // 0..1: quanto a mão direita está ocupada (balança menos ao andar)
     onStep: null, // fn(run): chamada em cada contato do pé
     get playing() { return cur ? cur.name : null; },
     face,
@@ -510,21 +563,30 @@ export function createRig(group) {
     get holding() { return !!(cur && cur.def.hold && cur.done); },
     play,
     stop,
-    /** air: 0/false no chão; 0..1 = progresso do pulinho (true vale 0,5). */
-    update(dt, { speed = 0, run = false, air = 0, talking = false } = {}) {
+    /** Balanço do corpo agora (para a bolsa acompanhar). */
+    get sway() { return spring; },
+    /** air: 0/false no chão; 0..1 = progresso do pulinho (true vale 0,5). look: ângulo até para onde vai (vira a cabeça antes). */
+    update(dt, { speed = 0, run = false, air = 0, talking = false, look = 0 } = {}) {
+      if (dt <= 0) return;
       if (air === true) air = 0.5;
       time += dt;
       if (speed > 0.05 && rig.holding) stop();
       advance(dt);
 
-      moveW = damp(moveW, speed > 0.05 && !cur ? clamp(speed / 1.4, 0.35, 1) : 0, 18, dt);
-      runW = damp(runW, run && speed > 0.05 ? 1 : 0, 16, dt);
+      const ry = group.rotation.y;
+      const spun = lastRot === null ? 0 : Math.atan2(Math.sin(ry - lastRot), Math.cos(ry - lastRot)) / dt;
+      lastRot = ry;
+      turnV = damp(turnV, clamp(spun, -14, 14), 25, dt);
+      const pace = Math.max(speed > 0.05 ? clamp(speed / 1.7, 0.3, 1) : 0, clamp((Math.abs(turnV) - 1) * 0.12, 0, 0.45));
+      moveW = damp(moveW, cur ? 0 : pace, pace > moveW ? 18 : 11, dt);
+      runW = damp(runW, smooth((speed - 2.3) / 1.1), 14, dt); // trote e corrida vêm da velocidade real
       airW = damp(airW, air ? 1 : 0, 32, dt);
       talkW = damp(talkW, talking ? 1 : 0, 16, dt);
 
       P.fill(0);
       idle(dt, !rig.still && speed <= 0.05 && !talking && !air && (!cur || cur.name === 'sit' || cur.name === 'fishing'));
-      locomotion(dt, speed, run, !air && !cur);
+      locomotion(dt, speed, turnV, run, !air && !cur);
+      inertia(dt, speed, turnV, look, !cur);
       talk();
       jump(dt, air);
       if (cur) {

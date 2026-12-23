@@ -1,11 +1,13 @@
 // Jogador: movimento, colisão, pulinho de nível e ferramenta na mão.
 import { Box3, Group, Quaternion, Vector3 } from 'three';
-import { N, cellX, cellZ, toCell, inMap, clamp, damp, dampAngle } from './core.js';
+import { N, cellX, cellZ, toCell, inMap, clamp, damp, lerp } from './core.js';
 import { createRig } from './anim.js';
 import { createOutfit } from './outfit.js';
 
 const R = 0.28;
-const WALK = 2.2, RUN = 3.8;
+const WALK = 2.1, RUN = 3.9;
+const ACCEL = 13, BRAKE = 19, HALT = 40;      // m/s²: arrancar, frear e parar para uma ação
+const TURN_WALK = 14, TURN_RUN = 10.5;        // rad/s: correndo, faz a curva mais aberta
 const HOP = 0.28;
 const WOOD = 9;       // piso da casa em KINDS (madeira)
 const BONUS = 1.25;   // correr mais (fruta, lanche, vitamina)
@@ -38,7 +40,8 @@ export function createPlayer(ctx) {
   if (outfit) ctx.state.look = dress(ctx.state.look);
   const pos = new Vector3();
   let rot = 0, rotTo = 0;
-  let vx = 0, vz = 0, shown = 0;      // velocidade desejada e a mostrada na animação
+  let spin = 0, speed = 0;            // giro (rad/s) e velocidade: anda sempre para onde o corpo aponta
+  let vx = 0, vz = 0, shown = 0;      // velocidade no chão e a mostrada na animação
   let offX = 0, offZ = 0;             // suaviza o desenho quando a posição é corrigida
   let sx = 0, sz = 0, rising = false; // célula que sustenta os pés
   let hop = null;                     // { t, from, to }
@@ -144,6 +147,23 @@ export function createPlayer(ctx) {
   }
 
   // ---------- altura ----------
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  /** Gira para rotTo e ajusta a velocidade; numa virada brusca freia, gira e arranca de novo. */
+  function steer(dt, wanted) {
+    const left = wrap(rotTo - rot);
+    const limit = lerp(TURN_WALK, TURN_RUN, clamp((speed - WALK) / (RUN - WALK), 0, 1));
+    spin = damp(spin, clamp(left * 15, -limit, limit), 32, dt);
+    const by = spin * dt;
+    if (Math.abs(left) < 0.002 || (by * left > 0 && Math.abs(by) >= Math.abs(left))) { rot = rotTo; spin = 0; }
+    else rot += by;
+    const aligned = clamp(Math.cos(left) + 0.3, 0, 1);
+    const goal = wanted * aligned;
+    speed += clamp((goal - speed) * 15 * dt, -(player.busy ? HALT : BRAKE) * dt, ACCEL * dt);
+    if (!wanted && speed < 0.06) speed = 0;
+    vx = Math.sin(rot) * speed;
+    vz = Math.cos(rot) * speed;
+  }
+
   function snapHeight() {
     hop = null;
     rising = false;
@@ -227,9 +247,11 @@ export function createPlayer(ctx) {
   function updateTool(dt) {
     const id = wantedTool();
     if (id !== toolId) setTool(id);
+    rig.load = 0;
     if (!tool) return;
     const using = tool.def.actions.includes(rig.playing);
     tool.holder.visible = !inside() && (!rig.playing || using);
+    if (tool.holder.visible) rig.load = tool.def.carry ? 0.7 : 0.4;
     if (!tool.def.carry) return;
     // ao andar, compensa quase todo o balanço do braço: a ponta não bate no chão nem na cabeça
     if (using) aim.copy(GRIP);
@@ -244,7 +266,7 @@ export function createPlayer(ctx) {
     busy: false,
     locked: false, // true: não anda, não colide e não corrige a posição; só anima
     get rot() { return rot; },
-    set rot(v) { rot = rotTo = v; },
+    set rot(v) { rot = rotTo = v; spin = 0; },
     /** Para onde está indo olhar (rot ainda pode estar girando). */
     get facing() { return rotTo; },
     cell: () => [toCell(pos.x), toCell(pos.z)],
@@ -290,7 +312,7 @@ export function createPlayer(ctx) {
       pos.x = x;
       pos.z = z;
       if (r !== undefined && r !== null) rot = rotTo = r;
-      vx = vz = shown = offX = offZ = 0;
+      vx = vz = speed = spin = shown = offX = offZ = 0;
       mode = ctx.mode;
       if (rig.holding) rig.stop();
       snapHeight();
@@ -302,7 +324,7 @@ export function createPlayer(ctx) {
     },
     update(dt) {
       if (dt <= 0) return;
-      if (mode !== ctx.mode) { mode = ctx.mode; vx = vz = 0; snapHeight(); }
+      if (mode !== ctx.mode) { mode = ctx.mode; vx = vz = speed = 0; snapHeight(); }
 
       // teclado, toque e controle passam pelo mesmo caminho; diagonal normalizada
       let ix = ctx.input.x || 0, iz = ctx.input.z || 0;
@@ -313,24 +335,21 @@ export function createPlayer(ctx) {
       if (wants && rig.holding) rig.stop(); // mover desfaz sentar, dormir e pescar
 
       const max = (run ? RUN : WALK) * (ctx.systems?.buff?.('correr') ? BONUS : 1);
-      const k = wants ? 20 : player.busy ? 34 : 24; // ~0,12 s até a velocidade final
-      vx = damp(vx, ix * max, k, dt);
-      vz = damp(vz, iz * max, k, dt);
-      if (!wants && Math.hypot(vx, vz) < 0.04) vx = vz = 0;
       if (wants) rotTo = Math.atan2(ix, iz);
-      rot = dampAngle(rot, rotTo, 16, dt); // ~0,15 s
+      steer(dt, Math.min(1, m) * max);
 
       if (player.locked) {
-        vx = vz = 0;
+        vx = vz = speed = 0;
         shown = damp(shown, 0, 30, dt);
         if (hop) height(dt); // só termina o pulinho que já tinha começado
       } else if (rig.playing === 'sit' || rig.playing === 'sleep') {
-        shown = 0; // fica em cima do móvel
+        shown = speed = 0; // fica em cima do móvel
       } else {
         evict();
         const ox = pos.x, oz = pos.z;
         move(vx * dt, vz * dt, dt);
         const real = Math.hypot(pos.x - ox, pos.z - oz) / dt;
+        if (real < speed * 0.6) speed = Math.max(real, Math.min(speed, 0.6)); // parede: perde o embalo, mas segue empurrando
         // anima pelo que andou de verdade: contra a parede não patina
         shown = damp(shown, Math.min(real, Math.hypot(vx, vz)), 30, dt);
         height(dt);
@@ -341,7 +360,7 @@ export function createPlayer(ctx) {
       offZ = damp(offZ, 0, 14, dt);
       group.position.set(pos.x + offX, pos.y, pos.z + offZ);
       group.rotation.y = rot;
-      rig.update(dt, { speed: shown, run, air: hop ? Math.max(0.01, hop.t / HOP) : 0 });
+      rig.update(dt, { speed: shown, run, air: hop ? Math.max(0.01, hop.t / HOP) : 0, look: wants && !player.locked ? wrap(rotTo - rot) : 0 });
       updateTool(dt);
     },
   };

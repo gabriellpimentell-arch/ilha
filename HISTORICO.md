@@ -94,3 +94,10 @@ Entradas novas vão no fim. Nunca apague as antigas.
 - Mochila com alças; coletar não trava mais o jogador.
 - Testes: seção `salas` em `check.mjs`; cenário `expediente` em `jogo.cjs`; `lojas`, `prefeitura` e `conversas` passam por dentro.
 - Regra aprendida: peça sobre a roupa (alça) precisa de folga para a roupa mais grossa (moletom, vestido); conferir em todas.
+
+## Versão 0.4.1: locomoção natural (2026-12-23)
+**Pedido do criador:** a movimentação "está um pouco estranha", deixar "o mais natural possível".
+- Passada refeita: pé de apoio na velocidade do chão, pé no ar levanta, corpo com peso, braços soltos, cabeça firme. Vale também para os vizinhos.
+- Direção: anda para onde o corpo aponta; arranca, freia, inclina na curva e olha antes de virar.
+- Medido em `tests/jogo.cjs` (cenário `andar`): deslize do pé de 95% para 36% andando e de 90% para 40% correndo.
+- Regra aprendida: com perna curta, passo longo patina. Aumentar o ritmo e o ângulo da perna, não o comprimento do passo.

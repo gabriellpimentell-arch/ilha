@@ -125,7 +125,7 @@ Modelo na mão: raise/lower → `shovel`, path → `brush`, can → `can`, hand/
 ## Números decididos (da pesquisa, ver docs/pesquisa.md)
 - Terreno: ação de 0,5 s com impacto em 0,2 s; segurar Espaço repete. Bloco nasce com escala 0 → 1,1 → 1 em 0,25 s + 6 partículas. Alvo à frente com contorno (vermelho e tremida de 0,2 s se não puder, com motivo curto). O contorno é de `interact.js`.
 - Jogador cercado ou preso: botão "Voltar para casa" no menu de ajuda (ui chama `ctx.player.teleport` para `world.spawn`).
-- Andar 2,2 m/s (ciclo 0,50 s), correr 3,8 m/s (ciclo 0,34 s); acelera em 0,12 s, gira em 0,15 s; transições de 0,15 s; respiração de 2,5 s; pisca 0,12 s a cada 3 a 5 s.
+- Andar 2,1 m/s, correr 3,9 m/s; o jogador anda sempre para onde o corpo aponta (`steer` em `player.js`), freia e gira na meia-volta (~0,35 s). Passo calculado pela sola (`step` em `anim.js`): ritmo sobe com a velocidade, pé de apoio no chão. Transições de 0,15 s; respiração de 2,5 s; pisca 0,12 s a cada 3 a 5 s.
 - Câmera: inclinação ~42°, FOV 35, distância 11 m (zoom 7 a 16), atraso 0,2 s. Dentro de casa: distância ~9,5, sala inteira visível.
 - Curva 0,012; zero dentro de casa (main.js troca `curveUniform.value`).
 - 5 a 7 árvores, 10 a 14 flores, 5 criaturas (fogem a menos de 1,5 m). Vizinhos andam 1 a 3 células, pausam 2 a 5 s, olham para o jogador a menos de 2 m.

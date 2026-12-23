@@ -496,6 +496,74 @@ const CENARIOS = {
     return j;
   },
 
+  /** Locomoção: velocidade certa, pé no chão sem patinar, anda para onde olha, meia-volta e parada curtas. */
+  async andar() {
+    const j = await abrir();
+    const r = await j.js(async () => {
+      const c = __jogo, w = c.world, p = c.player, dt = 1 / 30, V = p.pos.constructor, o = {};
+      c.state.minutes = 660;
+      c.npcs.update = () => {};
+      for (const n of c.npcs.list) n.pos.set(-99, 0, -99);
+      let best = [0];
+      for (let z = 1; z < 47; z++) for (let x = 1, n = 0; x < 47; x++) {
+        const ok = [-1, 0, 1].every((d) => w.h(x, z + d) === w.h(x, z) && w.h(x, z) > 0 && !w.blocked(x, z + d)) && (n === 0 || w.h(x, z) === w.h(x - 1, z));
+        n = ok ? n + 1 : 0;
+        if (n > best[0]) best = [n, x - n + 1, z];
+      }
+      const X = T.X(best[1]) + 0.5, Z = T.X(best[2]), v = new V();
+      const pe = (nome) => {
+        const l = p.rig.parts[nome], g = l.geometry.attributes.position;
+        p.group.updateMatrixWorld(true);
+        let y = 9;
+        for (let i = 0; i < g.count; i++) y = Math.min(y, v.fromBufferAttribute(g, i).applyMatrix4(l.matrixWorld).y);
+        return [y - p.pos.y, v.set(0, -0.13, 0).applyMatrix4(l.matrixWorld).x];
+      };
+      const passo = async () => { const x = p.pos.x, z = p.pos.z; await __passo(dt); return [(p.pos.x - x) / dt, (p.pos.z - z) / dt]; };
+      for (const [nome, fx, ate] of [['anda', 0.91, 50], ['corre', 1, 70]]) {
+        p.teleport(X, Z, Math.PI / 2);
+        await __passo(0.4);
+        let antes = null, soma = 0, n = 0, min = 9, max = -9, vel = 0;
+        for (let i = 0; i < ate; i++) {
+          c.touch.x = fx;
+          vel = (await passo())[0];
+          if (i < 15) continue;
+          const L = pe('legL'), R = pe('legR'), k = L[0] < R[0] ? 'L' : 'R', [y, x] = k === 'L' ? L : R;
+          min = Math.min(min, y); max = Math.max(max, y);
+          if (antes?.[0] === k && y < 0.015) { soma += (x - antes[1]) / dt; n++; }
+          antes = [k, x];
+        }
+        o[nome] = { vel, desliza: soma / n / vel, min, max };
+        c.touch.x = 0;
+        let q = 0;
+        while (q < 30 && Math.hypot(...await passo()) > 0.02) q++;
+        o[nome].para = q * dt;
+      }
+      // meia-volta correndo: nunca anda de lado
+      p.teleport(X + 1, Z, Math.PI / 2);
+      for (let i = 0; i < 25; i++) { c.touch.x = 1; await passo(); }
+      let volta = -1, torto = 0;
+      for (let i = 0; i < 40; i++) {
+        c.touch.x = -1;
+        const r0 = p.rot, [vx, vz] = await passo(), s = Math.hypot(vx, vz);
+        if (s > 0.4) torto = Math.max(torto, Math.min(...[r0, p.rot, (r0 + p.rot) / 2].map((a) => Math.acos(Math.min(1, (vx * Math.sin(a) + vz * Math.cos(a)) / s)))));
+        if (volta < 0 && vx < -3.3) volta = i * dt;
+      }
+      c.touch.x = 0;
+      return { ...o, volta, torto };
+    });
+    if (process.env.VER) console.log(JSON.stringify(r));
+    for (const [nome, vel] of [['anda', 1.91], ['corre', 3.9]]) {
+      const m = r[nome];
+      deve(Math.abs(m.vel - vel) < 0.15, `${nome} a ${m.vel}`);
+      deve(m.desliza < 0.42, `${nome}: o pé de apoio desliza ${Math.round(m.desliza * 100)}%`);
+      deve(m.min > -0.03 && m.max < 0.09, `${nome}: sola entre ${m.min} e ${m.max}`);
+      deve(m.para < 0.5, `${nome}: leva ${m.para} s para parar`);
+    }
+    deve(r.volta > 0 && r.volta < 0.9, `meia-volta em ${r.volta} s`);
+    deve(r.torto < 0.35, `andou de lado: ${r.torto} rad`);
+    return j;
+  },
+
   /** Expediente: o dono chega e vai embora pela porta, e fora do horário o balcão continua servindo. */
   async expediente() {
     const j = await abrir();

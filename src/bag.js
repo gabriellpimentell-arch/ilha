@@ -254,7 +254,7 @@ export function createBag(ctx) {
       if (c > 0) open += 0.14 * Math.exp(-14 * c) * Math.abs(Math.sin(c * 28));
     }
     flap.rotation.x = FLAP_OPEN * open;
-    sack.rotation.x = LEAN * open;
+    sack.rotation.x = LEAN * open - 0.45 * player.rig.sway; // balança com o corpo
     // engolida: incha e volta
     gulp += dt;
     const g = gulp < 0.6 ? Math.exp(-8 * gulp) * Math.cos(gulp * 22) : 0;
