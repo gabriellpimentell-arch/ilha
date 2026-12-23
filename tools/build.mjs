@@ -11,7 +11,7 @@ const r = await build({
   loader: { '.glb': 'binary' }, logLevel: 'warning', charset: 'utf8',
 });
 const js = r.outputFiles[0].text.replaceAll('</script', '<\\/script');
-const css = fs.readFileSync(path.join(root, 'src/style.css'), 'utf8');
+const css = ['style.css', 'menu.css'].map((f) => fs.readFileSync(path.join(root, 'src', f), 'utf8')).join('\n');
 // index.html deve ter os marcadores <!--CSS--> e <!--JS-->
 const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8')
   .replace('<!--CSS-->', () => `<style>${css}</style>`)

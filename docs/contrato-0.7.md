@@ -11,20 +11,24 @@ Arte, nomes e textos ORIGINAIS (nada da Nintendo). Português do Brasil, frases 
 - Blender: `/tmp/claude-0/s/497096774076/scratchpad/bvenv/bin/python blender/<arquivo>.py`. `blender/lib.py`, `folhas.py` e `alvenaria.py` têm as ferramentas prontas (esferas, tornos, tábuas, telhas, pedras, folhas uma a uma); veja como `objetos.py` faz.
 - Ver o resultado no jogo: `node tools/build.mjs` e `node tools/foto.cjs saida.png '{"cx":33,"cz":22,"dist":7,"hora":10}'` (campos no topo do arquivo; já limita os navegadores da máquina). OLHE as fotos com Read e melhore até ficar bonito de verdade: 2 a 4 rodadas, não mais. Temporários só em `/tmp/claude-0/s/497096774076/scratchpad/<nome>/`.
 - A câmera fica sempre ao sul e do alto (~42°), a 7 a 18 m: capriche na frente, no topo e na silhueta. Pivôs, tamanho da pegada, nomes dos modelos e dos nós (`body`, `bulb`, `water`, `windows`...) não mudam.
-- O chefe é o coordenador (quem te chamou). Dúvida de verdade: decida pelo contrato e registre no resultado. O chefe olha as fotos e pode devolver com correções.
+- O chefe é o **Diretor do Jogo**: ele vê as fotos finais e aprova ou devolve com correções. Dúvida de verdade: decida pelo contrato e registre no resultado.
 - Resultado final em até 15 linhas: o que fez, o que testou, o que falta, e os caminhos de 1 a 3 fotos finais.
 
 ## Donos
-| Agente | Arquivos |
+| Agente (ficha em `.claude/agents/`) | Arquivos |
 | --- | --- |
-| mundo | `src/core.js`, `src/world.js`, `src/data/*` (menos dialogues), `src/save.js`, `src/systems.js`, `src/interact.js`, `src/critters.js`, `src/npc.js`, `src/sky.js`, `src/fishing.js`, `tests/check.mjs` |
+| level | `src/core.js`, `src/world.js`, `src/data/map.js`, `src/data/npcs.js`, `src/data/buildings.js`, `src/save.js`, `src/critters.js`, `src/npc.js`, `src/sky.js`, `src/fishing.js`, `tests/check.mjs` |
+| sistemas | `src/systems.js`, `src/interact.js`, `src/data/items.js`, `src/data/goals.js`, `src/progress.js`, `src/shop.js` |
 | pisos | `src/terrain.js` (e só os campos `cor` de `KINDS` em `core.js`) |
-| flora | `blender/flora.py`, `blender/folhas.py`, `assets/flora.glb`, `src/grass.js`, `src/props.js` |
-| praca | `blender/praca.py` → `assets/praca.glb`; em `blender/moveis.py` só `chair` e `floorlamp` → `assets/moveis.glb` |
+| exteriores | `blender/flora.py`, `blender/folhas.py`, `assets/flora.glb`, `src/grass.js`, `src/props.js` |
+| objetos | `blender/praca.py` → `assets/praca.glb`; em `blender/moveis.py` só `chair` e `floorlamp` → `assets/moveis.glb` |
 | barracas | `blender/barracas.py` → `assets/barracas.glb` |
-| tela | `src/ui.js`, `src/index.html`, `src/style.css`, `src/main.js`, `src/camera.js`, `src/audio.js`, novos `src/device.js`, `src/options.js`, `src/menu.js` |
+| interface | `src/ui.js`, `src/index.html`, `src/style.css` |
+| menu-e-aparelhos | `src/main.js`, `src/camera.js`, `src/audio.js`, novos `src/device.js`, `src/options.js`, `src/menu.js`, `src/menu.css` |
 | icones | `src/icons.js`, novo `src/mapview.js` |
-| coordenador | `src/assets.js`, `blender/objetos.py`, `tools/*`, `tests/jogo.cjs`, docs, integração |
+| diretor-do-jogo | não escreve: aprova ou devolve |
+| agrimensor, tecnico | conferência do mapa, testes (`tests/jogo.cjs`) e desempenho, depois da junção |
+| coordenador | `src/assets.js`, `blender/objetos.py`, `tools/*`, docs, integração |
 
 `praca.glb` e `barracas.glb` já são carregados depois de `objetos.glb`: um modelo com o mesmo nome substitui o antigo.
 
@@ -54,6 +58,7 @@ Arte, nomes e textos ORIGINAIS (nada da Nintendo). Português do Brasil, frases 
 - **Menu principal** ao abrir, sobre a ilha viva com câmera passeando devagar e a interface do jogo escondida: título "Ilha" desenhado (original), Continuar (só com jogo salvo, mostra dia e moedas), Novo jogo (confirma se já houver um), Opções. Teclado, mouse e toque. Com `?teste` o menu é pulado, a não ser com `&menu`.
 - **device.js**: `device = { tipo:'computador'|'celular'|'tablet', deitado, toque }`, detectado sozinho (ponteiro, toques, tamanho físico da tela) e refeito ao girar ou redimensionar; aplica classes no `#ui`, escala da interface (`--k`), distância e campo da câmera, resolução e nível de grama. Nada cortado de 320x568 a 2560x1440, em pé e deitado, com recortes de tela.
 - **options.js**: guarda em `ilha-opcoes` (fora do save): volumes de música, efeitos e ambiente, som ligado, aparelho (Automático, Computador, Celular, Tablet), tamanho da interface (Pequeno, Normal, Grande), gráficos (Automático, Leve, Médio, Alto), tela cheia. Vale na hora. Gráficos: resolução, sombra e `grass.setLevel?.()`. `audio.setVolume(grupo, 0..1)` novo.
+- **Ligação entre interface e menu** (os dois trabalham ao mesmo tempo): `main.js` cria `ctx.options = createOptions(ctx)` e `ctx.device = createDevice(ctx)` ANTES de `createUI`. `options` = `{ list, get(id), set(id, valor), on(fn) }`, com `list = [{ id, nome, tipo:'escolha'|'deslizante'|'liga', valores?:[[valor,nome]], grupo }]`. `options.js` também exporta `optionsPanel(options)` → elemento pronto com todos os controles (visual em `menu.css`, classes `.opcoes .opcao`), usado no menu e na aba Opções. Volta ao menu: `ctx.toMenu()` (salva e mostra o menu, em `main.js`). Recomeçar: `ctx.newGame()`. O `ui` oferece `ui.show()`, `ui.hide()`, `ui.hub(aba?)`, `ui.isOpen`, `ui.releaseTouch()`, `ui.key(e)`. Na interface use `ctx.options?.` e `ctx.device?.` e um substituto simples para testar sozinho. O `#ui` já recebe do `device` as classes `computador|celular|tablet`, `deitado|em-pe`, `toque` e a variável CSS `--k`. O mapa: `import { createMapView } from './mapview.js'` (há um provisório; o de verdade é do agente icones). `tools/build.mjs` junta `style.css` e `menu.css`. O menu usa marcação própria criada em `menu.js`.
 - Ids usados pelos testes e que continuam: `#tela #ui #relogio #hora #astro #dica #dicaTexto #direcional #btUsar #btAgir #conversa #fala #escolhas #fundo #janela #titulo #corpo #fechar #avisos #btEditar #editor #btPronto #carregando #erro #erroTexto`.
 
 ## Ícones
