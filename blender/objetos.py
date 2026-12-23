@@ -1,5 +1,6 @@
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from lib import *
 from folhas import *
+from alvenaria import *
 import bmesh
 from mathutils.bvhtree import BVHTree
 
@@ -161,16 +162,34 @@ def boneco(x, y):
 # As plantas soltas ficam em flora.py.
 
 # ---------- natureza ----------
-def pedra():
-    a = ico('#8f9596', (.39, .34, .36), (-.05, .05, .17), sub=2, top='#c9cfcc')
-    b = ico('#8f9596', (.17, .15, .16), (.29, -.22, .08), (0, 0, 25), top='#bcc3c0')
-    for o in (a, b):
-        for i, v in enumerate(o.data.vertices):
-            k = 1 + .07 * math.sin(i * 2.4)
-            v.co.x *= k
-            v.co.y *= k
-            v.co.z = max(0, v.co.z)
-    modelo('rock', [a, b])
+def pedras():
+    """Tres desenhos do mesmo objeto; props.js sorteia pela celula."""
+    def base(m, pes):
+        for x, y, n, h in pes:
+            for i in range(n):
+                m.lamina((x + m.r.uniform(-.03, .03), y + m.r.uniform(-.03, .03), 0), m.r.uniform(-150, -30) if y < 0 else m.r.uniform(0, 360),
+                         h * m.r.uniform(.7, 1.15), .02, m.r.uniform(62, 84), -60)
+    m = Malha(5)
+    rocha(m, (-.05, .06, .2), (.42, .37, .4), 13, .75)
+    rocha(m, (.29, -.23, .07), (.18, .16, .17), 9, .35, sub=3)
+    rocha(m, (-.3, -.3, .03), (.1, .09, .09), 7, 0, sub=3)
+    base(m, ((-.4, -.16, 4, .17), (.12, -.36, 4, .15), (.42, -.02, 3, .16)))
+    modelo('rock', [m.obj()])
+    m = Malha(12)  # laje deitada com outra por cima
+    rocha(m, (0, .03, .12), (.48, .4, .24), 12, .3, ('#857f7a', '#b3aca2', '#e2dccf'))
+    rocha(m, (-.09, .08, .32), (.31, .28, .19), 11, .95, ('#857f7a', '#b3aca2', '#e2dccf'))
+    rocha(m, (.32, -.27, .05), (.15, .13, .13), 8, 0, ('#857f7a', '#b3aca2', '#e2dccf'), 3)
+    base(m, ((-.38, -.24, 4, .16), (.06, -.4, 3, .13)))
+    for x, y, h in ((-.33, -.33, .13), (-.26, -.38, .1)):
+        t, d = m.caule(x, y, h, 0, 0, .006)
+        m.flor(t, d + Vector((0, -.5, 0)), 5, .04, .02, '#f0d9ff', '#ffffff', 15, -20, ('#ffc23d', '#ffe38a'), .012, .01)
+    modelo('rock_b', [m.obj()])
+    m = Malha(23)  # alta, com companheira
+    rocha(m, (-.1, .08, .26), (.31, .3, .52), 14, .6, ('#757f88', '#a3aeb3', '#d6dfdf'))
+    rocha(m, (.24, -.05, .13), (.24, .23, .29), 11, .8, ('#757f88', '#a3aeb3', '#d6dfdf'))
+    rocha(m, (-.2, -.32, .05), (.14, .12, .12), 8, 0, ('#757f88', '#a3aeb3', '#d6dfdf'), 3)
+    base(m, ((.08, -.33, 5, .18), (-.4, -.1, 3, .15), (.42, -.22, 3, .14)))
+    modelo('rock_c', [m.obj()])
 
 
 def concha():
@@ -192,79 +211,112 @@ def concha():
 
 
 # ---------- casa ----------
-def janela(x, y, z, w, h, lado, corpo, vidro):
-    """Moldura, vidro e cruz, cada camada 1,5 cm a frente da outra. (x,y) na face da parede."""
-    dx, dy = {'s': (0, -1), 'l': (1, 0), 'o': (-1, 0)}[lado]
+def janela(x, y, z, w, h, lado, corpo, vidro, cortina='#fff3e0', venezianas=None):
+    """Janela de topo curvo: moldura, vidro, cortinas (acendem com o vidro), cruz, peitoril. (x,y) na face da parede."""
+    def arco(d):
+        a, b = w / 2 + d, h / 2 + d
+        return espelha([(a, -b), (a, b - .07), (a * .86, b - .012), (a * .5, b + .036), (0, b + .05)])
+    fora, dentro = arco(.075), arco(0)
+    p = [faixa(BRANCO, fora + fora[:1], dentro + dentro[:1], -.075, .02), box(BRANCO, (.04, .03, h + .06), (0, -.045, .02)),
+         box(BRANCO, (w, .03, .04), (0, -.042, h * .1)),
+         box('#e8dcc4', (w + .3, .16, .06), (0, -.07, -h / 2 - .09), bevel=.015, top=BRANCO)]
+    if venezianas:
+        cor, topo = venezianas
+        for s in (-1, 1):
+            cx, lv = s * (w / 2 + .17), .19
+            p.append(box(cor, (lv, .05, h + .12), (cx, -.03, 0), bevel=.012, top=topo))
+            n = round(h / .1)
+            for i in range(n):
+                p.append(box(topo, (lv - .06, .022, .055), (cx, -.06, (i - (n - 1) / 2) * h / n), (28, 0, 0), top=cor))
+    v = [prisma('#ffe39a', dentro, -.02, .01, top='#fff6cf', fundo=False)]
+    for s in (-1, 1):  # cortina recolhida: larga em cima, presa embaixo
+        a, b = w / 2, h / 2
+        q = [(a, -b), (a, b - .07), (a * .86, b - .012), (a * .22, b + .03), (a * .4, b * .35), (a * .66, -b * .1), (a * .7, -b)]
+        v.append(prisma(tom_hex(cortina, .93), q if s > 0 else [(-i, j) for i, j in reversed(q)], -.03, 0, top=cortina, fundo=False))
+    g = {'s': 0, 'l': 90, 'o': -90}[lado]
+    corpo += [mover(o, (x, y, z), g) for o in p]
+    vidro += [mover(o, (x, y, z), g) for o in v]
 
-    def placa(cor, larg, alt, fora):
-        tam = (larg, .08, alt) if lado == 's' else (.08, larg, alt)
-        return box(cor, tam, (x + dx * fora, y + dy * fora, z))
-    corpo.append(placa(BRANCO, w + .16, h + .16, 0))
-    vidro.append(placa(LUZ, w, h, .015))
-    corpo.append(placa(BRANCO, .05, h, .03))
-    if lado == 's':
-        corpo.append(placa(BRANCO, w, .05, .042))
+
+def tom_hex(h, k):
+    h = h.lstrip('#')
+    return '#' + ''.join(f'{min(255, round(int(h[i:i + 2], 16) * k)):02x}' for i in (0, 2, 4))
+
+
+def degrau(c, x, y, w, d, h=.1):
+    """Laje gasta na frente da porta, com capacho."""
+    c.append(loft('#b8b2a4', [(w / 2, d / 2, .09, 0), (w / 2, d / 2, .09, h * .7), (w / 2 - .03, d / 2 - .03, .08, h)], (x, y, 0), '#ddd7c8', 2))
+    m = Malha(3)
+    fiada_pedras(m, (x - w / 2 + .06, y - d / 2 + .012), (x + w / 2 - .06, y - d / 2 + .012), 0, h * .8, .03, .34)
+    c.append(m.obj())
+    c.append(loft('#b97a4b', [(.36, .11, .03, h), (.35, .1, .03, h + .018)], (x, y - .03, 0), '#d99e68', 2))
+
+
+def hera(c, pontos, y, semente=1, flor=None, dens=1.0):
+    """Trepadeira colada na parede da frente. pontos = [(x, z, raio)...]."""
+    m = Malha(semente)
+    lobos = [(x, y, z, r, .085, r * .95) for x, z, r in pontos]
+    m.copa(lobos, round(sum(r for *_, r in pontos) * 230 * dens), .125, .052, ('#2f7d3a', '#57ab47', '#a9e06b'), fundo=-.95)
+    if flor:
+        for i, (x, z, r) in enumerate(pontos):
+            for k in range(2 if r > .15 else 1):
+                m.flor((x + m.r.uniform(-.6, .6) * r, y - .12, z + m.r.uniform(-.5, .6) * r), (m.r.uniform(-.3, .3), -.8, .5), 5, .062, .034, tom_hex(flor, .9), flor,
+                       18, -25, ('#ffb83d', '#ffe38a'), .017, .014)
+    c.append(m.obj())
+
+
+def chamine(c, x, y, z0, z1, w, cume, cores=TIJOLOS):
+    """Pilha de tijolos com coroa e bocal de barro."""
+    m = Malha(round(x * 10) + 40)
+    pilha(m, x, y, z0, z1 - .2, w, cores)
+    c += [box('#c9b8a4', (w, w, z1 - .2 - z0), (x, y, (z0 + z1 - .2) / 2)), m.obj(),
+          loft(cume, [(w / 2 + .04, w / 2 + .04, .04, z1 - .22), (w / 2 + .07, w / 2 + .07, .04, z1 - .18), (w / 2 + .05, w / 2 + .05, .04, z1 - .11)],
+               (x, y, 0), tom_hex(cume, 1.2), 2, True),
+          torno('#c97a58', [(.11, z1 - .12), (.09, z1 - .02), (.115, z1 - .01), (.115, z1 + .03), (.075, z1 + .03), (.07, z1 - .05)], 8, (x, y, 0), '#e8a585'),
+          ]
 
 
 def casa():
+    """A casa do jogador: telhado redondo de telhas, reboco com tijolos aparentes e hera."""
     c, vidro = [], []
-    # telhado arredondado em fileiras de telhas, cumeeira de frente para o fundo
+    yf = -1.8
     fora = [(2.5, 1.4), (2.34, 1.92), (1.95, 2.36), (1.38, 2.68), (.72, 2.88), (0, 2.95)]
-    norm = []
-    for a, b in zip(fora, fora[1:]):
-        norm.append(Vector((b[1] - a[1], a[0] - b[0])).normalized())
-    vn = [norm[0]] + [(a + b).normalized() for a, b in zip(norm, norm[1:])] + [Vector((0, 1))]
-
-    def recuo(i, d):
-        return (fora[i][0] + vn[i].x * d, fora[i][1] + vn[i].y * d)
-    for i in range(5):
-        q = [recuo(i, -.14), recuo(i, .05), fora[i + 1], recuo(i + 1, -.14)]
-        cor = CORAL if i % 2 == 0 else CORAL2
-        c.append(prisma(cor, q, -2.07, 2.07))
-        c.append(prisma(cor, [(-x, z) for x, z in reversed(q)], -2.07, 2.07))
-    c.append(box('#cb5c49', (.26, 4.2, .12), (0, 0, 2.95)))
-    # paredes: o topo entra ate o meio do telhado
-    c.append(prisma('#f3e2c0', espelha([(2.3, 0), (2.3, 1.82)] + [recuo(i, -.07) for i in range(2, 6)]),
-                    -1.8, 1.8, top=BRANCO))
-    # base de pedra (aberta na porta) e cantos de madeira
+    recuo = telhado(c, fora, -2.02, 2.03, '#d9634d', '#f0866c', '#c65340')
+    c.append(prisma('#efdcb8', espelha([(2.3, 0), (2.3, 1.82)] + [recuo(i, -.07) for i in range(2, 6)]), yf, 1.8, top=BRANCO))
+    base_pedra(c, 2.3, yf, 1.8)
     for s in (-1, 1):
-        c.append(box('#a9a59a', (.14, 3.66, .22), (s * 2.27, 0, .11), top='#c9c4b6'))
-        c.append(box('#a9a59a', (1.73, .1, .23), (s * 1.485, -1.79, .115), top='#c9c4b6'))
-        c.append(box(MADEIRA, (.16, .16, 1.72), (s * 2.24, -1.74, .86)))
-    c.append(box('#c9c4b6', (1.3, .36, .1), (0, -1.96, .05), top='#ded9cb'))
-    # porta: vao escuro, moldura e folha com pivo na dobradica
-    perfil = espelha([(.45, .11), (.45, 1.0), (.36, 1.24), (.17, 1.4)])
-    c.append(prisma('#6b4a38', perfil, -1.812, -1.78, top=ESCURO))
-    c.append(faixa(BRANCO, espelha([(.57, .1), (.57, 1.03), (.45, 1.33), (.21, 1.51)]),
-                   espelha([(.46, .1), (.46, 1.0), (.37, 1.25), (.175, 1.41)]), -1.93, -1.79))
-    porta = [prisma(TRONCO, perfil, -1.895, -1.825, top='#b8845a'),
-             disco('#7f5638', .18, -1.895, 0, 1.06, .03, 8),
-             disco(LUZ, .13, -1.905, 0, 1.06, .035, 8),
-             box('#7f5638', (.02, .02, .66), (-.16, -1.896, .48)),
-             box('#7f5638', (.02, .02, .66), (.16, -1.896, .48)),
-             gema(OURO, .045, (.33, -1.925, .72))]
-    # janelas
-    for s in (-1, 1):
-        x = s * 1.4
-        janela(x, -1.8, 1.12, .78, .66, 's', c, vidro)
+        c.append(box(TRONCO, (.17, .17, 1.78), (s * 2.24, yf + .04, .95), bevel=.02, top='#b8845a'))
+        c.append(box(TRONCO, (.1, .09, .42), (s * 2.05, yf - .03, 1.6), (0, s * 45, 0), bevel=.015, top='#b8845a'))
+        janela(s * 1.44, yf, 1.1, .7, .62, 's', c, vidro, '#ffe1d8', ('#5a9c94', '#8cc9bf'))
         janela(s * 2.3, 0, 1.08, .9, .62, 'l' if s > 0 else 'o', c, vidro)
-        c.append(box(TRONCO, (.94, .2, .17), (x, -1.93, .56), top='#b8845a'))
-        for k, cor in ((-1, '#ff8a76'), (0, OURO), (1, '#ffb3c4')):
-            c.append(folha(FOLHA, (x + k * .28, -1.93, .6), .19, .13, 90, 85, .08, top=FOLHA2))
-            c.append(gema(cor, .075, (x + k * .28, -1.99, .75)))
+        jardineira(c, s * 1.44, yf - .05, .56, .86, ('#ff8a76', '#ffd75e', '#ff9ec2') if s < 0 else ('#ff9ec2', '#fffaf0', '#ff8a76'))
+    c.append(box(TRONCO, (4.36, .1, .12), (0, yf - .01, 1.79), bevel=.02, top='#b8845a'))
+    m = Malha(8)
+    for x, z, li in ((-.92, 1.52, (1, 2, 2)), (2.02, .46, (2, 1)), (-.95, 2.12, (2, 3, 2)), (1.18, 2.2, (2, 2, 1))):
+        tijolos(m, (x, yf, z), (1, 0, 0), (0, -1, 0), linhas=li)
+    c.append(m.obj())
+    degrau(c, 0, yf - .13, 1.35, .38)
+    d = porta(c, 0, yf, .1, pedra=True)
     # janelinha redonda do sotao
-    c.append(disco(BRANCO, .34, -1.8, 0, 2.12, .08, 8))
-    vidro.append(disco(LUZ, .25, -1.815, 0, 2.12, .08, 8))
-    c.append(box(BRANCO, (.04, .08, .5), (0, -1.83, 2.12)))
-    c.append(box(BRANCO, (.5, .08, .04), (0, -1.842, 2.12)))
-    # chamine
-    c.append(box('#b99d86', (.42, .42, .85), (1.25, .7, 2.78), top='#d3b9a0'))
-    c.append(box('#cb5c49', (.54, .54, .12), (1.25, .7, 3.2)))
-    # lampiao ao lado da porta
-    c.append(box(ESCURO, (.06, .14, .04), (.74, -1.85, 1.47)))
-    vidro.append(box(LUZ, (.12, .12, .17), (.74, -1.9, 1.35)))
-    c.append(box(ESCURO, (.17, .17, .04), (.74, -1.9, 1.445)))
-    modelo('house', c, door=(porta, (-.45, -1.86, .11)), windows=(vidro, (0, 0, 0)))
+    olho(c, vidro, 0, yf, 2.24, .25)
+    chamine(c, 1.25, .7, 2.3, 3.3, .42, '#c65340')
+    lampiao(c, vidro, .76, yf, 1.5)
+    hera(c, [(-2.22, .3, .2), (-2.26, .62, .17), (-2.2, .95, .19), (-2.24, 1.28, .16), (-2.08, 1.55, .17), (-1.78, 1.74, .15), (-1.45, 1.84, .12)], yf - .07, 6, '#ffd1df')
+    for x, cor in ((-.86, '#ff8a76'), (.88, '#ffd75e')):
+        c.append(vasinho('#c97a58', x, -1.94, 0, .12, .19, '#e09a76'))
+        c.extend(moita([(x, -1.94, .24, .13, .12, .09)], 40, .1, .036, 5))
+        for dx, dz in ((-.06, .33), (.06, .35), (0, .39)):
+            ramo(c, x + dx, -1.96, dz, cor, r=.065)
+    modelo('house', c, door=d, windows=(vidro, (0, 0, 0)))
+
+
+def olho(c, v, x, y, z, r):
+    """Janela redonda com aro de madeira."""
+    n = 20
+    f, d = curva(lambda a: r + .08, n, x, z), curva(lambda a: r, n, x, z)
+    c.append(faixa(BRANCO, f + f[:1], d + d[:1], y - .09, y + .01))
+    v.append(tampo('#ffe9ae', r, y - .02, x, z, n))
+    c += [box(BRANCO, (.035, .03, 2 * r), (x, y - .05, z)), box(BRANCO, (2 * r, .03, .035), (x, y - .047, z))]
 
 
 # ---------- formas de construcao ----------
@@ -280,19 +332,29 @@ def enxuga(nome):
         fs += [[k + i for i in p.vertices] for p in o.data.polygons]
     arv = BVHTree.FromPolygons(vs, fs)
     dirs = []
-    for i in range(140):  # espiral uniforme na esfera
-        z = 1 - 2 * (i + .5) / 140
+    for i in range(70):  # espiral uniforme na esfera
+        z = 1 - 2 * (i + .5) / 70
         r, a = math.sqrt(1 - z * z), i * 2.39996
         dirs.append(Vector((r * math.cos(a), r * math.sin(a), z)))
     bm = bmesh.new()
     corpo = next(o for o in pecas if o.name.split('.')[0] == 'body')
     bm.from_mesh(corpo.data)
     fora = []
+    # a camera do jogo fica sempre ao sul (-Y), acima: detalhe que nenhuma vista alcanca sai
+    vistas = [Vector((math.sin(math.radians(g)) * math.cos(math.radians(e)), -math.cos(math.radians(g)) * math.cos(math.radians(e)), math.sin(math.radians(e))))
+              for g in (-50, -25, 0, 25, 50) for e in (12, 35, 65)]
     for f in bm.faces:
+        if f.calc_area() > .25 and abs(f.normal.z) > .2:  # forro do telhado: fica, e' ele que faz a sombra
+            continue
+        if f.calc_area() < .16 and all(f.normal.dot(d) < 0 for d in vistas):
+            fora.append(f)
+            continue
+        if f.calc_area() < .006:  # miudeza (folha, borda de telha): nao compensa testar
+            continue
         n = f.normal
         olha = [d for d in dirs if d.dot(n) > .03]
         c = [v.co for v in f.verts]
-        k = 2 if f.calc_area() < .03 else 5
+        k = 1 if f.calc_area() < .12 else 5
         pts = [f.calc_center_median()]
         for i in range(1, len(c) - 1):
             for a in range(k + 1):
@@ -342,21 +404,30 @@ def loft(cor, aneis, loc=(0, 0, 0), top=None, n=3, base=False):
     return poly(cor, verts, faces, top=top)
 
 
-def telhado(c, fora, y0, y1, cor, cor2, cume, esp=.14):
-    """Fileiras de telhas sobre o perfil direito `fora` [(x,z)...] ate' a cumeeira (x=0).
+def telhado(c, fora, y0, y1, cor, cor2, cume, esp=.14, testeira=BRANCO):
+    """Telhas uma a uma sobre o perfil direito `fora` [(x,z)...] ate' a cumeeira (x=0), com forro e testeira.
     Devolve recuo(i, d): ponto i do perfil afastado d para fora (negativo = para dentro)."""
     norm = [Vector((b[1] - a[1], a[0] - b[0])).normalized() for a, b in zip(fora, fora[1:])]
     vn = [norm[0]] + [(a + b).normalized() for a, b in zip(norm, norm[1:])] + [Vector((0, 1))]
 
     def recuo(i, d):
         return (fora[i][0] + vn[i].x * d, fora[i][1] + vn[i].y * d)
-    for i in range(len(fora) - 1):
-        fim = (0, fora[i + 1][1] - esp) if i == len(fora) - 2 else recuo(i + 1, -esp)
-        q = [recuo(i, -esp), recuo(i, .05), fora[i + 1], fim]
-        k = cor if i % 2 == 0 else cor2
-        c.append(prisma(k, q, y0, y1))
-        c.append(prisma(k, [(-x, z) for x, z in reversed(q)], y0, y1))
-    c.append(box(cume, (.26, y1 - y0 + .06, .12), (0, (y0 + y1) / 2, fora[-1][1])))
+    u = len(fora) - 1
+    fim = (0, fora[u][1] - esp)
+    escuro = tom_hex(cor, .7)
+    for i in range(u):
+        q = [recuo(i, -esp), fora[i], fora[i + 1], fim if i == u - 1 else recuo(i + 1, -esp)]
+        c.append(prisma(escuro, q, y0, y1))
+        c.append(prisma(escuro, [(-x, z) for x, z in reversed(q)], y0, y1))
+    m = Malha(round(fora[0][0] * 100))
+    for s in (-1, 1):
+        S, comp = agua(fora, s)
+        escamas(m, S, corta(comp, .27), lambda v: (y0 - .07, y1 + .05), .33, cor, cor2)
+    cumeeira(m, 0, fora[u][1] + .01, y0 - .1, y1 + .06, .13, cume, tom_hex(cume, 1.2))
+    c.append(m.obj())
+    a = espelha([recuo(i, -.015) for i in range(u)] + [(0, fora[u][1] - .015)])
+    b = espelha([recuo(i, -.17) for i in range(u)] + [(0, fora[u][1] - .17)])
+    c.append(faixa(testeira, a, b, y0 - .035, y0 + .03))
     return recuo
 
 
@@ -365,19 +436,43 @@ def telhas(a, b, n):
     return [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(n + 1)]
 
 
-def porta(c, x, y, z=0.0, cor=TRONCO, cor2='#b8845a', escura='#7f5638', loja=False, esc=1.0, luz=None):
+def porta(c, x, y, z=0.0, cor=TRONCO, cor2='#b8845a', escura='#7f5638', loja=False, esc=1.0, luz=None, pedra=False):
     """Vao em arco, moldura no corpo `c` e a folha (pecas, pivo na dobradica). (x,y,z) = pe' da porta na parede."""
-    perfil = espelha([(.45, .01), (.45, .9), (.36, 1.14), (.17, 1.3)])
-    vao = [prisma('#6b4a38', perfil, -.012, .02, top=ESCURO),
-           faixa(BRANCO, espelha([(.57, 0), (.57, .93), (.45, 1.23), (.21, 1.41)]),
-                 espelha([(.46, 0), (.46, .9), (.37, 1.15), (.175, 1.31)]), -.13, .01)]
-    f = [prisma(cor, perfil, -.095, -.025, top=cor2), gema(OURO, .045, (.34, -.125, .6))]
-    if loja:  # vidro grande, claro (a luz vem de dentro)
-        f += [prisma(escura, espelha([(.3, .42), (.3, .88), (.23, 1.03), (.1, 1.12)]), -.105, -.05),
-              prisma(LUZ, espelha([(.24, .48), (.24, .86), (.18, .97), (.08, 1.05)]), -.115, -.05)]
+    def arco(r, h0, topo, pe=0, n=7):
+        return espelha([(r, pe)] + [(r * math.cos(math.pi / 2 * i / n), h0 + (topo - h0) * math.sin(math.pi / 2 * i / n)) for i in range(n + 1)])
+    perfil = arco(.45, .88, 1.3, .01)
+    vao = [prisma('#6b4a38', perfil, -.012, .02, top=ESCURO)]
+    if pedra:
+        vao.append(faixa('#a39c8d', arco(.6, .88, 1.45), arco(.455, .88, 1.305), -.075, .01))
+        m = Malha(17)
+        for s in (-1, 1):
+            for i in range(4):
+                almofada(m, (s * .54, -.07, .11 + i * .22), (1, 0, 0), UP, (0, -1, 0), (.2, .16)[i % 2], .205, .06, m.r.choice(PEDRAS))
+        for i in range(7):
+            g = math.pi * (i + .5) / 7
+            e = Vector((math.cos(g), 0, math.sin(g)))
+            almofada(m, (.54 * e.x, -.07, .88 + .5 * e.z), Vector((-e.z, 0, e.x)), e, (0, -1, 0), .225, .2 if i == 3 else .16, .085 if i == 3 else .06, PEDRAS[3] if i == 3 else m.r.choice(PEDRAS))
+        vao.append(m.obj())
     else:
-        f += [disco(escura, .18, -.095, 0, .96, .03, 8), disco(LUZ, .13, -.105, 0, .96, .035, 8)]
-        f += [box(escura, (.02, .02, .66), (s * .16, -.096, .38)) for s in (-1, 1)]
+        vao.append(faixa(BRANCO, arco(.57, .88, 1.42), arco(.46, .88, 1.31), -.13, .01))
+        vao.append(faixa('#e8dcc4', arco(.61, .88, 1.46), arco(.565, .88, 1.415), -.1, .01))
+    f = [prisma(cor, perfil, -.085, -.025, top=cor2)]
+    if loja:  # vidro grande, claro (a luz vem de dentro)
+        f += [prisma(escura, arco(.32, .86, 1.17, .42), -.105, -.05), prisma(LUZ, arco(.26, .86, 1.1, .48), -.115, -.05, top='#fff9dc'),
+              box(escura, (.03, .02, .62), (0, -.116, .78)), box(escura, (.52, .02, .03), (0, -.116, .82)),
+              box(escura, (.64, .02, .26), (0, -.09, .22), bevel=.008), box(cor2, (.54, .02, .17), (0, -.098, .22), bevel=.008)]
+    else:
+        for i in range(5):  # tabuas
+            k = (i - 2) * .176
+            alto = .88 + .42 * math.sqrt(1 - (min(.44, abs(k) + .085) / .45) ** 2) - .01
+            f.append(box(tom_hex(cor, (1, .93, 1.05, .95, 1.02)[i]), (.166, .03, alto - .02), (k, -.09, alto / 2 + .01), bevel=.008, top=tom_hex(cor2, (1, .94, 1.04, .96, 1.02)[i])))
+        for h in (.26, .74):  # ferragens
+            f += [box('#4f4744', (.5, .014, .05), (-.18, -.112, h), bevel=.006), torno('#4f4744', [(.045, 0), (.03, .012)], 8)]
+            f[-1].data.transform(Matrix.Translation(Vector((.07, -.105, h))) @ Matrix.Rotation(math.radians(90), 4, 'X'))
+        g, d = curva(lambda a: .185, 16, 0, 1.0), curva(lambda a: .13, 16, 0, 1.0)
+        f += [faixa(escura, g + g[:1], d + d[:1], -.13, -.08), tampo(LUZ, .135, -.112, 0, 1.0, 16, .02),
+              box(escura, (.02, .012, .26), (0, -.118, 1.0)), box(escura, (.26, .012, .02), (0, -.117, 1.0))]
+    f += [ball(OURO, (.042, .042, .042), (.34, -.14, .6), seg=8, rings=6, top='#ffe9a8'), box('#c9983a', (.06, .02, .13), (.34, -.108, .6), bevel=.006)]
     for o in vao + f:
         mover(o, (x, y, z), 0, (esc, 1, esc))
     c += vao
@@ -385,27 +480,33 @@ def porta(c, x, y, z=0.0, cor=TRONCO, cor2='#b8845a', escura='#7f5638', loja=Fal
 
 
 def base_pedra(c, hx, yf, yb, xp=0.0, vao=.62):
-    """Rodape' de pedra com abertura na porta."""
-    e, t = '#a9a59a', '#c9c4b6'
-    for s in (-1, 1):
-        c.append(box(e, (.14, yb - yf + .06, .22), (s * (hx - .03), (yf + yb) / 2, .11), top=t))
-        a, b = sorted((xp + s * vao, s * hx))
-        c.append(box(e, (b - a, .1, .23), ((a + b) / 2, yf + .01, .115), top=t))
+    """Rodape' de pedras irregulares, em duas fiadas, com abertura na porta."""
+    m = Malha(round(hx * 50))
+    c.append(box('#9d968a', (2 * hx + .03, yb - yf + .03, .24), (0, (yf + yb) / 2, .12)))
+    for z, h, comp in ((0, .16, .34), (.155, .13, .27)):
+        for a, b in (((-hx, yf), (xp - vao, yf)), ((xp + vao, yf), (hx, yf)), ((hx, yf), (hx, yb)), ((hx, yb), (-hx, yb)), ((-hx, yb), (-hx, yf))):
+            fiada_pedras(m, a, b, z, h, .07, comp)
+    c.append(m.obj())
 
 
 def toldo(c, x0, x1, n, yw, z1, prof, z0, cores, aba=.16):
-    """Toldo listrado: sai da parede yw na altura z1, avanca prof e desce ate' z0; aba em ondinhas."""
+    """Toldo listrado de pano curvo: sai da parede yw na altura z1, avanca prof e desce ate' z0; aba em ondinhas."""
     w = (x1 - x0) / n
     for i in range(n):
         a, b = x0 + i * w, x0 + (i + 1) * w
-        v = []
-        for t, k in ((0, 0), (.5, .38), (1, 1)):
-            y, z = yw - prof * t, z1 + (z0 - z1) * k
-            v += [(a, y, z), (b, y, z)]
-        y = yw - prof
-        v += [(a, y, z0), (b, y, z0), (b, y, z0 - aba * .55), (a + w * .82, y, z0 - aba * .88),
-              (a + w * .5, y, z0 - aba), (a + w * .18, y, z0 - aba * .88), (a, y, z0 - aba * .55)]
-        c.append(dupla(cores[i % len(cores)], v, [(0, 1, 3, 2), (2, 3, 5, 4), (6, 7, 8, 9, 10, 11, 12)]))
+        v, f, q = [], [], 5
+        for j in range(q + 1):
+            t = j / q
+            y, z = yw - prof * t, z1 + (z0 - z1) * (.55 * t + .45 * t ** 2.4)
+            fofo = .022 * math.sin(math.pi * t)
+            v += [(a, y, z), ((a + b) / 2, y, z + fofo), (b, y, z)]
+        for j in range(q):
+            f += [(3 * j + k, 3 * j + k + 1, 3 * j + k + 4, 3 * j + k + 3) for k in (0, 1)]
+        y, k = yw - prof, len(v)
+        v += [(a, y, z0), (b, y, z0)] + [(b + (a - b) * g / 8, y - .008 * math.sin(math.pi * g / 8), z0 - aba * (.5 + .5 * math.sin(math.pi * g / 8))) for g in range(9)]
+        f.append(tuple(k + g for g in range(11)))
+        c.append(dupla(cores[i % len(cores)], v, f))
+    c.append(cone(BRANCO, .022, .022, x1 - x0, ((x0 + x1) / 2, yw - prof, z0), (0, 90, 0), 6))
 
 
 def tampo(cor, r, y, x, z, n=16, esp=.05):
@@ -506,10 +607,10 @@ def loja_base(c, vidro, fora, parede, telha, telha2, cume, portas, cantos=MADEIR
     c.append(prisma(parede[0], espelha(meia), yf, 1.8, top=parede[1]))
     base_pedra(c, 2.2, yf, 1.8)
     for s in (-1, 1):
-        c.append(box(cantos, (.15, .15, 1.95), (s * 2.15, yf + .05, .98)))
+        c.append(box(cantos, (.17, .17, 1.95), (s * 2.14, yf + .04, 1.0), bevel=.025))
         janela(s * 2.2, .3, 1.15, .9, .62, 'l' if s > 0 else 'o', c, vidro)
         janela(s * 1.4, yf, 1.13, 1.0, .72, 's', c, vidro)
-    c.append(box('#c9c4b6', (1.3, .5, .1), (0, yf - .25, .05), top='#ded9cb'))
+    degrau(c, 0, yf - .25, 1.3, .5)
     return porta(c, 0, yf, .1, *portas, loja=True)
 
 
@@ -531,8 +632,7 @@ def farmacia():
             c += vidro_remedio(cor, s * 1.42 + (i - 2) * .22, -1.68, .63, h, r)
         c += topiaria(s * .86 + s * -.02, -1.84)
     # chamine' redonda
-    c.append(torno('#cfe3da', [(.17, 2.6), (.17, 3.35)], 6, (1.35, .8, 0)))
-    c.append(torno('#3f9482', [(.24, 3.33), (.24, 3.41), (0, 3.56)], 6, (1.35, .8, 0), base=True))
+    chamine(c, 1.35, .8, 2.5, 3.55, .38, '#3f9482', ('#cfe3da', '#dfeee7', '#bcd6cb'))
     modelo('pharmacy', c, door=d, windows=(v, (0, 0, 0)))
 
 
@@ -555,10 +655,7 @@ def floricultura():
                          OURO if cor != '#ffd75e' else '#e58a3c')
         balde_flores(c, s * 1.22, -1.86, 0, '#e09a76', ('#fffaf0', '#ffd75e')[s > 0])
         # trepadeira nos cantos
-        for z, k in ((.55, .24), (1.02, .26), (1.48, .21)):
-            c.append(ball(FOLHA, (k, .1, k), (s * (2.14 + .03 * math.sin(z * 9)), -1.47, z), seg=5, rings=4, top=FOLHA2))
-        ramo(c, s * 2.12, -1.58, .95, '#ff9ec2', r=.09)
-        ramo(c, s * 2.2, -1.57, 1.38, '#fffaf0', r=.08)
+        hera(c, [(s * 2.14, .28 + i * .27, .2 - .015 * (i % 2)) for i in range(6)] + [(s * 1.95, 2.3, .16), (s * 1.62, 2.46, .15), (s * 1.3, 2.62, .13)], -1.53, 11, '#ffc4dc')
     modelo('florist', c, door=d, windows=(v, (0, 0, 0)))
 
 
@@ -568,7 +665,10 @@ def hortifruti():
     yf = -1.45
     c.append(loft('#f6dfa6', [(2.2, 1.6, .14, 0), (2.2, 1.6, .14, 2.3)], (0, .2, 0), '#fff0c6'))
     c.append(loft('#6aa84f', [(2.4, 1.78, .2, 2.24), (2.4, 1.78, .2, 2.4), (1.9, 1.3, .3, 2.72), (1.2, .7, .3, 2.86)],
-                  (0, .22, 0), '#93cc66', base=True))
+                  (0, .22, 0), '#78b356', base=True))
+    m = Malha(9)
+    telhas_saia(m, [(2.42, 1.8, .2, 2.38), (1.9, 1.3, .3, 2.72), (1.2, .7, .3, 2.86)], (0, .22, 0), '#5f9d46', '#8cc763')
+    c.append(m.obj())
     meia = [(2.36, 2.02), (2.36, 2.55), (2.2, 2.68), (1.35, 2.72), (1.1, 2.95), (.75, 3.2), (.35, 3.3)]
     c.append(prisma('#f0a95a', espelha(meia), yf - .1, yf + .2, top='#f9c478'))
     c.append(prisma('#fff0c6', espelha([(2.24, 2.1), (2.24, 2.5), (2.12, 2.58), (1.27, 2.62), (1.0, 2.86), (.68, 3.1), (.32, 3.19)]),
@@ -580,7 +680,7 @@ def hortifruti():
         janela(s * 1.4, yf, 1.2, 1.0, .66, 's', c, v)
         c.append(folha('#6aa84f', (s * 1.45, yf - .135, 2.36), .3, .08, 0 if s > 0 else 180, 20, .02, top='#93cc66'))
         c.append(tampo(('#e8584a', '#ff9a4a')[s > 0], .11, yf - .155, s * 1.4, 2.33, 10))
-    c.append(box('#c9c4b6', (1.3, .5, .1), (0, yf - .25, .05), top='#ded9cb'))
+    degrau(c, 0, yf - .25, 1.3, .5)
     d = porta(c, 0, yf, .1, '#5c9a45', '#7cbc5c', '#48803a', loja=True)
     toldo(c, -2.1, 2.1, 9, yf - .1, 2.08, .5, 1.86, ('#ef8f4d', BRANCO))
     y = rosto_placa(c, 0, yf - .15, 2.74, .36, '#6aa84f')
@@ -614,7 +714,18 @@ def prefeitura():
     c.append(loft('#f4e0bd', [(3.04, 1.8, .18, .28), (3.04, 1.8, .18, 2.5)], (0, .4, 0), '#fff4dd'))
     c.append(loft(BRANCO, [(3.12, 1.88, .2, 2.3), (3.12, 1.88, .2, 2.46)], (0, .4, 0), None, 2, True))
     c.append(loft(azul, [(3.4, 2.13, .25, 2.44), (3.4, 2.13, .25, 2.57), (2.95, 1.7, .25, 2.93), (2.4, 1.15, .22, 3.24),
-                         (2.05, .8, .2, 3.36)], (0, .4, 0), azul2, 2, True))
+                         (2.05, .8, .2, 3.36)], (0, .4, 0), '#4d6d9a', 2, True))
+    m = Malha(77)
+    telhas_saia(m, [(3.42, 2.15, .25, 2.54), (2.95, 1.7, .25, 2.93), (2.4, 1.15, .22, 3.24), (2.05, .8, .2, 3.36)], (0, .4, 0), azul, azul2)
+    telhas_saia(m, [(1.01, 1.01, .16, 4.45), (.6, .6, .16, 4.86), (.3, .3, .12, 5.32), (.05, .05, .04, 5.7)], (0, -.1, 0), azul, azul2, .3, .26)
+    for s in (-1, 1):  # frontao e pedras de canto
+        S, comp = agua([(1.74, 2.29), (0, 3.18)], s)
+        escamas(m, S, corta(comp, .27), lambda v: (-2.05, -.7), .33, azul, azul2)
+        for i in range(8):
+            almofada(m, (s * (2.93 if i % 2 else 2.89), yf, .44 + i * .245), (1, 0, 0), UP, (0, -1, 0), .2 if i % 2 else .28, .225, .045, PEDRAS[(1, 3)[i % 2]])
+        fiada_pedras(m, (s * 3.0 if s < 0 else 1.55, -1.47), (-1.55 if s < 0 else s * 3.0, -1.47), .02, .26, .05, .36)
+    cumeeira(m, 0, 3.17, -2.07, -.75, .11, '#41618e', azul)
+    c.append(m.obj())
     # escada, patamar, colunas e frontao
     for i in range(3):
         c.append(box('#c9c4b6', (2.9 - .2 * i, .6 - .18 * i, .1), (0, -2.18 + .09 * i, .05 + .1 * i), top=pedra))
@@ -636,7 +747,6 @@ def prefeitura():
     for s in (-1, 1):
         for x in (1.85, 2.55):
             janela(s * x, yf, 1.36, .4, .9, 's', c, v)
-            c.append(box(pedra, (.64, .16, .08), (s * x, yf - .04, .83)))
         for y in (.4,):
             janela(s * 3.04, y, 1.36, .44, .9, 'l' if s > 0 else 'o', c, v)
         # canteiros com flores
@@ -646,8 +756,7 @@ def prefeitura():
         for i, cor in enumerate(('#ff8a76', '#fffaf0', '#ffd75e', '#ff9ec2')):
             ramo(c, s * 2.33 + (i - 1.5) * .34, -1.8 + .05 * (i % 2), .45, cor, OURO if i != 2 else '#e58a3c', .1)
         # lampioes nas colunas de dentro
-        c.append(box(ESCURO, (.15, .15, .04), (s * .78, -1.93, 1.6)))
-        v.append(box(LUZ, (.11, .11, .18), (s * .78, -1.93, 1.49)))
+        lampiao(c, v, s * .78, -1.82, 1.4)
     # torre do relogio
     t = (0, -.1, 0)
     c.append(loft('#f4e0bd', [(.78, .78, .12, 2.4), (.74, .74, .12, 4.3)], t, '#fff4dd', 2))
@@ -788,9 +897,10 @@ def jardineira(c, x, y, z, w, cores):
 
 
 def lampiao(c, v, x, y, z):
-    c.append(box(ESCURO, (.06, .14, .04), (x, y - .05, z + .12)))
-    v.append(box(LUZ, (.12, .12, .17), (x, y - .1, z)))
-    c.append(box(ESCURO, (.17, .17, .04), (x, y - .1, z + .095)))
+    """Lanterna de parede com chapeuzinho."""
+    c += [box(ESCURO, (.09, .03, .2), (x, y - .01, z + .1), bevel=.01), box(ESCURO, (.03, .16, .03), (x, y - .07, z + .2)),
+          torno(ESCURO, [(.1, .095), (.04, .16), (.015, .2)], 4, (x, y - .13, z), '#6d5a52'), torno(ESCURO, [(.075, -.115), (.075, -.085)], 4, (x, y - .13, z), base=True)]
+    v.append(torno('#ffd98a', [(.06, -.085), (.078, .095)], 4, (x, y - .13, z), '#fff3c4'))
 
 
 def chale_a():
@@ -802,20 +912,23 @@ def chale_a():
     c.append(prisma('#efe3cc', espelha([(1.72, 0), (1.72, 1.6)] + [r(i, -.07) for i in range(2, 8)]), yf, 1.75, top=BRANCO))
     base_pedra(c, 1.72, yf, 1.75, xp)
     for s in (-1, 1):
-        c.append(box(TRONCO, (.14, .14, 1.62), (s * 1.67, yf + .05, .81)))
+        c.append(box(TRONCO, (.16, .16, 1.62), (s * 1.66, yf + .04, .85), bevel=.02, top='#b8845a'))
         janela(s * 1.72, .2, 1.0, .8, .6, 'l' if s > 0 else 'o', c, v)
-        c.append(box(TRONCO, (.09, .06, .98), (s * .56, yf - .01, 2.18), (0, -s * 32, 0)))
-    c.append(box(TRONCO, (3.4, .1, .11), (0, yf - .01, 1.68), top='#b8845a'))
-    c.append(box('#c9c4b6', (1.25, .42, .1), (xp, yf - .2, .05), top='#ded9cb'))
-    d = porta(c, xp, yf, .1, '#e0a63f', '#f2c25e', '#b8802c')
+        c.append(box(TRONCO, (.09, .06, .98), (s * .56, yf - .01, 2.18), (0, -s * 32, 0), bevel=.012, top='#b8845a'))
+        c.append(box(TRONCO, (.09, .06, .6), (s * 1.38, yf - .01, 1.36), (0, s * 40, 0), bevel=.012, top='#b8845a'))
+    c.append(box(TRONCO, (3.4, .1, .11), (0, yf - .01, 1.68), bevel=.02, top='#b8845a'))
+    m = Malha(21)
+    for x, z, li in ((-1.32, .75, (2, 3, 2)), (.85, 1.52, (2,)), (0, 1.98, (2, 1))):
+        tijolos(m, (x, yf, z), (1, 0, 0), (0, -1, 0), linhas=li)
+    c.append(m.obj())
+    degrau(c, xp, yf - .2, 1.25, .42)
+    d = porta(c, xp, yf, .1, '#e0a63f', '#f2c25e', '#b8802c', pedra=True)
     janela(.85, yf, 1.05, .74, .62, 's', c, v)
     jardineira(c, .85, yf, .56, .92, ('#ff8a76', '#fffaf0', '#ff8a76'))
-    c.append(disco(BRANCO, .27, yf, 0, 2.42, .1, 8))
-    v.append(disco(LUZ, .19, yf - .02, 0, 2.42, .1, 8))
-    c.append(box(BRANCO, (.035, .1, .38), (0, yf - .035, 2.42)))
+    olho(c, v, 0, yf, 2.42, .2)
+    hera(c, [(1.62, .3, .18), (1.66, .6, .15), (1.6, .9, .16), (1.64, 1.2, .14), (1.5, 1.45, .14)], yf - .07, 14, '#fff0c9')
     lampiao(c, v, .2, yf, 1.3)
-    c.append(box('#b99d86', (.4, .4, 1.0), (1.05, .8, 2.75), top='#d3b9a0'))
-    c.append(box('#41769e', (.5, .5, .1), (1.05, .8, 3.27)))
+    chamine(c, 1.05, .8, 2.0, 3.45, .4, '#41769e')
     modelo('cottage_a', c, door=d, windows=(v, (0, 0, 0)))
 
 
@@ -827,28 +940,34 @@ def chale_b():
     r = telhado(k, [(1.92, 1.72)] + telhas((1.7, 1.9), (0, 3.1), 5), -2.0, 2.0, '#dd9a3c', '#ebb155', '#bd7c2a')
     k.append(prisma('#dcebd2', espelha([(1.55, 0), (1.55, 1.85)] + [r(i, -.07) for i in range(2, 7)]), -1.75, 1.75, top='#f6fbee'))
     c += [mover(o, (0, .1, 0), 90) for o in k]
+    for i in range(9):  # tabuas sobrepostas na frente e dos lados
+        z = .3 + i * .17
+        c.append(box('#d3e4c8', (3.5, .035, .175), (0, yf - .008, z + .08), (-7, 0, 0), top='#eff8e6'))
+        for s in (-1, 1):
+            c.append(box('#d3e4c8', (.035, 3.1, .175), (s * 1.755, .1, z + .08), (0, -s * 7, 0), top='#eff8e6'))
     base_pedra(c, 1.75, yf, 1.65, xp)
     for s in (-1, 1):
-        c.append(box(BRANCO, (.14, .14, 1.8), (s * 1.7, yf + .05, .9)))
+        c.append(box(BRANCO, (.17, .17, 1.66), (s * 1.7, yf + .04, 1.0), bevel=.02))
         janela(s * 1.75, .2, 1.05, .8, .62, 'l' if s > 0 else 'o', c, v)
-    c.append(box('#c9c4b6', (1.25, .46, .1), (xp, yf - .23, .05), top='#ded9cb'))
+    degrau(c, xp, yf - .23, 1.25, .46)
     d = porta(c, xp, yf, .1, '#c9604c', '#e2806a', '#9c4436')
-    janela(-.85, yf, 1.05, .8, .62, 's', c, v)
-    for s in (-1, 1):  # venezianas
-        c.append(box('#6fae8a', (.2, .07, .74), (-.85 + s * .6, yf - .02, 1.05), top='#8cc8a2'))
-    jardineira(c, -.85, yf, .56, .96, ('#ffd75e', '#ff9ec2', '#ffd75e'))
+    janela(-.87, yf - .02, 1.05, .74, .62, 's', c, v, '#fff3e0', ('#5f9f7c', '#93cfaa'))
+    jardineira(c, -.87, yf - .07, .54, .96, ('#ffd75e', '#ff9ec2', '#ffd75e'))
     lampiao(c, v, 1.3, yf, 1.3)
     # agua-furtada
     c.append(prisma('#dcebd2', [(-.95, 2.1), (.05, 2.1), (.05, 2.62), (-.45, 3.0), (-.95, 2.62)], -1.3, .2, top='#f6fbee'))
     for s in (-1, 1):
         q = [(.68, 2.48), (.68, 2.6), (0, 3.14), (0, 3.0)]
         q = q if s > 0 else [(-x, z) for x, z in reversed(q)]
-        c.append(prisma('#dd9a3c', [(x - .45, z) for x, z in q], -1.42, .2, top='#ebb155'))
-    c.append(box(BRANCO, (.6, .08, .46), (-.45, -1.3, 2.52)))
-    v.append(box(LUZ, (.48, .08, .34), (-.45, -1.315, 2.52)))
-    c.append(box(BRANCO, (.04, .08, .34), (-.45, -1.33, 2.52)))
-    c.append(box('#b99d86', (.4, .4, .9), (1.2, .55, 3.0), top='#d3b9a0'))
-    c.append(box('#bd7c2a', (.5, .5, .1), (1.2, .55, 3.46)))
+        c.append(prisma(BRANCO, [(x - .45, z) for x, z in q], -1.42, .2))
+        m = Malha(30 + s)
+        S, comp = agua([(.7, 2.58), (0, 3.13)], s)
+        escamas(m, lambda u, w: (S(u, w)[0] - Vector((.45, 0, 0)), S(u, w)[1]), corta(comp, .24), lambda w: (-1.44, .3), .29, '#dd9a3c', '#f2bd68')
+        if s > 0:
+            cumeeira(m, -.45, 3.14, -1.47, .3, .1, '#bd7c2a', '#d99a45')
+        c.append(m.obj())
+    janela(-.45, -1.3, 2.46, .42, .34, 's', c, v)
+    chamine(c, 1.2, .55, 2.6, 3.66, .4, '#bd7c2a')
     modelo('cottage_b', c, door=d, windows=(v, (0, 0, 0)))
 
 
@@ -856,7 +975,15 @@ def chale_c():
     """Casinha gorducha com chapeu redondo de bolinhas."""
     c, v = [], []
     yf, yc, xp = -1.5, .1, -.5
-    c.append(loft('#a9a59a', [(1.72, 1.67, .6, 0), (1.68, 1.63, .6, .2)], (0, yc, 0), '#c9c4b6', 4))
+    m = Malha(61)
+    S, _, volta = saia([(1.66, 1.61, .56, 0), (1.66, 1.61, .56, 1)], (0, yc, 0))
+    for z, h, n in ((0, .17, 34), (.165, .14, 40)):
+        for i in range(n):
+            a, b = S(i / n, 0)[0], S((i + 1) / n, 0)[0]
+            if not (abs((a.x + b.x) / 2 - xp) < .64 and a.y < yc - 1.4):
+                fiada_pedras(m, a.xy, b.xy, z, h, .07, 9)
+    tijolos(m, (.12, yf - .005, .62), (1, 0, 0), (0, -1, 0), linhas=(2, 2, 1))
+    c.append(m.obj())
     c.append(loft('#f2dcc6', [(1.65, 1.6, .55, .1), (1.6, 1.55, .55, 1.9)], (0, yc, 0), '#fff4e6', 4))
     chapeu = loft('#9a5fae', [(1.5, 1.45, .6, 1.8), (2.0, 1.95, .95, 1.74), (2.1, 2.02, 1.0, 1.9), (2.02, 1.95, 1.0, 2.2),
                               (1.74, 1.68, 1.0, 2.6), (1.25, 1.2, .9, 2.95), (.65, .62, .55, 3.18), (.18, .18, .18, 3.26)],
@@ -865,16 +992,24 @@ def chale_c():
     for x, y, r in ((-.95, -1.35, .3), (.35, -1.2, .36), (1.35, -1.1, .22), (-.2, -.35, .24), (-1.35, -.1, .28), (1.05, -.1, .3),
                     (.2, 1.0, .32), (-1.0, 1.1, .26), (-.35, -1.72, .16)):
         ok, p, n, _ = chapeu.ray_cast(Vector((x, y, 6)), Vector((0, 0, -1)))
-        o = torno('#fff0e0', [(r, -.03), (r * .93, .025), (r * .55, .055), (0, .065)], 7)
+        o = torno('#fff0e0', [(r * 1.02, -.05), (r, .01), (r * .9, .045), (r * .55, .075), (0, .088)], 14, top='#fffaf2')
         o.data.transform(Matrix.Translation(p) @ n.to_track_quat('Z', 'Y').to_matrix().to_4x4())
         c.append(o)
-    c.append(box('#c9c4b6', (1.25, .44, .1), (xp, yf - .2, .05), top='#ded9cb'))
-    d = porta(c, xp, yf + .01, .1, '#4f9c8a', '#6fbfaa', '#3a7a6c')
+    degrau(c, xp, yf - .2, 1.25, .44)
+    d = porta(c, xp, yf + .01, .1, '#4f9c8a', '#6fbfaa', '#3a7a6c', pedra=True)
     janela(.7, yf + .02, 1.05, .62, .62, 's', c, v)
     jardineira(c, .7, yf, .56, .8, ('#c79bea', '#fffaf0', '#c79bea'))
     for s in (-1, 1):
         janela(s * 1.63, yc, 1.05, .8, .62, 'l' if s > 0 else 'o', c, v)
     lampiao(c, v, .17, yf, 1.3)
+    # lamelas por baixo do chapeu e babado
+    m = Malha(62)
+    S2, _, _ = saia([(2.03, 1.96, .97, 0), (2.03, 1.96, .97, 1)], (0, yc, 0))
+    for i in range(72):
+        p, n = S2(i / 72, 0)
+        m.fita([p + UP * 1.775, p * .8 + Vector((0, yc * .2, 1.83))], (.028, .02), n.cross(UP), [rgb('#f7dfc9'), rgb('#cfa58f')], -UP)
+    c.append(m.obj())
+    hera(c, [(1.5, .3, .17), (1.55, .58, .15), (1.48, .86, .15), (1.53, 1.14, .13), (1.44, 1.42, .14)], yf - .02, 15, '#e3d0ff')
     c.append(torno('#d9b9a0', [(.18, 2.6), (.16, 3.4)], 6, (1.0, .7, 0), '#eed6c0'))
     c.append(torno('#7d4892', [(.25, 3.36), (.25, 3.44), (0, 3.62)], 6, (1.0, .7, 0), base=True))
     modelo('cottage_c', c, door=d, windows=(v, (0, 0, 0)))
@@ -1052,13 +1187,13 @@ def fila(nomes, colunas, dx, dy, z=0.0):
 
 if __name__ == '__main__':
     reset()
-    for f in (pedra, concha, casa,
+    for f in (pedras, concha, casa,
               caixa_venda, correio, poste, cerca, banco, ferramentas,
               farmacia, floricultura, hortifruti, prefeitura, barraca_pesca, barraca_lanches,
               chale_a, chale_b, chale_c, chafariz, placa, cerca_branca,
               guarda_sol, barril, caixote):
         f()
-    for n in ('pharmacy', 'florist', 'grocer', 'townhall', 'stall_fish', 'stall_food', 'cottage_a', 'cottage_b',
+    for n in ('house', 'pharmacy', 'florist', 'grocer', 'townhall', 'stall_fish', 'stall_food', 'cottage_a', 'cottage_b',
               'cottage_c', 'fountain', 'sign', 'barrel', 'crate'):
         enxuga(n)
     export('objetos')

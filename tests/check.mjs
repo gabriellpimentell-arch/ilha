@@ -1161,7 +1161,7 @@ const GEAR = ['net', 'rod', 'bobber', 'bag'];
 const ONE_CELL = ['tree', 'sapling', 'sprout', 'bush', 'flower_red', 'flower_yellow', 'flower_blue', 'rock', 'shell', 'sellbox', 'mailbox', 'lamp', 'fence', 'bench', ...HARD, ...SOFT];
 const GREEN = ['tree', 'sapling', 'sprout', 'bush', 'pine', 'palm', 'flowerpot', 'fruit', ...['red', 'yellow', 'blue', 'pink', 'white', 'purple'].map((c) => `flower_${c}`)];
 const GREEN_MORE = ['tree_b', 'bush_b', 'relva_flor', 'relva_feto', 'relva_cogumelo']; // variações e miudezas do gramado
-const OBJECTS = [...ONE_CELL, 'fruit', ...Object.keys(BUILDINGS), 'shovel', 'can'];
+const OBJECTS = [...ONE_CELL, 'rock_b', 'rock_c', 'fruit', ...Object.keys(BUILDINGS), 'shovel', 'can'];
 const STALLS = ['stall_fish', 'stall_food', 'fountain'];
 const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plantpot', 'shelf', 'floorlamp', 'picture', 'stove', 'fridge', 'radio', 'wardrobe', 'window', 'doormat'];
 
@@ -1172,9 +1172,9 @@ function checkModels() {
     player: 4000, ...Object.fromEntries(NPC_IDS.map((n) => [n, 3700])),
     ...Object.fromEntries([...ONE_CELL, 'fruit', ...GEAR, 'shovel', 'can'].map((n) => [n, 500])),
     // plantas: teto folgado, a pedido (a vista mais cheia é medida em jogo.cjs)
-    ...Object.fromEntries(GREEN.map((n) => [n, 2500])), tree: 8000, tree_b: 8000, bush: 5500, bush_b: 5500, palm: 3500, pine: 3500, sapling: 1200, fruit: 300,
+    ...Object.fromEntries(GREEN.map((n) => [n, 2500])), tree: 8000, tree_b: 8000, bush: 5500, bush_b: 5500, rock: 5000, rock_b: 5000, rock_c: 5000, palm: 3500, pine: 3500, sapling: 1200, fruit: 300,
     relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, n === 'sala_expositor_flor' ? 4500 : 1400])), net: 1200,
-    ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, STALLS.includes(n) ? 900 : 4800])),
+    ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, n === 'house' || n === 'florist' ? 27000 : STALLS.includes(n) ? 2500 : 21000])),
     ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 600])),
   };
   for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS.filter((n) => !GREEN.includes(n))], ['flora.glb', [...GREEN, ...GREEN_MORE]], ['moveis.glb', FURNISH], ['lojas.glb', SHOPWARE]]) {
@@ -1316,7 +1316,7 @@ function checkModels() {
     }
   }
   // Pegada de 1 célula para o que fica abaixo de 0,8 m (a copa pode passar).
-  for (const name of [...ONE_CELL, 'tree_b', 'bush_b']) {
+  for (const name of [...ONE_CELL, 'tree_b', 'bush_b', 'rock_b', 'rock_c']) {
     if (!models.has(name)) continue;
     const b = boxOf(models.get(name).pts, { maxY: 0.8 });
     const far = Math.max(-b.x0, b.x1, -b.z0, b.z1);
@@ -1363,8 +1363,8 @@ function checkModels() {
   for (const n of PEOPLE) tris += models.get(n)?.tris ?? 0;
   tris += 18 * 350; // criaturas no limite
   // O mapa todo; a vista mais cheia é medida em tests/jogo.cjs (com sombra, terreno e gramado).
-  must(tris <= 420000, `${tris} triângulos só de objetos e bonecos, limite 420000`);
-  should(tris <= 400000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
+  must(tris <= 620000, `${tris} triângulos só de objetos e bonecos, limite 620000`);
+  should(tris <= 600000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
   console.log(`  triângulos: ${[...models.values()].map((m) => `${m.name} ${m.tris}`).join(', ')}`);
   console.log(`  cena externa (objetos, bonecos e criaturas, sem terreno): ${tris}`);
 }

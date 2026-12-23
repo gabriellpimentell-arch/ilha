@@ -17,8 +17,8 @@ const NATURAL = new Set(['sapling', 'sprout', 'bush', 'rock', 'shell', 'palm', '
 const JITTER = new Set(['sapling', 'sprout', 'shell', ...FLOWERS]);      // saem um pouco do centro da célula
 const NO_SHADOW = new Set(['sprout', 'shell', 'fruit', 'fence', 'fence_white', 'sign', 'flowerpot', 'mailbox', 'crate', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
 // Desenhos alternativos do mesmo tipo (escolhidos pela célula) e quanto a cor varia de planta para planta.
-const LOOKS = { tree: ['tree', 'tree_b'], bush: ['bush', 'bush_b'] };
-const TINT = { tree: 1, sapling: 0.7, bush: 0.8, pine: 0.8, palm: 0.6 };
+const LOOKS = { tree: ['tree', 'tree_b'], bush: ['bush', 'bush_b'], rock: ['rock', 'rock_b', 'rock_c'] };
+const TINT = { tree: 1, sapling: 0.7, bush: 0.8, pine: 0.8, palm: 0.6, rock: 0.25 };
 const LEAF = { tree: '#7cc65a', palm: '#7cc65a', pine: '#5aa866' };
 
 /** Modelo a desenhar conforme tipo e estágio. */
@@ -109,6 +109,23 @@ export function createProps(ctx) {
   water.customProgramCacheKey = () => 'curva-agua';
 
   /** Junta numa geometria só as partes do modelo (menos porta e água), com aGlow nas que acendem. */
+  /** Triângulos grandes primeiro no índice: a sombra desenha só eles (telha, tijolo e folha não mudam o contorno). */
+  function bigFirst(geo) {
+    const idx = geo.index.array, p = geo.attributes.position, big = [], tiny = [];
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < idx.length; i += 3) {
+      a.fromBufferAttribute(p, idx[i]); b.fromBufferAttribute(p, idx[i + 1]).sub(a); c.fromBufferAttribute(p, idx[i + 2]).sub(a);
+      (b.cross(c).length() > 0.03 ? big : tiny).push(idx[i], idx[i + 1], idx[i + 2]);
+    }
+    geo.index.array.set([...big, ...tiny]);
+    geo.userData.sombra = big.length;
+  }
+  function shadowBig(mesh) {
+    const { geometry: g } = mesh;
+    if (!g.userData.sombra) return;
+    mesh.onBeforeShadow = () => g.setDrawRange(0, g.userData.sombra);
+    mesh.onAfterShadow = () => g.setDrawRange(0, Infinity);
+  }
   const litGeos = new Map();
   function litGeo(name) {
     if (litGeos.has(name)) return litGeos.get(name);
@@ -125,6 +142,7 @@ export function createProps(ctx) {
     });
     const geo = mergeGeometries(list);
     for (const g of list) g.dispose();
+    if (isBuilding(name)) bigFirst(geo);
     litGeos.set(name, geo);
     return geo;
   }
@@ -158,10 +176,10 @@ export function createProps(ctx) {
     if (!b) {
       const lamp = name === 'lamp';
       b = {
-        name, geo: lamp ? litGeo(name) : assets.geo(name), mat: lamp ? glow : SWAY.has(name.replace(/_b$/, '')) ? leafy : still, tint: 0,
+        name, geo: lamp ? litGeo(name) : assets.geo(name), mat: lamp ? glow : SWAY.has(name.replace(/_[bc]$/, '')) ? leafy : still, tint: 0,
         shadow: !NO_SHADOW.has(name), receive: name !== 'fruit', recs: [], cap: 16, mesh: null, // recs: só os visíveis
       };
-      b.tint = TINT[name.replace(/_b$/, '')] ?? 0;
+      b.tint = TINT[name.replace(/_[bc]$/, '')] ?? 0;
       b.mesh = newMesh(b, b.cap);
       batches.set(name, b);
     }
@@ -349,6 +367,7 @@ export function createProps(ctx) {
     loosen(geo);
     const body = new THREE.Mesh(geo, glow);
     body.castShadow = body.receiveShadow = true;
+    shadowBig(body);
     node.add(body);
     const { door, water: wet } = assets.make(r.model).userData.parts;
     for (const p of [door, wet]) {

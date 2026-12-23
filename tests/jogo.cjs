@@ -12,7 +12,7 @@ const URL_JOGO = `${pathToFileURL(ARQUIVO)}?teste`;
 const [PASTA, FILTRO] = process.argv.slice(2);
 const KEY1 = 'ilha-prototipo-v1', KEY2 = 'ilha-prototipo-v2';
 // Teto por vista, contando a sombra: no zoom normal e com a câmera toda afastada.
-const LIMITE = { calls: 205, tri: 480000 }, LONGE = { calls: 270, tri: 640000 };
+const LIMITE = { calls: 205, tri: 580000 }, LONGE = { calls: 270, tri: 740000 };
 const NPCS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra'];
 const BICHOS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
 
@@ -373,10 +373,12 @@ const CENARIOS = {
         await __passo(8);
         for (const m of modelos) {
           if (c.state.album[`bicho_${m}`]) continue;
-          const alvo = c.critters.list.find((o) => o.model === m && !o.saindo);
+          const acha = () => c.critters.list.find((o) => o.model === m && !o.saindo);
+          let alvo = acha();
           if (!alvo) continue;
           let pego = null;
-          for (let i = 0; i < 6 && !pego; i++) {
+          for (let i = 0; i < 50 && !pego; i++) {
+            alvo = acha() ?? alvo; // pode ter ido embora, ou passar alto por cima das árvores: espera descer
             c.player.teleport(alvo.pos.x, alvo.pos.z, 0); // só para o jogo mostrar o bicho
             c.state.buff.calma = 180;
             await __passo(0.6);

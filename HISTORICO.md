@@ -110,3 +110,11 @@ Entradas novas vão no fim. Nunca apague as antigas.
 - Peso: vista mais cheia foi de ~168 mil para ~550 mil triângulos (com sombra). Em toque o gramado começa em 70%; se o quadro passar de 36 ms por 3 s, ele rareia sozinho.
 - Regra aprendida: folhagem fica macia quando a normal é a do volume, não a da folha. Luz somada no chão precisa ser somada também no que cresce sobre ele.
 **Pendências:** medir quadros por segundo em celular e computador fraco de verdade.
+
+## Versão 0.6: casas e pedras (2026-12-23)
+**Pedido do criador:** melhorar também as casas e as pedras.
+- Telhados com telhas uma a uma, testeira e cumeeira; rodapé e arcos de pedra, tijolos aparentes, chaminés de tijolo, portas de tábuas com ferragens, janelas com cortina e venezianas, heras floridas, lanternas. Vale para casas, lojas e prefeitura (`blender/alvenaria.py`).
+- Três desenhos de rocha talhada com musgo de folhinhas.
+- Peso: vista mais cheia ~685 mil triângulos. Sombra dos prédios só com as partes grandes; detalhe virado para o norte é apagado.
+- Regra aprendida: conferir o sentido das faces em toda superfície gerada (face invertida some no jogo). O teste `bichos` falhava às vezes porque a borboleta voa alto sobre as árvores; agora espera ela descer.
+**Pendências:** medir quadros por segundo em aparelho de verdade.
