@@ -581,7 +581,7 @@ function tick(dt) {
 
 // ---------- modo edição ----------
 let editando = false, parados = []; // [objeto, estava visível]
-let sombraNova = 0; // s em que a sombra guardada da ilha ainda é refeita (algo mudou)
+let sombraNova = 0, sombraEm = 0; // s em que a sombra guardada da ilha ainda é refeita (algo mudou); s até a próxima vez
 const mudou = () => { sombraNova = 0.8; };
 /** Entra ou sai da edição: gente e bichos somem da cena e a câmera sobe (ou volta). */
 function trocaEdicao() {
@@ -644,7 +644,9 @@ function cenario(dt) {
     ctx.grass.group.visible = !editando && alto < 0.3;
     sombraDaIlha(true);
     sombraNova = Math.max(0, sombraNova - dt);
-    graphics.sombra = sombraNova > 0;
+    sombraEm -= dt;
+    graphics.sombra = sombraNova > 0 ? sombraEm <= 0 : false; // umas 8 vezes por segundo: pintar o chão não pesa a cada quadro
+    if (graphics.sombra) sombraEm = 0.12;
   } else if (graphics.sombra !== null) desceu();
 }
 
