@@ -1,21 +1,23 @@
-// Verificador do protótipo (contratos 0.3, 0.7 e 0.8): node tests/check.mjs
+// Verificador do protótipo (contratos 0.3, 0.7, 0.8 e 0.9): node tests/check.mjs [parte do nome da seção, com vírgulas]
 // Lista erros e avisos com posição; termina com código 1 se houver erro.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { ARADA, N, KINDS, LEVEL_H, PONTE, isGrass, cellX, cellZ, toCell, idx, inMap, makeEvents } from '../src/core.js';
-import { FRUTAS, createWorld } from '../src/world.js';
+import { ARADA, N, KINDS, LEVEL_H, PONTE, isGrass, isTillable, cellX, cellZ, toCell, idx, inMap, makeEvents } from '../src/core.js';
+import { FRUTAS, LETTERS, WILD, createWorld, validWorld } from '../src/world.js';
 import * as mapa from '../src/data/map.js';
-import { BUILDINGS, isBuilding } from '../src/data/buildings.js';
-import { MELHORIAS } from '../src/data/vila.js';
-import { createSystems, RULES } from '../src/systems.js';
+import { BUILDINGS, cellAt, doorOf, footprint, frontOf, isBuilding, lotOf, stripOf, yawOf } from '../src/data/buildings.js';
+import { MELHORIAS, isObra, obraCells } from '../src/data/vila.js';
+import { canShake, createSystems, mudaOf, RULES, seedOf } from '../src/systems.js';
+import { CLIMAS, DIAS, ESTACOES, climaDe, createTempo, diaDaEstacao, estacaoDe, validTempo } from '../src/tempo.js';
+import { desenhoCerca, vizinhasCerca } from '../src/cercas.js';
 import { createShop } from '../src/shop.js';
 import { createProgress } from '../src/progress.js';
 import * as itens from '../src/data/items.js';
 import { GOALS } from '../src/data/goals.js';
 import { getDialogue, CONVERSAS } from '../src/data/dialogues.js';
-import { NPCS, ATIVIDADES } from '../src/data/npcs.js';
+import { NPCS, ATIVIDADES, BARRACAS } from '../src/data/npcs.js';
 import { ROOMS, QUARTER } from '../src/data/rooms.js';
 import { LOOK, LOOK_SLOTS, DEFAULT_LOOK, validLook } from '../src/outfit.js';
 
@@ -41,7 +43,9 @@ function should(cond, msg, pos) {
   if (!cond) report('AVISO', msg, pos);
   return !!cond;
 }
+const SO = (process.argv[2] ?? '').split(',').filter(Boolean); // só estas seções (vazio = todas)
 async function section(name, fn) {
+  if (SO.length && !SO.some((s) => name.includes(s))) return;
   area = name;
   const before = checks;
   try {
@@ -70,9 +74,11 @@ const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // frente para rot 0..3
 const isFlower = (o) => o.type.startsWith('flower_');
 const SOFT = ['flower_pink', 'flower_white', 'flower_purple'];                                 // novos que não bloqueiam
 const HARD = ['palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate']; // novos que bloqueiam
-const NPC_IDS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra'];
+const NPC_IDS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra', 'esquilo', 'tartaruga', 'pinguim'];
+const FAZENDA = ['galinha', 'vaca', 'boi', 'porquinho']; // bichos do cercado (0.9)
 const CRITTERS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
-const TOOL_IDS = ['hand', 'shovel', 'can', 'net', 'rod'];
+const TOOL_IDS = ['hand', 'shovel', 'can', 'net', 'rod', 'hoe'];
+const MUDAS = ['tree', ...FRUTAS, 'pine', 'palm', 'bush'].map((n) => `muda_${n}`); // caem ao sacudir; nenhuma loja vende
 const OPS = ['raise', 'lower', 'floor'];
 const PISOS = KINDS.filter((k) => !k.oculto).length; // os ocultos (arada, ponte) ficam no fim da lista
 
@@ -105,6 +111,7 @@ function findCell(test) {
   for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) if (test(cx, cz)) return [cx, cz];
   return null;
 }
+const findCells = (test) => { const out = []; for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) if (test(cx, cz)) out.push([cx, cz]); return out; };
 const inRing = (cx, cz) => cx <= 0 || cz <= 0 || cx >= N - 1 || cz >= N - 1;
 const inBuilding = (w, cx, cz) => w.objects.some((o) => isBuilding(o.type) && covers(o, cx, cz));
 const atDoor = (w, cx, cz) => atAnyDoor(w.objects, cx, cz);
@@ -358,18 +365,28 @@ function checkMap() {
   }
   must(!('fruta' in (lab.add({ type: 'bush', cx: spot()[0], cz: spot()[1], fruta: 'pear' }) ?? { fruta: 1 })), 'arbusto com fruta');
 
-  // Vizinhos: os 9 do contrato; agenda aponta para lugares e atividades que existem.
+  // Vizinhos: os 12 do contrato; agenda aponta para lugares e atividades que existem.
   must(same([...NPCS.map((n) => n.id)].sort(), [...NPC_IDS].sort()), `vizinhos: ${NPCS.map((n) => n.id)}`);
-  const NAMES = { coelho: 'Pipoca', raposa: 'Tobias', capivara: 'Barnabé', gato: 'Nino', coruja: 'Olívia', ovelha: 'Flora', porco: 'Chico', urso: 'Tião', cachorra: 'Mel' };
+  const NAMES = { coelho: 'Pipoca', raposa: 'Tobias', capivara: 'Barnabé', gato: 'Nino', coruja: 'Olívia', ovelha: 'Flora', porco: 'Chico', urso: 'Tião', cachorra: 'Mel', esquilo: 'Zeca', tartaruga: 'Dona Lentilha', pinguim: 'Picolé' }; // o contrato chama o esquilo de Nino, mas Nino já é o gato
   const KEEPERS = { gato: 'pesca', coruja: 'farmacia', ovelha: 'floricultura', porco: 'hortifruti', urso: 'lanches' };
+  const POSTOS = { capivara: 'townhall', gato: 'stall_fish', coruja: 'pharmacy', ovelha: 'florist', porco: 'grocer', urso: 'stall_food' };
+  must(new Set(NPCS.map((n) => n.nome)).size === NPCS.length, 'dois vizinhos com o mesmo nome');
   for (const npc of NPCS) {
     must(npc.model === npc.id && npc.nome?.includes(NAMES[npc.id]), `modelo ${npc.model} ou nome ${npc.nome} fora do contrato`, npc.id);
     must(npc.voz >= 0.5 && npc.voz <= 2, `voz inválida: ${npc.voz}`, npc.id);
     must(npc.loja === KEEPERS[npc.id], `loja ${npc.loja}, esperado ${KEEPERS[npc.id]}`, npc.id);
-    if (KEEPERS[npc.id]) for (let h = 8; h < 18; h++) {
-      const now = npc.agenda.filter((a) => a.h <= h).at(-1) ?? npc.agenda.at(-1);
-      for (const v of [now, now?.ou].filter(Boolean)) must(v.ponto === npc.loja, `às ${h}h está em ${v.ponto}, devia estar na loja`, npc.id);
-    }
+    // 0.9: quem atende nunca sai do posto, dia e noite; os outros passeiam.
+    must(npc.posto === POSTOS[npc.id], `posto ${npc.posto}, esperado ${POSTOS[npc.id]}`, npc.id);
+    if (npc.posto) {
+      const ponto = BUILDINGS[npc.posto]?.loja ?? 'prefeitura';
+      must(!npc.loja || BUILDINGS[npc.posto]?.loja === npc.loja, `atende em ${npc.posto}, que não é a loja ${npc.loja}`, npc.id);
+      must(ROOMS[npc.posto] ? ROOMS[npc.posto].keeper : BARRACAS[npc.posto], 'posto sem lugar atrás do balcão', npc.id);
+      for (let h = 0; h < 24; h++) {
+        const now = npc.agenda.filter((a) => a.h <= h).at(-1) ?? npc.agenda.at(-1);
+        for (const v of [now, now?.ou].filter(Boolean)) must(v.ponto === ponto, `às ${h}h está em ${v.ponto}, devia estar no posto`, npc.id);
+      }
+      must(npc.sono?.length === 2 && npc.sono.every((h) => h >= 0 && h < 24), `cochilo inválido: ${npc.sono}`, npc.id);
+    } else must(new Set(npc.agenda.map((a) => a.ponto)).size >= 4, 'quem passeia devia ir a pelo menos 4 lugares', npc.id);
     must(MAP.points[npc.casa], `casa inexistente: ${npc.casa}`, npc.id);
     let last = -1;
     for (const a of npc.agenda) {
@@ -425,6 +442,7 @@ function checkRules() {
   }
   must(w.canEdit('floor', ...grass, [], 0).reason === 'Já é esse piso.', `motivo do piso repetido: ${w.canEdit('floor', ...grass, [], 0).reason}`);
   must(!w.canEdit('path', ...grass, [], 2).ok, 'a operação antiga path ainda é aceita');
+  for (const op of ['land', 'beach', 'water', 'bridge', 'unbridge']) must(!w.canEdit(op, ...grass).ok, `o personagem não devia poder ${op}: é do modo edição`);
   for (const k of [-1, KINDS.length, ARADA, PONTE, 1.5, NaN, null, undefined, '2']) must(!w.canEdit('floor', ...grass, [], k).ok, `floor aceitou o piso ${k}`);
   if (other) must(!w.canEdit('floor', other.cx + 1, other.cz + 1, [], 7).ok, 'piso debaixo da prefeitura');
   for (const op of OPS) {
@@ -626,14 +644,17 @@ function checkSystems() {
     s.sleep();
     must(tree.stage === 1, 'árvore não cresceu depois que o jogador saiu', g.join());
   }
-  // Árvores de fruta, catálogo e economia: cada semente dá a árvore, a fruta e a semente de volta.
+  // Árvores de fruta, catálogo e economia: cada semente (ou muda) dá a árvore, a fruta e ela mesma de volta. A sorte da muda é testada à parte.
+  const sorte = RULES.mudaChance;
+  RULES.mudaChance = 0;
   for (const seed of Object.keys(ITEMS).filter((id) => ITEMS[id].planta === 'tree')) {
     const ctx = fakeCtx({ state: { inv: {} } }), s = ctx.systems, f = ITEMS[seed].fruta ?? 'fruit', o = plantOne(ctx, seed);
     must((o.fruta ?? 'fruit') === f, `plantou ${o.fruta}`, seed);
     for (let i = 0; i < 3; i++) { s.water(o); s.sleep(); }
     must(s.shakeTree(o) === 3 && ctx.state.inv[f] === 3, `sacudir não deu 3 ${f}`, seed);
     must(s.uproot(o) && ctx.state.inv[seed] === 1 && ctx.state.visto?.[f], 'arrancar não devolveu a semente certa', seed);
-    must(ITEMS[seed].compra >= 4 * 3 * ITEMS[f].venda, 'semente se paga rápido demais', seed);
+    if (ITEMS[seed].muda) must(ITEMS[seed].compra === null, 'muda não se compra: só cai ao sacudir', seed);
+    else must(ITEMS[seed].compra >= 4 * 3 * ITEMS[f].venda, 'semente se paga rápido demais', seed);
     if (!must(typeof s.catalog === 'function', 'sistemas sem catalog()', seed)) continue;
     const cat = s.catalog();
     must(cat.length === Object.keys(ITEMS).length && cat.find((x) => x.id === f).visto, 'catálogo incompleto', seed);
@@ -666,7 +687,7 @@ function checkSystems() {
 
     const adult = w.objects.find((o) => o.type === 'tree' && !o.fruta && o.stage === 2 && o.fruit === 3);
     must(s.shakeTree(adult) === 3 && s.shakeTree(adult) === 0 && ctx.state.inv.fruit === 3, 'sacudir duas vezes deu frutas a mais');
-    must(ctx.count('shake') === 1, 'evento shake sem fruta caindo');
+    must(ctx.count('shake') === 1, 'sacudir de novo no mesmo dia não devia contar');
     must(ctx.bagged.some(([id]) => id === 'fruit'), 'a bolsa não foi chamada ao sacudir');
     const young = w.objects.find((o) => o.type === 'tree' && o.stage < 2);
     if (young) must(s.shakeTree(young) === 0, 'árvore nova deu fruta', `${young.cx},${young.cz}`);
@@ -674,6 +695,7 @@ function checkSystems() {
     must(adult.fruit === 3, 'frutas não voltaram no dia seguinte');
     must(ctx.state.stats.frutas === 3 && ctx.state.stats.conchas === 1, `contadores errados: ${JSON.stringify(ctx.state.stats)}`);
   }
+  RULES.mudaChance = sorte;
   { // Conchas: limite, lugar certo e ilha sem areia.
     const ctx = fakeCtx(), w = ctx.world;
     for (let i = 0; i < 10; i++) {
@@ -714,6 +736,456 @@ function checkSystems() {
     const bad = fakeCtx({ state: { minutes: NaN, day: -4, coins: 'x', inv: { fruit: -3, shell: NaN, flower: 2.7 }, friendship: null, stats: { frutas: NaN } } });
     must(bad.state.minutes === 480 && bad.state.day === 1 && bad.state.coins === 0, 'save estragado não foi corrigido (tempo ou moedas)');
     must(same(bad.state.inv, { flower: 2 }) && bad.state.stats.frutas === 0, `save estragado: ${JSON.stringify(bad.state.inv)}`);
+  }
+}
+
+// ==================== 3b. A 0.9: ENXADA, MUDAS, CHUVA, ESTAÇÕES ====================
+function checkHoe() {
+  const sorte = RULES.mudaChance;
+  const plain = (w, x, z) => w.canPlace(x, z) && !inRing(x, z) && w.h(x, z) === 1 && w.kind(x, z) === 0;
+  const spots = (ctx, n) => {
+    const out = [];
+    for (let z = 1; z < N - 1 && out.length < n; z++) for (let x = 1; x < N - 1 && out.length < n; x++) if (plain(ctx.world, x, z)) out.push([x, z]);
+    return out;
+  };
+  const put = (ctx, id, c) => { ctx.state.inv[id] = 1; return ctx.systems.plant(id, ...c); };
+
+  { // Arar e desfazer, em cada piso e cada nível.
+    const ctx = fakeCtx(), w = ctx.world, [c, d] = spots(ctx, 2), at = c.join();
+    KINDS.forEach((k, i) => {
+      if (k.oculto) return;
+      if (w.kind(...c) !== i) w.edit('floor', ...c, [], i);
+      const want = ['caminho', 'terra'].includes(k.id) || !!k.grama;
+      must(isTillable(i) === want && w.canEdit('till', ...c).ok === want, `arar ${k.id} devia dar ${want}`, at);
+      if (!want) must(!w.edit('till', ...c).ok && w.kind(...c) === i, `recusa de arar mudou ${k.id}`, at);
+    });
+    w.edit('floor', ...c, [], 0);
+    for (let level = 1; level <= 3; level++) {
+      if (w.h(...c) < level) w.edit('raise', ...c);
+      must(!w.canEdit('untill', ...c).ok, 'desfez terra que não estava arada', at);
+      must(w.edit('till', ...c).ok && w.kind(...c) === ARADA && w.h(...c) === level, `não arou no nível ${level}`, at);
+      must(!w.edit('till', ...c).ok, 'arou a mesma terra duas vezes', at);
+      must(w.edit('untill', ...c).ok && w.kind(...c) === 0 && w.h(...c) === level, 'desfazer não devolveu a grama', at);
+    }
+    must(ctx.state.stats.aradas === 3, `contador de terra arada em ${ctx.state.stats.aradas}, esperado 3`);
+    const door = w.house.door, tree = w.objects.find((o) => o.type === 'tree'), water = findCell((x, z) => !inRing(x, z) && w.h(x, z) === 0);
+    for (const [why, args] of Object.entries({ água: water, 'frente da porta': [door.cx, door.cz], 'debaixo da árvore': [tree.cx, tree.cz], 'anel externo': [0, 9], obra: [38, 25], ponte: [25, 45] })) {
+      const r = w.canEdit('till', ...args);
+      must(!r.ok && r.reason, `arou ${why}`, args.join());
+    }
+    must(!w.canEdit('till', ...d, [d]).ok, 'arou embaixo de alguém', d.join());
+    must(w.isBridge(25, 45) && !w.canEdit('raise', 25, 45).ok && !w.canEdit('lower', 25, 45).ok && !w.canPlace(25, 45), 'o personagem mexeu na ponte');
+  }
+  { // Crescer: na grama só regada; na terra arada sozinha, e o dobro se regada.
+    for (const [solo, rega, dias] of [['grama', false, Infinity], ['grama', true, 2], ['arada', false, 2], ['arada', true, 1]]) {
+      const ctx = fakeCtx(), [c] = spots(ctx, 1);
+      if (solo === 'arada') ctx.world.edit('till', ...c);
+      const o = put(ctx, 'seed_tree', c).obj;
+      if (!must(o, `não plantou em ${solo}`)) continue;
+      let n = 0;
+      for (; n < 4 && o.stage < 2; n++) { if (rega) ctx.systems.water(o); ctx.systems.sleep(); }
+      must(o.stage === 2 ? n === dias : dias === Infinity, `árvore na ${solo} ${rega ? 'regada' : 'sem regar'}: ${o.stage === 2 ? `${n} dias` : 'não cresceu'}, esperado ${dias}`);
+    }
+  }
+  { // Dormir de madrugada depois da virada: a terra arada não empurra duas vezes no mesmo dia.
+    const ctx = fakeCtx({ state: { minutes: 1430 } }), [c] = spots(ctx, 1);
+    ctx.world.edit('till', ...c);
+    const o = put(ctx, 'seed_tree', c).obj;
+    for (let i = 0; i < 400; i++) ctx.systems.update(0.05);
+    must(o.stage === 1, `virada natural na terra arada: estágio ${o.stage}`);
+    ctx.systems.sleep();
+    must(o.stage === 1 && ctx.state.day === 2, `cama depois da meia-noite empurrou de novo: estágio ${o.stage}`);
+  }
+  for (const id of MUDAS) { // Muda: nasce no estágio 1, vira adulta, volta para a mochila, passa pelo save.
+    RULES.mudaChance = 0;
+    const ctx = fakeCtx({ state: { inv: {} } }), { world: w, systems: s } = ctx, [c, d] = spots(ctx, 2), wild = WILD.has(ITEMS[id].planta);
+    const r = put(ctx, id, c);
+    if (!must(r.ok && r.obj.stage === 1 && r.obj.type === ITEMS[id].planta, `plantar a muda deu ${JSON.stringify(r)}`, id)) continue;
+    const back = createWorld(MAP, clone(w.serialize())).objectAt(...c);
+    must(back?.stage === 1 && back.type === r.obj.type && !!back.muda === !!r.obj.muda && back.fruta === r.obj.fruta, `muda não voltou do save: ${JSON.stringify(back)}`, id);
+    must(!canShake(r.obj) && s.shake(r.obj) === 0, 'sacudiu uma muda', id);
+    must(s.uproot(r.obj) && same(ctx.state.inv, { [id]: 1 }), `arrancar a muda deixou ${JSON.stringify(ctx.state.inv)}`, id);
+    const o = put(ctx, id, d).obj;
+    s.water(o);
+    s.sleep();
+    must((wild ? o.stage === undefined && o.watered === undefined : o.stage === 2) && w.blocked(...d), `muda regada ficou no estágio ${o.stage}`, id);
+    must(canShake(o) && mudaOf(o) === id && seedOf(o) === id, `a planta crescida devia dar ${id}, dá ${mudaOf(o)}`, id);
+    RULES.mudaChance = 1;
+    s.shake(o); s.shake(o); s.shake(o);
+    must(ctx.state.inv[id] === 1, `sacudir 3 vezes no dia deu ${ctx.state.inv[id]} mudas, esperado 1`, id);
+    s.sleep();
+    s.shake(o);
+    must(ctx.state.inv[id] === 2, 'no dia seguinte devia dar outra muda', id);
+    RULES.mudaChance = 0;
+    s.sleep();
+    s.shake(o);
+    must(ctx.state.inv[id] === 2, 'caiu muda com a sorte em zero', id);
+  }
+  { // Flor aberta sacudida dá a semente da cor dela e continua no lugar; areia só para o coqueiro.
+    RULES.mudaChance = 1;
+    const ctx = fakeCtx({ state: { inv: {} } }), { world: w, systems: s } = ctx;
+    for (const cor of ['red', 'yellow', 'blue', 'pink', 'white', 'purple']) {
+      const o = w.objects.find((a) => a.type === `flower_${cor}` && a.stage === 1);
+      if (!must(o, 'sem flor aberta no mapa', cor)) continue;
+      s.shake(o); s.shake(o);
+      must(ctx.state.inv[`seed_${cor}`] === 1 && w.find(o.id) && !ctx.state.inv.flower, `sacudir a flor deu ${JSON.stringify(ctx.state.inv)}`, cor);
+    }
+    const sand = findCell((x, z) => w.canPlace(x, z) && w.kind(x, z) === 1 && !inRing(x, z));
+    ctx.state.inv = Object.fromEntries(MUDAS.map((id) => [id, 1]));
+    for (const id of MUDAS) must(s.canPlant(id, ...sand).ok === (id === 'muda_palm'), 'na areia só pega coqueiro', id);
+  }
+  { // A sorte: perto de 1 em cada 4, nunca mais de uma por planta por dia.
+    RULES.mudaChance = sorte;
+    must(sorte > 0.1 && sorte < 0.5, `chance de muda em ${sorte}`);
+    const ctx = fakeCtx({ state: { inv: {} } }), { world: w, systems: s } = ctx, list = w.objects.filter(canShake);
+    let tentou = 0;
+    for (let dia = 0; dia < 12; dia++) { for (const o of list) { s.shake(o); s.shake(o); tentou++; } s.sleep(); }
+    const caiu = Object.entries(ctx.state.inv).filter(([id]) => ITEMS[id].tipo === 'semente').reduce((a, [, n]) => a + n, 0);
+    must(Math.abs(caiu / tentou - sorte) < 0.06, `caíram ${caiu} mudas em ${tentou} sacudidas (${f2(caiu / tentou)}), a regra é ${sorte}`);
+  }
+  { // Chuva rega o que ainda cresce; neve e sol não. Não conta como rega do jogador.
+    for (const [clima, neve] of [['chuva', false], ['chuva', true], ['sol', false], ['ameno', false]]) {
+      const ctx = fakeCtx(), [a, b, c] = spots(ctx, 3), rega = clima === 'chuva' && !neve;
+      ctx.tempo = { clima, neve };
+      const o = put(ctx, 'seed_red', a).obj, m = put(ctx, 'muda_pine', b).obj, adult = ctx.world.objects.find((x) => x.type === 'tree' && x.stage === 2);
+      for (let i = 0; i < 40; i++) ctx.systems.update(0.05);
+      must(!!o.watered === rega && !!m.watered === rega && !adult.watered, `${clima}${neve ? ' com neve' : ''}: flor ${o.watered}, muda ${m.watered}, adulta ${adult.watered}`);
+      must(!ctx.state.stats.regadas, 'a chuva contou como rega do jogador');
+      const late = put(ctx, 'seed_blue', c).obj; // plantada no meio da chuva
+      for (let i = 0; i < 40; i++) ctx.systems.update(0.05);
+      must(!!late.watered === rega, `planta nova na ${clima}: ${late.watered}`);
+      ctx.systems.sleep();
+      must((o.stage === 1) === rega && (m.stage === undefined) === rega, `depois da ${clima}${neve ? ' com neve' : ''}: flor ${o.stage}, pinheiro ${m.stage}`);
+    }
+  }
+  { // Girar: enfeite com lado dá a volta em 4; planta, pedra e construção não giram.
+    const ctx = fakeCtx(), { world: w, systems: s } = ctx;
+    for (const type of ['fence', 'fence_white', 'bench', 'parasol', 'sign', 'porteira', 'cocho', 'feno', 'crate']) {
+      const o = w.objects.find((x) => x.type === type);
+      if (!must(o, 'não há no mapa', type)) continue;
+      const r0 = o.rot, seen = new Set();
+      for (let i = 0; i < 4; i++) { must(s.girar(o), 'não girou', type); seen.add(o.rot); }
+      must(seen.size === 4 && o.rot === r0, `quatro giros foram a ${[...seen]}`, type);
+    }
+    for (const type of ['tree', 'rock', 'house', 'shell']) must(!s.girar(w.objects.find((x) => x.type === type)), 'girou', type);
+  }
+  RULES.mudaChance = sorte;
+}
+
+function checkTime() {
+  must(same(ESTACOES.map((e) => e.id), ['primavera', 'verao', 'outono', 'inverno']) && DIAS === 5 && same(CLIMAS, ['sol', 'ameno', 'chuva']), 'estações, dias ou climas fora do contrato');
+  const make = (state) => {
+    const events = makeEvents(), log = [], s = { day: 1, minutes: 480, ...state };
+    for (const n of ['estacao', 'clima', 'hour']) events.on(n, (d) => log.push([n, d]));
+    return { s, log, t: createTempo({ state: s, events }) };
+  };
+  // Cinco dias de cada, em ordem, para sempre.
+  for (let day = 1; day <= 61; day++) {
+    must(estacaoDe({ day }) === Math.floor((day - 1) / 5) % 4, `dia ${day} na estação ${estacaoDe({ day })}`);
+    must(diaDaEstacao({ day }) === ((day - 1) % 5) + 1, `dia ${day} é o ${diaDaEstacao({ day })}º da estação`);
+  }
+  // O clima do dia não depende de quando se olha, muda no máximo a cada 6 h, e todos aparecem em toda estação.
+  must([0, 700, 1439].every((minutes) => climaDe({ day: 1, minutes }) === 'sol'), 'o primeiro dia devia ser de sol');
+  const count = [0, 1, 2, 3].map(() => ({ sol: 0, ameno: 0, chuva: 0 }));
+  for (let day = 2; day <= 400; day++) for (const h of [0, 6, 12, 18]) {
+    const c = climaDe({ day, minutes: h * 60 });
+    count[estacaoDe({ day })][c]++;
+    must(climaDe({ day, minutes: h * 60 + 359 }) === c && CLIMAS.includes(c), 'o clima mudou no meio do turno', `dia ${day} ${h}h`);
+  }
+  count.forEach((c, i) => { for (const k of CLIMAS) must(c[k] >= 20, `só ${c[k]} turnos de ${k} em 100 dias`, ESTACOES[i].id); must(c.sol + c.ameno > c.chuva, 'chove na maior parte do tempo', ESTACOES[i].id); });
+
+  { // Painel de testes: qualquer estação em qualquer dia; o desvio continua valendo nos dias seguintes e no save.
+    for (const day of [1, 4, 5, 6, 13, 20, 21]) for (let i = 0; i < 4; i++) {
+      const { s, t, log } = make({ day }), was = t.estacao;
+      t.setEstacao(i);
+      must(t.estacao === i && t.id === ESTACOES[i].id && t.neve === (i === 3), `setEstacao(${i}) deu ${t.estacao}`, `dia ${day}`);
+      must(log.filter(([n]) => n === 'estacao').length === (was === i ? 0 : 1), `${log.filter(([n]) => n === 'estacao').length} eventos de estação`, `dia ${day} -> ${i}`);
+      const again = make({ day, tempo: clone(s.tempo) });
+      must(again.t.estacao === i, 'o desvio não voltou do save', `dia ${day}`);
+      s.day += 5;
+      t.update(0.1);
+      must(t.estacao === (i + 1) % 4, `cinco dias depois: ${t.estacao}`, `dia ${day}`);
+    }
+  }
+  { // Clima fixo, volta ao natural, e o céu fecha e abre aos poucos.
+    const { s, t, log } = make({ day: 1 });
+    must(t.clima === 'sol' && t.nuvens === 0 && t.cai === 0, 'começou sem sol');
+    t.setClima('chuva');
+    must(t.clima === 'chuva' && log.at(-1)?.[0] === 'clima' && log.at(-1)[1].clima === 'chuva' && t.cai === 0, 'setClima não avisou');
+    let last = 0;
+    for (let i = 0; i < 200; i++) { t.update(0.05); must(t.cai >= last && t.cai <= 1 && t.nuvens <= 1, 'chuva aos trancos'); last = t.cai; }
+    must(last > 0.95, `depois de 10 s a chuva está em ${f2(last)}`);
+    s.day = 40; t.update(0.05);
+    must(t.clima === 'chuva', 'o clima fixo mudou com o dia');
+    s.day = 1;
+    t.setClima(null);
+    must(t.clima === 'sol' && s.tempo.clima === null, 'setClima(null) não voltou ao natural');
+    for (let i = 0; i < 200; i++) t.update(0.05);
+    must(t.cai === 0 && t.nuvens < 0.05, `o céu não abriu: ${t.cai} ${f2(t.nuvens)}`);
+    t.setClima('tempestade');
+    must(s.tempo.clima === null, 'clima inexistente entrou');
+    t.setEstacao(3); t.setClima('chuva');
+    must(t.neve && log.at(-1)[1].neve === true, 'no inverno o aviso de chuva devia dizer que é neve');
+  }
+  { // Pular a hora: não vira o dia e avisa que foi pulo.
+    const { s, t, log } = make({ day: 3 });
+    for (const h of [0, 7, 13.5, 23]) {
+      t.setHora(h);
+      const e = log.filter(([n]) => n === 'hour').at(-1)?.[1];
+      must(s.minutes === h * 60 && s.day === 3 && e?.pulo === true && e.hour === Math.floor(h), `setHora(${h}): ${s.minutes} min, ${JSON.stringify(e)}`);
+    }
+    t.setHora(25);
+    must(s.minutes === 60, `setHora(25) deu ${s.minutes} min`);
+  }
+  for (const bad of [null, 7, 'x', [], { desvio: 'a', clima: 'lava' }, { desvio: 1.5 }]) must(same(validTempo(bad), { desvio: 0, clima: null }), `tempo estragado aceito: ${JSON.stringify(bad)}`);
+  must(validTempo({ desvio: -1 }).desvio === 3 && validTempo({ desvio: 9 }).desvio === 1, 'desvio fora de 0..3');
+}
+
+// ==================== 3c. CONSTRUÇÕES GIRADAS E MODO EDIÇÃO ====================
+/** Célula do ponto local (i, j) pela conta em metros: gira em volta do centro da pegada, como a malha é desenhada. */
+function turned({ type, cx, cz, rot }, i, j) {
+  const { w, d } = BUILDINGS[type], a = rot * Math.PI / 2, W = rot % 2 ? d : w, D = rot % 2 ? w : d;
+  const x = i + 0.5 - w / 2, z = j + 0.5 - d / 2;
+  return [Math.floor(cx + W / 2 + x * Math.cos(a) + z * Math.sin(a) + 1e-9), Math.floor(cz + D / 2 - x * Math.sin(a) + z * Math.cos(a) + 1e-9)];
+}
+
+function checkTurned() {
+  for (const [type, def] of Object.entries(BUILDINGS)) for (let rot = 0; rot < 4; rot++) {
+    const o = { type, cx: 20, cz: 30, rot }, pos = `${type} rot ${rot}`, { w, d } = footprint(o), [fx, fz] = frontOf(o), lot = lotOf(o).map(String);
+    must(w === (rot % 2 ? def.d : def.w) && d === (rot % 2 ? def.w : def.d), `pegada ${w}x${d}`, pos);
+    must(yawOf(o) === rot * Math.PI / 2 && Math.abs(Math.sin(yawOf(o)) - fx) < 1e-9 && Math.abs(Math.cos(yawOf(o)) - fz) < 1e-9, `frente ${fx},${fz} não bate com o ângulo`, pos);
+    for (let j = -2; j <= def.d + 2; j++) for (let i = -2; i <= def.w + 2; i++) {
+      must(same(cellAt(o, i, j), turned(o, i, j)), `cellAt(${i},${j}) deu ${cellAt(o, i, j)}, a malha fica em ${turned(o, i, j)}`, pos);
+      must(lot.includes(String(cellAt(o, i, j))) === (i >= 0 && j >= 0 && i < def.w && j < def.d), `(${i},${j}) dentro ou fora da pegada errado`, pos);
+    }
+    must(new Set(lot).size === def.w * def.d, `lotOf com ${new Set(lot).size} células`, pos);
+    const door = doorOf(o), strip = stripOf(o);
+    must(same([door.cx, door.cz], turned(o, def.porta, def.d)), `porta em ${door.cx},${door.cz}`, pos);
+    must(lot.includes(`${door.cx - fx},${door.cz - fz}`) && !lot.includes(`${door.cx},${door.cz}`), 'a porta não está encostada na fachada', pos);
+    must(strip.length === (def.acao ? 3 : 0), `faixa com ${strip.length} células`, pos);
+    for (const [x, z] of strip) must(!lot.includes(`${x},${z}`) && Math.abs(x - door.cx) + Math.abs(z - door.cz) <= 1 && (x - door.cx) * fx + (z - door.cz) * fz === 0, `faixa da porta torta: ${x},${z}`, pos);
+  }
+  // Sem rot vale 0.
+  must(same(cellAt({ type: 'house', cx: 3, cz: 4 }, 1, 2), [4, 6]) && same(doorOf({ type: 'house', cx: 3, cz: 4 }), { cx: 5, cz: 8 }), 'construção sem rot devia valer 0');
+}
+
+/** Tudo o que tem de valer num mundo, seja qual for a edição. Devolve o primeiro problema, ou ''. */
+function broken(w) {
+  const own = new Map();
+  for (const o of w.objects) {
+    if (w.find(o.id) !== o) return `${o.type} ${o.id} fora do índice`;
+    for (const [x, z] of isBuilding(o.type) ? lotOf(o) : [[o.cx, o.cz]]) {
+      const k = `${x},${z}`;
+      if (own.has(k)) return `${o.type} sobre ${own.get(k).type} em ${k}`;
+      own.set(k, o);
+      if (w.objectAt(x, z) !== o) return `${o.type} fora da grade em ${k}`;
+      if (w.h(x, z) === 0) return `${o.type} na água em ${k}`;
+      if (w.isBridge(x, z)) return `${o.type} em cima da ponte em ${k}`;
+      if (inRing(x, z)) return `${o.type} no anel de mar em ${k}`;
+    }
+  }
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+    if (w.objectAt(x, z) !== (own.get(`${x},${z}`) ?? null)) return `sobrou ${w.objectAt(x, z)?.type} na grade em ${x},${z}`;
+    if (w.h(x, z) > 3 || !KINDS[w.kind(x, z)] || (w.kind(x, z) === PONTE && w.h(x, z) !== 1)) return `célula inválida em ${x},${z}: nível ${w.h(x, z)}, piso ${w.kind(x, z)}`;
+    if (inRing(x, z) && w.h(x, z)) return `terra no anel externo em ${x},${z}`;
+  }
+  const mine = w.objects.filter((o) => isBuilding(o.type));
+  if (w.buildings.length !== mine.length) return `${w.buildings.length} em buildings, ${mine.length} no mundo`;
+  const names = new Set();
+  for (const b of w.buildings) {
+    const { obj, door } = b, name = `${obj.type}#${obj.n}`;
+    if (w.find(obj.id) !== obj || names.has(name) || w.building(obj.type, obj.n) !== b) return `${name} repetida ou solta`;
+    names.add(name);
+    if (!same(door, doorOf(obj))) return `porta de ${name} em ${JSON.stringify(door)}`;
+    for (const [x, z] of stripOf(obj)) {
+      if (own.has(`${x},${z}`)) return `${own.get(`${x},${z}`).type} na frente de ${name}`;
+      if (w.h(x, z) === 0) return `água na frente de ${name}`;
+      if (w.canPlace(x, z) || w.canEdit('raise', x, z).ok) return `a frente de ${name} não está guardada`;
+    }
+  }
+  const { obj } = w.building('house'), f = footprint(obj);
+  if (!same([w.house.cx, w.house.cz, w.house.rot, w.house.w, w.house.d], [obj.cx, obj.cz, obj.rot, f.w, f.d]) || !same(w.house.door, doorOf(obj))) return 'world.house desatualizada';
+  for (const [name, p] of [['início', w.spawn], ...Object.entries(w.points)]) if (!Number.isInteger(p.cx) || !Number.isInteger(p.cz) || inRing(p.cx, p.cz)) return `ponto ${name} em ${p.cx},${p.cz}`;
+  if (w.spawn.x !== cellX(w.spawn.cx) || w.spawn.z !== cellZ(w.spawn.cz)) return 'início com x e z velhos';
+  return '';
+}
+const photo = (w) => { const s = clone(w.serialize()); s.objects.sort((a, b) => a.id - b.id); return s; };
+
+async function checkEdition() {
+  const { validState, newState } = await import('../src/save.js');
+  const events = makeEvents(), log = [];
+  for (const n of ['terrain', 'object:add', 'object:remove', 'object:change', 'object:move']) events.on(n, (d) => log.push([n, d]));
+  const w = createWorld(MAP, null, events), start = photo(w), total = w.objects.length;
+  const fixed = { house: w.house, spawn: w.spawn, ...w.points };
+  // Ponto ao lado de uma loja: a distância até a porta não muda quando ela anda e gira.
+  const beside = [['prefeitura', 'townhall'], ['farmacia', 'pharmacy'], ['floricultura', 'florist'], ['hortifruti', 'grocer'], ['pesca', 'stall_fish'], ['lanches', 'stall_food'], ['portal', 'portal']];
+  const gap = (name, type) => { const { door } = w.building(type), p = w.points[name]; return Math.hypot(p.cx - door.cx, p.cz - door.cz); };
+  const gaps = beside.map(([n, t]) => gap(n, t));
+
+  const rnd = seeded(909), int = (a, b) => a + Math.floor(rnd() * (b - a + 1)), one = (list) => list[Math.floor(rnd() * list.length)];
+  /** Cabe? Escrito à parte de world.fits: 'não' ou a lista de quem sai. */
+  const expect = (obj, cx, cz, rot) => {
+    const to = { ...obj, cx, cz, rot }, big = isBuilding(obj.type), lot = big ? lotOf(to) : isObra(obj.type) ? obraCells(to) : [[cx, cz]], strip = big ? stripOf(to) : [];
+    const doors = new Set(w.objects.filter((o) => o.id !== obj.id && isBuilding(o.type)).flatMap((o) => stripOf(o).map(String))), out = new Set();
+    for (const [i, c] of [...lot, ...strip].entries()) {
+      if (inRing(...c) || !inMap(...c)) return null;
+      const o = w.objects.find((q) => q.id !== obj.id && covers(q, ...c));
+      if (o && isBuilding(o.type)) return null;
+      if (o) out.add(o.id);
+      if (i < lot.length && (w.h(...c) === 0 || w.isBridge(...c) || doors.has(String(c)))) return null;
+    }
+    return [...out].sort((a, b) => a - b);
+  };
+  let tray = [], undone = 0, bad = 0;
+  const done = { settle: 0, lift: 0, sculpt: 0, tray: 0, turned: 0, out: 0 }, history = [];
+  for (let i = 0; i < 900 && bad < 4; i++) {
+    const before = photo(w), trayBefore = clone(tray), roll = rnd(), pos = `passo ${i}`;
+    log.length = 0;
+    let ok = false, what = '';
+    if (roll < 0.42 || tray.length > 12) { // mover alguém da ilha, ou pôr quem está na bandeja
+      const fromTray = tray.length && (rnd() < 0.5 || tray.length > 12), obj = fromTray ? one(tray) : rnd() < 0.6 ? one(w.buildings).obj : one(w.objects);
+      const cx = int(-1, N), cz = int(-1, N), rot = int(0, 3), want = expect(obj, cx, cz, rot), was = { cx: obj.cx, cz: obj.cz, rot: obj.rot };
+      what = `${obj.type} para ${cx},${cz} rot ${rot}`;
+      const f = w.fits(obj, cx, cz, rot);
+      must(same(photo(w), before) && !log.length, `fits mudou o mundo: ${what}`, pos);
+      if (!must(f.ok === !!want && (f.ok || (f.reason && !f.saem.length)), `fits deu ${f.ok} (${f.reason}), esperado ${!!want}: ${what}`, pos)) bad++;
+      if (want) must(same(f.saem.map((o) => o.id).sort((a, b) => a - b), want), `saem ${f.saem.map((o) => o.type)}: ${what}`, pos);
+      const r = w.settle(obj, cx, cz, rot);
+      ok = r.ok;
+      must(r.ok === f.ok && r.saiu.length === f.saem.length, `settle não fez o que fits disse: ${what}`, pos);
+      if (ok) {
+        done.settle++; done.out += r.saiu.length; done.turned += obj.rot % 2;
+        if (fromTray) { tray = tray.filter((o) => o !== obj); done.tray++; }
+        tray.push(...r.saiu);
+        must(obj.cx === cx && obj.cz === cz && obj.rot === rot && w.find(obj.id) === obj, `não ficou no lugar: ${what}`, pos);
+        const names = log.map(([n]) => n), move = log.filter(([n]) => n === 'object:move');
+        must(move.length === 1 && names.at(-1) === 'object:move' && names.at(-2) === (fromTray ? 'object:add' : 'object:change'), `eventos: ${names}`, pos);
+        must(same(move[0]?.[1].from, fromTray ? null : was), `object:move com from ${JSON.stringify(move[0]?.[1].from)}`, pos);
+        must(names.filter((n) => n === 'object:remove').length === r.saiu.length, `eventos de quem saiu: ${names}`, pos);
+        if (isBuilding(obj.type)) must(new Set([...lotOf(obj), ...stripOf(obj)].map((c) => w.h(...c))).size === 1, `chão torto embaixo: ${what}`, pos);
+      }
+    } else if (roll < 0.5) { // guardar na bandeja
+      const o = one(w.objects), r = w.lift(o.id);
+      what = `guardar ${o.type}`;
+      ok = !!r;
+      must(ok === !isBuilding(o.type) && (!ok || (r === o && !w.find(o.id) && !w.objectAt(o.cx, o.cz))), what, pos);
+      if (ok) { tray.push(o); done.lift++; }
+    } else if (roll < 0.9) { // relevo, praia, piso e ponte: só a célula muda
+      const op = one(['raise', 'lower', 'floor', 'land', 'beach', 'water', 'bridge', 'bridge', 'unbridge']), near = rnd() < 0.5 && w.buildings.length ? one(w.buildings).door : null;
+      let cx = near ? near.cx + int(-3, 3) : int(-1, N), cz = near ? near.cz + int(-3, 3) : int(-1, N), floor = int(-1, KINDS.length);
+      if (op === 'unbridge') { const c = findCell((x, z) => w.isBridge(x, z) && rnd() < 0.2); if (c) [cx, cz] = c; }
+      if (op === 'floor' && rnd() < 0.8) floor = int(0, PISOS - 1);
+      what = `${op} ${cx},${cz}${op === 'floor' ? ` piso ${floor}` : ''}`;
+      const h0 = w.h(cx, cz), k0 = w.kind(cx, cz), o = w.objectAt(cx, cz), big = o && isBuilding(o.type), bridge = w.isBridge(cx, cz), door = w.buildings.some((b) => stripOf(b.obj).some((c) => c[0] === cx && c[1] === cz));
+      const to = { raise: h0 + 1, lower: h0 - 1, floor: h0, land: Math.max(1, h0), beach: 1, water: 0, bridge: 1, unbridge: 0 }[op];
+      const kindTo = { raise: h0 ? k0 : 1, lower: to ? k0 : 1, floor, land: 0, beach: 1, water: 1, bridge: PONTE, unbridge: 1 }[op];
+      const want = !inRing(cx, cz) && inMap(cx, cz) && !big && !(to !== h0 && door) && {
+        raise: !bridge && h0 < 3, lower: !bridge && h0 > 0, water: !bridge && h0 > 0, floor: !bridge && h0 > 0 && KINDS[floor] && !KINDS[floor].oculto && floor !== k0,
+        land: !(h0 > 0 && k0 === 0), beach: !(h0 > 0 && k0 === 1), bridge: h0 === 0, unbridge: bridge,
+      }[op];
+      const dry = w.sculpt(op, cx, cz, floor, true);
+      must(same(photo(w), before) && !log.length, `sculpt de prova mudou o mundo: ${what}`, pos);
+      const r = w.sculpt(op, cx, cz, floor);
+      ok = r.ok;
+      if (!must(ok === !!want, `sculpt deu ${ok} (${r.reason}), esperado ${!!want}: ${what}`, pos)) bad++;
+      must(dry.ok === ok && dry.saiu.length === r.saiu.length && (ok || r.reason), `a prova e a edição discordam: ${what}`, pos);
+      if (ok) {
+        done.sculpt++;
+        tray.push(...r.saiu);
+        must(r.saiu.length === (o && to === 0 ? 1 : 0), `${r.saiu.length} objetos saíram: ${what}`, pos);
+        const want2 = clone(before), k = idx(cx, cz), put = (s, v) => s.slice(0, k) + v + s.slice(k + 1);
+        want2.heights = put(want2.heights, String(to));
+        want2.kinds = put(want2.kinds, kindTo.toString(36));
+        const now = photo(w);
+        must(now.heights === want2.heights && now.kinds === want2.kinds, `mudou outra coisa: ${what} (nível ${w.h(cx, cz)}, piso ${w.kind(cx, cz)})`, pos);
+      }
+    } else if (history.length) { // desfazer
+      const [mundo, bandeja] = history.splice(-int(1, Math.min(6, history.length)))[0];
+      w.load(mundo);
+      tray = clone(bandeja);
+      what = 'desfazer';
+      undone++;
+      const now = photo(w);
+      must(now.heights === mundo.heights && now.kinds === mundo.kinds, 'desfazer não devolveu o terreno', pos);
+      if (!must(same(now.objects, mundo.objects), `desfazer não devolveu os objetos: ${now.objects.filter((o, k) => !same(o, mundo.objects[k])).slice(0, 2).map((o) => JSON.stringify(o))}`, pos)) bad++;
+    }
+    if (!what) continue;
+    if (!ok && what !== 'desfazer') must(same(photo(w), before) && !log.length, `recusa mudou o mundo: ${what}`, pos);
+    if (ok) { history.push([before, trayBefore]); if (history.length > 40) history.shift(); }
+    must(w.objects.length + tray.length === total, `${w.objects.length} na ilha e ${tray.length} na bandeja: eram ${total} (${what})`, pos);
+    const why = broken(w);
+    if (!must(!why, `${why} (depois de ${what})`, pos)) bad++;
+    beside.forEach(([n, t], k) => { // perto da borda o ponto para antes do mar
+      const p = w.points[n];
+      if (p.cx > 1 && p.cz > 1 && p.cx < N - 2 && p.cz < N - 2 && !must(Math.abs(gap(n, t) - gaps[k]) < 1e-9, `ponto ${n} se perdeu da construção (${what})`, pos)) bad++;
+    });
+    if (i % 20 === 0) { // salvar e carregar dá o mesmo mundo
+      const now = photo(w);
+      must(validWorld(now), 'validWorld recusou o próprio mundo', pos);
+      const w2 = createWorld(MAP, clone(now)), again = photo(w2);
+      if (!must(same(again, now), `carregar não dá o mesmo mundo: ${again.objects.length} de ${now.objects.length} objetos`, pos)) bad++;
+      must(same(w2.points, w.points) && same(w2.house, w.house) && same(w2.spawn, w.spawn), 'pontos ou casa diferentes depois de carregar', pos);
+    }
+    if (i % 100 === 99 && tray.length) { // fechar o jogo com a bandeja cheia: tudo volta à ilha
+      const s = validState({ ...newState(), world: photo(w), bandeja: clone(tray) });
+      const w3 = s && createWorld(MAP, s.world);
+      must(w3 && !s.bandeja.length, 'bandeja continuou cheia depois de carregar', pos);
+      const types = (list) => list.filter((o) => !isObra(o.type)).map((o) => [o.type, o.stage, o.fruta].join()).sort();
+      must(w3 && same(types(w3.objects), types([...w.objects, ...tray])), `a bandeja perdeu coisas: ${w3?.objects.length} de ${total}`, pos);
+      if (w3) must(!broken(w3), broken(w3), pos);
+    }
+  }
+  must(done.settle > 60 && done.turned > 20 && done.lift > 20 && done.sculpt > 100 && done.tray > 10 && done.out > 10 && undone > 20, `teste fraco: ${JSON.stringify(done)}, ${undone} desfeitos`);
+  for (const [n, o] of Object.entries(fixed)) must((n === 'house' ? w.house : n === 'spawn' ? w.spawn : w.points[n]) === o, 'o objeto do ponto foi trocado por outro', n);
+  w.load(start);
+  must(same(photo(w), start), 'voltar tudo não devolveu a ilha do começo');
+  must(!broken(w), broken(w));
+
+  // Pedidos malucos não derrubam.
+  for (const args of [[NaN, 3], [3.5, 9], [null, null], ['4', 5], [1e9, 1]]) must(!w.fits(w.building('house').obj, ...args, 0).ok && !w.settle(w.building('house').obj, ...args, 0).ok, `settle aceitou ${args}`);
+  must(w.lift(99999) === null && w.lift(w.building('house').obj.id) === null, 'lift levou o que não devia');
+  must(!w.sculpt('voar', 20, 28).ok && !w.sculpt('raise', 0, 0).ok, 'sculpt aceitou ferramenta ou lugar inválido');
+
+  { // Quem guarda a entrada da construção (building.door) vê a mudança mesmo depois de desfazer.
+    const lab = createWorld(MAP), b = lab.building('grocer'), { door } = b, was = photo(lab);
+    lab.settle(b.obj, 32, 28, 1);
+    must(lab.building('grocer').door === door && same(door, doorOf(b.obj)), 'settle trocou o objeto da porta');
+    lab.load(was);
+    should(lab.building('grocer').door === door && same(door, doorOf(lab.building('grocer').obj)), 'desfazer troca building.door por outro objeto (o contrato diz que é sempre o mesmo)');
+  }
+  { // Construção sobre o lugar guardado para uma melhoria: a entrega não pode sumir com a peça.
+    for (const m of MELHORIAS) {
+      const ctx = fakeCtx({ state: { inv: { ...m.pede } } }), [o] = m.obras, b = ctx.world.building('cottage_a', 0);
+      const vaga = [0, 1, 2, 3].flatMap((rot) => findCells((x, z) => covers({ ...b.obj, cx: x, cz: z }, o.cx, o.cz) && ctx.world.fits(b.obj, x, z, rot).ok).map((c) => [...c, rot]))[0];
+      if (!vaga) continue; // cercado de portas: ali ninguém consegue pôr casa
+      ctx.world.settle(b.obj, ...vaga);
+      const kinds = photo(ctx.world).kinds, feito = ctx.systems.entregar(m.id);
+      const pecas = ctx.world.objects.filter((x) => x.type === o.type).length;
+      must(feito ? pecas === m.obras.length : same(ctx.state.inv, m.pede), `com uma casa no lugar da obra, a entrega ${feito ? 'gastou os achados' : 'falhou'} e pôs ${pecas} de ${m.obras.length} peças`, m.id);
+      must(lotOf(b.obj).every(([x, z]) => photo(ctx.world).kinds[idx(x, z)] === kinds[idx(x, z)]), 'a obra mexeu no chão embaixo da casa', m.id);
+    }
+  }
+  { // A porta de uma loja em cima do lugar guardado: a obra não pode tapar a entrada.
+    const [o] = MELHORIAS[0].obras, ctx = fakeCtx({ state: { inv: { ...MELHORIAS[0].pede } } }), b = ctx.world.building('stall_fish');
+    const [vaga] = findCells((x, z) => same(doorOf({ ...b.obj, cx: x, cz: z, rot: 1 }), { cx: o.cx, cz: o.cz }) && ctx.world.fits(b.obj, x, z, 1).ok);
+    if (must(vaga && ctx.world.settle(b.obj, ...vaga, 1).ok, 'não deu para pôr a barraca com a porta no lugar da obra')) {
+      ctx.systems.entregar('canteiro');
+      must(!broken(ctx.world), `obra entregue: ${broken(ctx.world)}`);
+    }
+  }
+  { // Duas portas dividindo a calçada, uma no alto e outra embaixo: aplainar para uma não pode fechar a outra.
+    const lab = createWorld(MAP), food = lab.building('stall_food'), fish = lab.building('stall_fish'), { cx, cz } = food.door;
+    for (let z = cz + 1; z < cz + 3; z++) for (let x = cx - 1; x < cx + 2; x++) while (lab.h(x, z) < 3 && lab.sculpt('raise', x, z).ok);
+    if (lab.settle(fish.obj, cx - 1, cz + 1, 2).ok) must(lab.path(lab.spawn.cx, lab.spawn.cz, food.door.cx, food.door.cz), `a barraca de pesca no nível ${lab.h(fish.obj.cx, fish.obj.cz)} ergueu a calçada da barraca de lanches (nível ${lab.h(food.obj.cx, food.obj.cz)}) e fechou a porta dela`);
+  }
+  { // As lojas continuam valendo em qualquer canto e giro: entrar, balcão e vendedor usam a mesma porta.
+    const lab = createWorld(MAP);
+    for (const type of ['pharmacy', 'stall_fish', 'townhall', 'house']) for (let rot = 0; rot < 4; rot++) {
+      const b = lab.building(type), c = findCell((x, z) => lab.fits(b.obj, x, z, rot).ok && z > 14 && x > 12);
+      if (!must(c && lab.settle(b.obj, ...c, rot).ok, 'não coube em lugar nenhum', `${type} rot ${rot}`)) continue;
+      must(lab.h(b.door.cx, b.door.cz) > 0 && !lab.blocked(b.door.cx, b.door.cz), 'porta fechada depois de girar', `${type} rot ${rot}`);
+      must(!broken(lab), broken(lab), `${type} rot ${rot}`);
+    }
   }
 }
 
@@ -866,12 +1338,12 @@ function checkCollection() {
 
 // ==================== 4. LOJA E OBJETIVOS ====================
 function checkShop() {
-  const TYPES = ['tree', 'flower_red', 'flower_yellow', 'flower_blue', ...SOFT];
+  const TYPES = ['tree', 'flower_red', 'flower_yellow', 'flower_blue', ...SOFT, ...WILD];
   const IDS = {
     fruta: ['fruit', 'orange', 'pear', 'grape', 'banana', 'watermelon', 'strawberry', 'cherry', 'peach'],
     lanche: ['suco', 'sanduiche', 'sorvete'],
     remedio: ['med_vitamina', 'med_cha', 'med_tonico', 'med_adubo'],
-    semente: ['seed_tree', 'seed_red', 'seed_yellow', 'seed_blue', 'seed_pink', 'seed_white', 'seed_purple', ...FRUTAS.map((f) => `seed_${f}`)],
+    semente: ['seed_tree', 'seed_red', 'seed_yellow', 'seed_blue', 'seed_pink', 'seed_white', 'seed_purple', ...FRUTAS.map((f) => `seed_${f}`), ...MUDAS],
     enfeite: ['fence', 'fence_white', 'lamp', 'bench', 'flowerpot', 'parasol'],
     isca: ['isca'],
     peixe: ['sardinha', 'tilapia', 'palhaco', 'baiacu', 'dourado', 'polvo', 'lua', 'tubarao'].map((n) => `fish_${n}`),
@@ -881,6 +1353,12 @@ function checkShop() {
   for (const [tipo, ids] of Object.entries(IDS)) for (const id of ids) must(ITEMS[id]?.tipo === tipo, `falta o item, ou tipo ${ITEMS[id]?.tipo} em vez de ${tipo}`, id);
   for (const id of ['shell', 'flower', 'boot', 'bouquet']) must(ITEMS[id], 'falta o item', id);
   for (const f of FRUTAS) must(ITEMS[`seed_${f}`]?.planta === 'tree' && ITEMS[`seed_${f}`]?.fruta === f, `semente não planta árvore de ${f}`, `seed_${f}`);
+  for (const id of MUDAS) { // 0.9: a muda nasce no estágio 1, não se compra e vale menos que a semente comprada
+    const what = id.slice(5), wild = WILD.has(what), it = ITEMS[id];
+    must(it?.muda === true && it.planta === (wild ? what : 'tree') && it.fruta === (wild || what === 'tree' ? undefined : what), `muda errada: ${JSON.stringify(it)}`, id);
+    must(it?.compra === null, `muda à venda por ${it?.compra}`, id);
+    must(!!it?.areia === (what === 'palm'), 'só o coqueiro pega na areia', id);
+  }
   const known = new Set([...Object.values(IDS).flat(), 'shell', 'flower', 'boot', 'bouquet']);
   const sold = new Set(Object.values(SHOPS).flatMap((v) => v.itens));
   for (const [id, it] of Object.entries(ITEMS)) {
@@ -976,8 +1454,10 @@ async function checkIcons() {
   must(spare.includes('<svg'), 'id desconhecido devia dar um pacotinho');
   const seen = new Map();
   const UI = ['raise', 'lower', 'floor', 'bag', 'edit', 'rotate', 'check', 'close', 'reset', 'sound', 'mute', 'book', 'star', 'empty',
-    'map', 'options', 'goals', 'home', 'help', 'play', 'new', 'music', 'screen', 'phone', 'tablet', 'monitor', 'leaf', 'catalog', 'back', 'calendar', 'coin', 'sun', 'moon', 'heart', 'heart_half', 'heart_empty', 'sword', 'shield'].map((n) => `ui_${n}`);
-  for (const id of [...Object.keys(ITEMS), ...TOOL_IDS.map((n) => `tool_${n}`), ...UI]) {
+    'map', 'options', 'goals', 'home', 'help', 'play', 'new', 'music', 'screen', 'phone', 'tablet', 'monitor', 'leaf', 'catalog', 'back', 'calendar', 'coin', 'sun', 'moon', 'heart', 'heart_half', 'heart_empty', 'sword', 'shield',
+    'ferramentas', 'testes', 'girar_esq', 'girar_dir', 'girar', 'primavera', 'verao', 'outono', 'inverno', 'sol', 'ameno', 'chuva', 'neve', 'manha', 'dia', 'tarde', 'noite'].map((n) => `ui_${n}`);
+  const ED = ['mover', 'terra', 'praia', 'agua', 'subir', 'descer', 'piso', 'ponte', 'sem_ponte', 'desfazer', 'pronto', 'bandeja'].map((n) => `ed_${n}`);
+  for (const id of [...Object.keys(ITEMS), ...TOOL_IDS.map((n) => `tool_${n}`), ...UI, ...ED]) {
     const t = plain(String(icons.icon(id, 40)));
     if (!must(t.includes('<svg') && t.includes('viewBox="0 0 48 48"'), 'ícone inválido', id)) continue;
     must(own(id, t), 'sem ícone próprio (caiu no de reserva)', id);
@@ -992,7 +1472,7 @@ async function checkIcons() {
 }
 
 function checkGoals() {
-  const EVENTS = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy', 'talk', 'water', 'plant', 'shake', 'enter', 'exit', 'day', 'hour', 'sleep', 'friend', 'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'look', 'mob', 'vila'];
+  const EVENTS = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy', 'talk', 'water', 'plant', 'shake', 'enter', 'exit', 'day', 'hour', 'sleep', 'friend', 'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'look', 'mob', 'vila', 'estacao', 'clima', 'carinho'];
   const tree = { id: 1, type: 'tree', cx: 5, cz: 5 };
   const npc = (i) => ({ npc: { id: NPCS[i % NPCS.length].id } });
   // Dados que o jogo real mandaria em cada evento.
@@ -1262,7 +1742,7 @@ const originOf = (node) => new THREE.Vector3().setFromMatrixPosition(node.world)
 
 const PEOPLE = ['player', ...NPC_IDS];
 const FLIERS = ['borboleta', 'borboleta_azul', 'libelula', 'vagalume', 'abelha', 'joaninha', 'besouro']; // podem ter a origem no corpo
-const GEAR = ['shovel', 'net', 'rod', 'bobber', 'bag'];
+const GEAR = ['shovel', 'net', 'rod', 'bobber', 'bag', 'hoe'];
 const ONE_CELL = ['tree', 'sapling', 'sprout', 'bush', 'flower_red', 'flower_yellow', 'flower_blue', 'rock', 'shell', 'sellbox', 'mailbox', 'lamp', 'fence', 'bench', ...HARD, ...SOFT];
 const TREES = FRUTAS.map((f) => `tree_${f}`), FRUITS = FRUTAS.map((f) => `fruit_${f}`); // 0.7: uma árvore e uma fruta por tipo
 const GREEN = [...TREES, ...FRUITS, 'tree', 'sapling', 'sprout', 'bush', 'pine', 'palm', 'flowerpot', 'fruit', ...['red', 'yellow', 'blue', 'pink', 'white', 'purple'].map((c) => `flower_${c}`)];
@@ -1271,6 +1751,11 @@ const OBJECTS = [...ONE_CELL, 'rock_b', 'rock_c', 'fruit', ...Object.keys(BUILDI
 const STALLS = ['stall_fish', 'stall_food', 'fountain', 'portal'];
 /** 0.7: praca.glb e barracas.glb são lidos depois e trocam os modelos de mesmo nome. Tetos do contrato. */
 const PRACA = { bench: 2500, lamp: 2500, sellbox: 5000, mailbox: 2500, fountain: 12000, barrel: 1500, crate: 1500, fence: 900, fence_white: 900, sign: 1500, parasol: 2500, shell: 600 };
+/** 0.9: a fazendinha, a placa, as emendas de cerca e as peças da ponte (praca.glb), e os bichos do cercado (bichos.glb). Tetos folgados: só a cerca e a ponte se repetem muito. */
+const NOVE = { placa_ilha: 3500, cocho: 2000, feno: 2000, porteira: 2200, ponte_tabua: 500, ponte_pilar: 500, ponte_corrimao: 500, fence_canto: 1000, fence_te: 1000, fence_cruz: 1000, fence_white_canto: 1400, fence_white_te: 1400, fence_white_cruz: 1400 };
+const REBANHO = { galinha: 1200, vaca: 2600, boi: 2600, porquinho: 2100 };
+/** Peças que cada bicho do cercado precisa ter para a animação de fazenda.js. */
+const REBANHO_NOS = { galinha: ['body', 'head', 'eyes', 'legL', 'legR', 'wingL', 'wingR'], ...Object.fromEntries(['vaca', 'boi', 'porquinho'].map((n) => [n, ['body', 'head', 'eyes', 'legFL', 'legFR', 'legBL', 'legBR', 'tail', 'earL', 'earR']])) };
 const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plantpot', 'shelf', 'floorlamp', 'picture', 'stove', 'fridge', 'radio', 'wardrobe', 'window', 'doormat'];
 
 /** 0.8: deserto.glb. Tetos do contrato; ele não dá um para as peças da vila: valem os do cenário, e a estátua conta como pedra. */
@@ -1296,13 +1781,13 @@ function checkModels() {
     // plantas: teto folgado, a pedido (a vista mais cheia é medida em jogo.cjs)
     ...Object.fromEntries(GREEN.map((n) => [n, 2500])), tree: 8000, tree_b: 8000, bush: 5500, bush_b: 5500, rock: 5000, rock_b: 5000, rock_c: 5000, palm: 3500, pine: 3500, sapling: 1200, fruit: 300,
     ...Object.fromEntries(TREES.map((n) => [n, 6000])), ...Object.fromEntries(FRUITS.map((n) => [n, 400])),
-    relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, relva_trevo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, /^sala_(balcao_|banca_|expositor_flor$)/.test(n) ? 6000 : 4000])), net: 2400, shovel: 1500, // na mão, sempre de perto
-   
+    relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, relva_trevo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, /^sala_(balcao_|banca_|expositor_flor$)/.test(n) ? 6000 : 4000])), net: 2400, shovel: 1500, hoe: 1500, // na mão, sempre de perto
+    ...NOVE, ...REBANHO,
     ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, n === 'house' || n === 'florist' ? 27000 : STALLS.includes(n) ? 18000 : 21000])), ...PRACA,
     ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 4000])),
     ...DESERTO,
   };
-  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS.filter((n) => !GREEN.includes(n))], ['flora.glb', [...GREEN, ...GREEN_MORE]], ['moveis.glb', FURNISH], ['lojas.glb', SHOPWARE], ['praca.glb', Object.keys(PRACA)], ['barracas.glb', ['stall_fish', 'stall_food']], ['deserto.glb', Object.keys(DESERTO)]]) {
+  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR, ...Object.keys(REBANHO)]], ['objetos.glb', OBJECTS.filter((n) => !GREEN.includes(n))], ['flora.glb', [...GREEN, ...GREEN_MORE]], ['moveis.glb', FURNISH], ['lojas.glb', SHOPWARE], ['praca.glb', [...Object.keys(PRACA), ...Object.keys(NOVE)]], ['barracas.glb', ['stall_fish', 'stall_food']], ['deserto.glb', Object.keys(DESERTO)]]) {
     if (!must(fs.existsSync(path.join(ROOT, 'assets', file)), 'arquivo não existe', file)) continue;
     const swaps = ['praca.glb', 'barracas.glb'].includes(file);
     const full = fs.statSync(path.join(ROOT, 'assets', file)).size > 200;
@@ -1325,7 +1810,7 @@ function checkModels() {
   const semDeserto = !models.has('portal'); // só com o arquivo vazio: já avisado acima
 
   // Base no chão. Estes têm a origem no centro ou no cabo.
-  const noFloor = ['fruit', ...FRUITS, 'shovel', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', 'espada', 'escudo', 'bolinha', 'estrelinha', ...FLIERS, 'picture', 'window', ...SHOPWARE.filter((n) => /cartaz|brasao|^sala_(bando_|ervas$|lousa$|relogio$)/.test(n))];
+  const noFloor = ['fruit', ...FRUITS, 'shovel', 'hoe', 'ponte_tabua', 'ponte_pilar', 'ponte_corrimao', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', 'espada', 'escudo', 'bolinha', 'estrelinha', ...FLIERS, 'picture', 'window', ...SHOPWARE.filter((n) => /cartaz|brasao|^sala_(bando_|ervas$|lousa$|relogio$)/.test(n))];
   for (const m of models.values()) {
     const b = boxOf(m.pts);
     if (!noFloor.includes(m.name)) must(m.name in DESERTO && m.name !== 'portal' && !VILA.includes(m.name) ? b.y0 >= -0.15 && b.y0 <= 0.06 : Math.abs(b.y0) <= 0.02, `base em y=${b.y0.toFixed(3)}, devia ser 0`, m.name); // no deserto, pedra e cacto entram um pouco na areia
@@ -1410,6 +1895,20 @@ function checkModels() {
     must(Math.abs(b.x0 + b.x1) / 2 <= 0.05, 'não está centrada em X', name);
   }
 
+  // Fazendinha: as peças que a animação mexe, de pé no chão, olhando para +Z e do tamanho certo entre si.
+  for (const [name, parts] of Object.entries(REBANHO_NOS)) {
+    const m = models.get(name);
+    if (!m) continue;
+    for (const p of parts) must(partOf(m, p), `falta o nó ${p}`, name);
+    for (const n of m.nodes.slice(1)) if (/^(leg[FB]?|wing|ear)[LR]$/.test(n.name) && n.pts.length) {
+      const b = boxOf(n.pts);
+      must((b.x0 + b.x1) * (n.name.endsWith('L') ? 1 : -1) > 0, `${n.name} do lado errado`, name);
+    }
+    if (partOf(m, 'eyes')) must(boxOf(partOf(m, 'eyes').pts).z0 > 0, 'olhos não estão virados para +Z', name);
+  }
+  const alto = (name) => (models.has(name) ? boxOf(models.get(name).pts).y1 : NaN);
+  if (FAZENDA.every((n) => models.has(n))) must(alto('galinha') < alto('porquinho') && alto('porquinho') < alto('vaca') && alto('vaca') <= alto('boi') + 0.1, `alturas: ${FAZENDA.map((n) => `${n} ${f2(alto(n))}`)}`);
+
   // Deserto: monstrinhos, portal e peças da vila.
   if (!semDeserto) {
     for (const [name, parts] of Object.entries(DESERTO_NOS)) for (const p of parts) must(partOf(models.get(name), p), `falta o nó ${p}`, name);
@@ -1478,7 +1977,7 @@ function checkModels() {
     }
   }
   // Pegada de 1 célula para o que fica abaixo de 0,8 m (a copa pode passar).
-  for (const name of [...ONE_CELL, ...TREES, 'tree_b', 'bush_b', 'rock_b', 'rock_c']) {
+  for (const name of [...ONE_CELL, ...TREES, 'tree_b', 'bush_b', 'rock_b', 'rock_c', 'placa_ilha', 'cocho', 'feno', 'porteira', ...Object.keys(NOVE).filter((n) => n.startsWith('fence'))]) {
     if (!models.has(name)) continue;
     const b = boxOf(models.get(name).pts, { maxY: 0.8 });
     const far = Math.max(-b.x0, b.x1, -b.z0, b.z1);
@@ -1494,7 +1993,7 @@ function checkModels() {
     must(partOf(purse, 'body') && flap?.parent.name !== undefined, 'faltam as partes body e flap', 'bag');
     if (flap) must(originOf(flap).y >= boxOf(flap.pts).y1 - 0.05, 'dobradiça da aba não está em cima', 'bag');
   }
-  for (const name of ['shovel', 'can', 'net', 'rod']) {
+  for (const name of ['shovel', 'can', 'net', 'rod', 'hoe']) {
     if (!models.has(name)) continue;
     const b = boxOf(models.get(name).pts);
     must(b.y0 < -0.3 && b.y1 < 0.25, 'ferramenta não pende para baixo a partir do cabo', name);
@@ -1533,11 +2032,62 @@ function checkModels() {
   for (const n of PEOPLE) tris += models.get(n)?.tris ?? 0;
   tris += 18 * 350; // criaturas no limite
   // O mapa todo; a vista mais cheia é medida em tests/jogo.cjs (com sombra, terreno e gramado).
-  // Era 620 mil na 0.6; a terra cresceu 1,45 vez.
-  must(tris <= 900000, `${tris} triângulos só de objetos e bonecos, limite 900000`);
-  should(tris <= 870000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
+  // Era 620 mil na 0.6 e 900 mil na 0.8; na 0.9 a terra cresceu 1,14 vez (a fazendinha). O teto sobe menos que isso.
+  for (const [n, k] of [['galinha', 3], ['vaca', 1], ['boi', 1], ['porquinho', 2]]) tris += k * (models.get(n)?.tris ?? 0);
+  must(tris <= 960000, `${tris} triângulos só de objetos e bonecos, limite 960000`);
+  should(tris <= 930000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
   console.log(`  triângulos: ${[...models.values()].map((m) => `${m.name} ${m.tris}`).join(', ')}`);
   console.log(`  cena externa (objetos, bonecos e criaturas, sem terreno): ${tris}`);
+}
+
+// ==================== 6b. CERCAS QUE SE EMENDAM ====================
+/** Lados (0 = +X, 1 = +Z, 2 = -X, 3 = -Z) da célula a que o modelo chega, com o giro. */
+function arms(model, rot) {
+  const pts = models.get(model).pts, a = rot * Math.PI / 2, c = Math.cos(a), s = Math.sin(a), out = new Set();
+  for (const [px, , pz] of pts) {
+    const x = px * c + pz * s, z = -px * s + pz * c;
+    if (Math.abs(z) < 0.2 && Math.abs(x) > 0.44) out.add(x > 0 ? 0 : 2);
+    if (Math.abs(x) < 0.2 && Math.abs(z) > 0.44) out.add(z > 0 ? 1 : 3);
+  }
+  return out;
+}
+function checkFences() {
+  const SIDES = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+  /** Mundo de mentira com o que se quer em volta de (5,5). */
+  const around = (o, near) => ({ objectAt: (x, z) => (x === o.cx && z === o.cz ? o : near.find((n) => n?.cx === x && n.cz === z) ?? null) });
+  const options = [null, ['fence', 0], ['fence', 1], ['fence_white', 2], ['porteira', 1], ['tree', 0]];
+  for (const type of ['fence', 'fence_white']) for (let rot = 0; rot < 4; rot++) for (let mix = 0; mix < options.length ** 4; mix++) {
+    const o = { id: 1, type, cx: 5, cz: 5, rot }, near = SIDES.map(([dx, dz], d) => {
+      const v = options[Math.floor(mix / options.length ** d) % options.length];
+      return v && { id: 10 + d, type: v[0], rot: v[1], cx: 5 + dx, cz: 5 + dz };
+    });
+    const r = desenhoCerca(around(o, near), o), pos = `${type} rot ${rot} com ${near.map((n) => (n ? `${n.type}${n.rot}` : '-'))}`;
+    if (!must(models.has(r.modelo) && r.modelo.startsWith(type) && Number.isInteger(r.rot) && r.rot >= 0 && r.rot < 4, `desenho inválido: ${JSON.stringify(r)}`, pos)) return;
+    // Emenda com quem corre na direção dela, ou se ela mesma corre na direção do vizinho.
+    const want = near.map((n, d) => (n && n.type !== 'tree' && (rot % 2 === d % 2 || n.rot % 2 === d % 2) ? d : -1)).filter((d) => d >= 0), got = arms(r.modelo, r.rot);
+    if (!must(want.every((d) => got.has(d)), `não chega à vizinha: liga ${want}, o desenho ${r.modelo} rot ${r.rot} vai a ${[...got]}`, pos)) return;
+    if (!must([...got].every((d) => want.includes(d) || d % 2 === rot % 2), `sobra um braço: liga ${want}, o desenho ${r.modelo} rot ${r.rot} vai a ${[...got]}`, pos)) return;
+  }
+  // O cercado: cantos fecham e as vizinhas de uma cerca são as que ela pode mudar.
+  const w = createWorld(MAP), { x0, z0, x1, z1, porteira } = mapa.CERCADO;
+  for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+    const o = w.objectAt(x, z), r = o && desenhoCerca(w, o);
+    must(r?.modelo === 'fence_canto', `canto do cercado desenhado como ${r?.modelo}`, `${x},${z}`);
+    must(r && [...arms(r.modelo, r.rot)].every((d) => { const [cx, cz] = [x + SIDES[d][0], z + SIDES[d][1]]; return cx >= x0 && cx <= x1 && cz >= z0 && cz <= z1; }), 'canto do cercado virado para fora', `${x},${z}`);
+    must(vizinhasCerca(w, x, z).length === 2, 'vizinhas do canto', `${x},${z}`);
+  }
+  must(w.objectAt(porteira.cx, porteira.cz)?.type === 'porteira' && !w.blocked(porteira.cx, porteira.cz), 'a porteira devia deixar o jogador passar');
+  // Fechado para os bichos: do meio do cercado, sem a porteira, não se sai.
+  const inside = new Set(), queue = [[x0 + 2, z0 + 3]];
+  while (queue.length) {
+    const [x, z] = queue.pop();
+    if (inside.has(idx(x, z)) || (x === porteira.cx && z === porteira.cz)) continue;
+    inside.add(idx(x, z));
+    if (!must(x > x0 && x < x1 && z > z0 && z < z1, 'o cercado tem um buraco', `${x},${z}`)) break;
+    for (const [dx, dz] of DIRS) if (w.canStep(x, z, x + dx, z + dz)) queue.push([x + dx, z + dz]);
+  }
+  must(inside.size >= 20, `cercado com só ${inside.size} células`);
+  must(w.path(w.spawn.cx, w.spawn.cz, x0 + 2, z0 + 3), 'o jogador não chega dentro do cercado');
 }
 
 // ==================== 7. INTERIOR ====================
@@ -2026,11 +2576,100 @@ function checkPortal(loadState, fresh) {
   must(!fake.world.objects.some((o) => o.type.startsWith('vila_')), 'peça da vila sem entrega ficou');
 }
 
+// ==================== 9b. SAVE DA 0.8.1 ====================
+/** Save como a 0.8.1 gravava: o mapa sem o que a 0.9 somou, e sem os campos novos. `change` mexe antes de guardar. */
+function save081(fresh, change = () => {}) {
+  const base = createWorld(MAP), heights = [...base.heights], kinds = [...base.kinds], state = clone(fresh);
+  for (const { cx, cz, antes } of mapa.MUDOU_V5) [heights[idx(cx, cz)], kinds[idx(cx, cz)]] = LETTERS[antes];
+  const novo = new Set(mapa.V5_OBJECTS.map((o) => `${o.type},${o.cx},${o.cz}`));
+  const objects = clone(base.serialize().objects).filter((o) => !novo.has(`${o.type},${o.cx},${o.cz}`)).map(({ n, ...o }, i) => ({ ...o, id: i + 1 }));
+  for (const k of ['tempo', 'mapa', 'bandeja']) delete state[k];
+  Object.assign(state, { coins: 640, day: 17, minutes: 700, inv: { fruit: 4, lamp: 1, seed_red: 2 }, pos: { x: cellX(18), z: cellZ(26) }, vila: { canteiro: true } });
+  let id = 5000;
+  const put = (type, cx, cz, more) => objects.push({ id: id++, type, cx, cz, rot: 0, day: 9, ...more });
+  const drop = (cx, cz) => objects.splice(objects.findIndex((o) => o.cx === cx && o.cz === cz), 1);
+  for (const o of MELHORIAS[0].obras) objects.push({ id: id++, ...o });
+  change({ heights, kinds, objects, put, drop, state });
+  return { ...state, world: { heights: heights.join(''), kinds: kinds.map((k) => k.toString(36)).join(''), objects } };
+}
+
+function check081(loadState, fresh) {
+  const load = (raw) => loadState(fakeStore({ [V3]: JSON.stringify(raw) })), base = createWorld(MAP);
+  const key = (list) => list.filter((o) => !isObra(o.type)).map((o) => [o.type, o.cx, o.cz, o.rot, o.stage, o.fruit, o.fruta].join()).sort();
+  const plain = load(save081(fresh));
+  if (!must(plain, 'não carregou o save da 0.8.1')) return;
+  must(plain.mapa === 5 && same(plain.bandeja, []) && same(plain.tempo, { desvio: 0, clima: null }), `campos novos: ${JSON.stringify([plain.mapa, plain.bandeja, plain.tempo])}`);
+  must(plain.world.heights === base.serialize().heights && plain.world.kinds === base.serialize().kinds, 'quem não mexeu na ilha não ganhou a terra da fazendinha');
+  must(same(key(plain.world.objects), key(base.objects)), `quem não mexeu na ilha ficou com outros objetos: faltam ${key(base.objects).filter((k) => !key(plain.world.objects).includes(k)).slice(0, 4)}, sobram ${key(plain.world.objects).filter((k) => !key(base.objects).includes(k)).slice(0, 4)}`);
+  must(same(plain.inv, { fruit: 4, lamp: 1, seed_red: 2 }) && plain.coins === 640 && plain.day === 17 && same(plain.vila, { canteiro: true }), `mochila ou moedas mudaram: ${JSON.stringify(plain.inv)}`);
+  must(plain.world.objects.filter((o) => o.type === 'vila_canteiro').length === 2, 'a melhoria já feita sumiu ou dobrou');
+
+  // Mexido à vontade: aterro no mar da fazendinha, buraco, piso, cerca no lugar da placa, árvore cortada, muda plantada.
+  const land = mapa.MUDOU_V5.filter((m) => m.antes === '.' && m.agora !== 'B' && !base.objectAt(m.cx, m.cz)), [a, b, c] = [land[3], land[40], land[80]];
+  const cut = base.objects.find((o) => o.type === 'pine'), lawn = [13, 27];
+  const mine = load(save081(fresh, ({ heights, kinds, put, drop, state }) => {
+    heights[idx(a.cx, a.cz)] = 2; kinds[idx(a.cx, a.cz)] = 1; // aterro alto
+    heights[idx(b.cx, b.cz)] = 1; kinds[idx(b.cx, b.cz)] = 8; // tijolinho
+    heights[idx(c.cx, c.cz)] = 1; kinds[idx(c.cx, c.cz)] = 1; put('lamp', c.cx, c.cz);
+    kinds[idx(...lawn)] = 10;
+    put('fence', mapa.PLACA.cx, mapa.PLACA.cz, { rot: 1 });
+    put('tree', 13, 28, { stage: 1, fruit: 0, fruta: 'pear', watered: true });
+    drop(cut.cx, cut.cz);
+    state.pos = { x: cellX(14), z: cellZ(27) };
+  }));
+  if (must(mine, 'não carregou a ilha mexida da 0.8.1')) {
+    const w = createWorld(MAP, mine.world), at = (o) => `${o.cx},${o.cz}`;
+    must(w.h(a.cx, a.cz) === 2 && w.kind(b.cx, b.cz) === 8, 'terra que o jogador fez no mar da fazendinha foi desfeita', `${at(a)} ${at(b)}`);
+    must(w.objectAt(c.cx, c.cz)?.type === 'lamp' && w.kind(...lawn) === 10, 'poste ou piso do jogador sumiu', at(c));
+    must(w.objectAt(mapa.PLACA.cx, mapa.PLACA.cz)?.type === 'fence', 'a placa tomou o lugar da cerca do jogador');
+    const placa = w.objects.filter((o) => o.type === 'placa_ilha');
+    must(placa.length === 1 && Math.hypot(placa[0].cx - mapa.PLACA.cx, placa[0].cz - mapa.PLACA.cz) <= 3, `placas: ${placa.map(at)}`);
+    must(!w.objectAt(cut.cx, cut.cz), 'o pinheiro cortado voltou', at(cut));
+    const pear = w.objectAt(13, 28);
+    must(pear?.type === 'tree' && pear.stage === 1 && pear.fruta === 'pear' && pear.watered, `muda do jogador: ${JSON.stringify(pear)}`);
+    must(same(mine.pos, { x: cellX(14), z: cellZ(27) }) && same(mine.inv, { fruit: 4, lamp: 1, seed_red: 2 }), `posição ou mochila: ${JSON.stringify([mine.pos, mine.inv])}`);
+    must(w.building('celeiro') && w.objects.filter((o) => o.type === 'porteira').length === 1, 'faltou o celeiro ou a porteira');
+    for (const name of ['fazenda', 'ponteLonga', 'praiaFazenda']) must(w.path(w.spawn.cx, w.spawn.cz, w.points[name].cx, w.points[name].cz), `ponto ${name} inalcançável no save antigo`);
+    must(!broken(w), broken(w));
+    const again = load({ ...mine });
+    must(again.world.heights === mine.world.heights && again.world.kinds === mine.world.kinds && same(key(again.world.objects), key(mine.world.objects)) && same(again.inv, mine.inv), 'carregar pela segunda vez mudou a ilha');
+    // Já com a 0.9: o que o jogador tirar da fazendinha não volta sozinho.
+    const gone = clone(mine);
+    gone.world.objects = gone.world.objects.filter((o) => o.type !== 'cocho' && o.type !== 'feno');
+    must(!load(gone).world.objects.some((o) => o.type === 'cocho' || o.type === 'feno'), 'enfeite retirado da fazendinha voltou');
+  }
+
+  // Bandeja: volta perto da placa, inteira, sem apagar nada.
+  const w = createWorld(MAP, plain.world), pick = (test) => w.lift(w.objects.find(test).id);
+  const tray = [pick((o) => o.type === 'placa_ilha'), pick((o) => o.type === 'tree' && o.fruta === 'peach'), pick((o) => o.type === 'bench' && o.rot), pick((o) => o.type === 'vila_canteiro'), pick((o) => o.type === 'flower_red'), pick((o) => o.type === 'porteira')];
+  const back = load({ ...plain, world: w.serialize(), bandeja: tray });
+  if (must(back && !back.bandeja.length, 'a bandeja salva não voltou ao mapa')) {
+    const w2 = createWorld(MAP, back.world);
+    must(w2.objects.length === plain.world.objects.length, `${w2.objects.length} objetos, eram ${plain.world.objects.length}`);
+    for (const o of tray) must(w2.objects.some((p) => p.type === o.type && p.rot === o.rot && p.stage === o.stage && p.fruta === o.fruta && p.fruit === o.fruit), `não voltou da bandeja: ${JSON.stringify(o)}`);
+    for (const type of ['placa_ilha', 'vila_canteiro', 'porteira']) must(w2.objects.filter((o) => o.type === type).length === (type === 'vila_canteiro' ? 2 : 1), 'dobrou ou sumiu', type);
+    must(same(back.inv, plain.inv) && !broken(w2), broken(w2) || 'a bandeja mexeu na mochila');
+  }
+  for (const v of [null, 'x', [null, 3, 'a', { type: 'nada' }, { type: 'house' }, { type: '__proto__' }]]) {
+    let r;
+    try { r = load({ ...plain, bandeja: v }); } catch (e) { r = e; }
+    must(!(r instanceof Error) && r?.coins === 640 && !r.bandeja.length && r.world.objects.length === plain.world.objects.length, `bandeja estragada: ${r?.message ?? r?.world?.objects.length}`);
+  }
+  // Tudo movido e girado passa pelo save; estação e clima também.
+  const w4 = createWorld(MAP, plain.world), h = w4.building('house').obj, cot = w4.building('cottage_a', 1).obj;
+  must(w4.settle(h, 14, 24, 1).ok && w4.settle(cot, 20, 10, 3).ok, 'não deu para mover a casa ou o chalé neste teste');
+  const moved = load({ ...plain, world: w4.serialize(), tempo: { desvio: 2, clima: 'chuva' }, tool: 'hoe' });
+  const w5 = moved && createWorld(MAP, moved.world);
+  must(w5 && same([w5.house.cx, w5.house.cz, w5.house.rot], [14, 24, 1]) && w5.building('cottage_a', 1)?.obj.cx === 20 && w5.building('cottage_a', 1).obj.rot === 3, 'casa movida voltou ao lugar antigo');
+  must(w5 && w5.buildings.length === w4.buildings.length && w5.building('cottage_a', 0).obj.cx === w4.building('cottage_a', 0).obj.cx, 'construção a mais ou trocada depois de mover');
+  must(same(moved?.tempo, { desvio: 2, clima: 'chuva' }) && moved.tool === 'hoe', 'estação, clima ou enxada não voltaram do save');
+}
+
 async function checkSave() {
   const { newState, loadState, createSave, clearSave } = await import('../src/save.js');
   const fresh = newState();
   must(fresh.v === 3, `versão ${fresh.v}, esperado 3`);
-  for (const [k, v] of Object.entries({ tool: 'hand', shovel: 'raise', floor: 2, hold: null, room: {}, album: {}, prizes: {}, buff: {} })) must(same(fresh[k], v), `estado novo: ${k} = ${JSON.stringify(fresh[k])}`);
+  for (const [k, v] of Object.entries({ tool: 'hand', shovel: 'raise', floor: 2, hold: null, room: {}, album: {}, prizes: {}, buff: {}, mapa: 5, bandeja: [], tempo: { desvio: 0, clima: null } })) must(same(fresh[k], v), `estado novo: ${k} = ${JSON.stringify(fresh[k])}`);
   must(same(Object.keys(fresh.visto).sort(), Object.keys(START.inv).sort()), `estado novo: visto = ${JSON.stringify(fresh.visto)}`);
   must(fresh.look.eyes === 'redondo', 'estado novo sem olhos');
   must(loadState(fakeStore()) === null, 'sem save devia dar null');
@@ -2067,6 +2706,7 @@ async function checkSave() {
 
   checkV2(loadState);
   checkPortal(loadState, fresh);
+  check081(loadState, fresh);
 
   // Migração da versão 1.
   const old = oldSave(), before = JSON.stringify(old), both = fakeStore({ [V1]: before });
@@ -2110,6 +2750,10 @@ console.log('Verificador da ilha');
 await section('mapa', checkMap);
 await section('regras', checkRules);
 await section('sistemas', checkSystems);
+await section('enxada, mudas e chuva', checkHoe);
+await section('tempo', checkTime);
+await section('giro', checkTurned);
+await section('edição', checkEdition);
 await section('deserto e melhorias', checkDesert);
 await section('coleção e efeitos', checkCollection);
 await section('loja', checkShop);
@@ -2117,6 +2761,7 @@ await section('ícones', checkIcons);
 await section('objetivos', checkGoals);
 await section('diálogos', checkDialogues);
 await section('modelos', checkModels);
+await section('cercas', checkFences);
 await section('interior', checkInterior);
 await section('salas', checkRooms);
 await section('guarda-roupa', checkLook);
