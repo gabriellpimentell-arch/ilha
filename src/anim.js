@@ -31,8 +31,8 @@ const HIP = 0.385;                // m: altura do quadril
 const KNEE = 0.37, ANKLE = 0.74;  // joelho e tornozelo, em frações do quadril até o chão (coxa = canela)
 const ARM = 24 * Math.PI / 180;   // quanto o braço abre em repouso
 const ELBOW = 0.138;              // m do ombro ao cotovelo
-const HEEL = 0.05, TOE = 0.062;   // m do tornozelo ao ponto em que a sola rola, atrás e à frente
-const TOE_UP = 0.28;              // rad: ponta do pé erguida ao tocar o chão
+const HEEL = 0.055, TOE = 0.1;     // m do tornozelo ao ponto em que a sola rola, atrás e à frente
+const TOE_UP = 0.24;              // rad: ponta do pé erguida ao tocar o chão
 
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
@@ -145,9 +145,9 @@ const ACTIONS = {
     dur: 1.25, hit: 0.3,
     tracks: {
       // braço à frente e aberto, antebraço para cima: a mão acena ao lado do rosto, nunca atrás da cabeça
-      'armR.rx': [0, 0, 0.08, 0.12, 0.24, -1.6, 0.95, -1.6, 1.25, 0],
-      'armR.rz': [0, 0, 0.24, -1.05, 0.38, -0.55, 0.52, -1.1, 0.66, -0.55, 0.8, -1.1, 0.95, -0.7, 1.25, 0],
-      elbR: [0, 0, 0.08, 0.3, 0.24, 1.2, 0.95, 1.2, 1.25, 0],
+      'armR.rx': [0, 0, 0.08, 0.12, 0.24, -1.75, 0.95, -1.75, 1.25, 0],
+      'armR.rz': [0, 0, 0.24, -1.3, 0.38, -0.8, 0.52, -1.35, 0.66, -0.8, 0.8, -1.35, 0.95, -0.9, 1.25, 0],
+      elbR: [0, 0, 0.08, 0.3, 0.24, 1.0, 0.95, 1.0, 1.25, 0],
       'armL.rz': [0, 0, 0.24, 0.15, 0.95, 0.15, 1.25, 0],
       'body.rz': [0, 0, 0.24, -0.08, 0.95, -0.08, 1.25, 0],
       'body.ry': [0, 0, 0.24, 0.12, 0.95, 0.12, 1.25, 0],
@@ -652,7 +652,7 @@ export function createRig(group) {
     stepW = clamp(w * 2.2, 0, 1);
     if (w < 0.001) return;
     const cx = Math.cos(dir), sx = Math.sin(dir);
-    const duty = lerp(0.52, 0.34, runW), lift = lerp(0.03, 0.075, runW), off = lerp(0.75, 1.05, runW);
+    const duty = lerp(0.52, 0.34, runW), lift = lerp(0.03, 0.075, runW), off = lerp(0.55, 0.85, runW);
     const S = Math.min(speed * duty / rate, 0.46);
     step(feet.L, phase, duty, S, lift, off, w, cx, sx);
     step(feet.R, (phase + 0.5) % 1, duty, S, lift, off, w, cx, sx);

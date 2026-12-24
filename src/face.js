@@ -232,10 +232,10 @@ const EYE = {
   tonto(g) { // espiral
     g.beginPath();
     for (let i = 0; i <= 60; i++) {
-      const a = (i / 60) * Math.PI * 4.6, q = 4 + (i / 60) * 46;
+      const a = (i / 60) * Math.PI * 3.7, q = 3 + (i / 60) * 57;
       g.lineTo(X + Math.cos(a) * q * 0.9, Y + Math.sin(a) * q);
     }
-    g.lineWidth = 10;
+    g.lineWidth = 13;
     g.lineCap = g.lineJoin = 'round';
     g.strokeStyle = TRACO;
     g.stroke();

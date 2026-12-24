@@ -19,7 +19,7 @@ const PASSO_LONGE = 0.25; // s entre atualizações de quem ninguém vê
 const DIRS = [[0, 1], [1, 0], [-1, 0], [0, -1]]; // sul primeiro (lado da câmera)
 
 const EM_USO = new Quaternion(); // segue o braço (o modelo pende do cabo para baixo)
-const NO_OMBRO = new Quaternion().setFromUnitVectors(new Vector3(0, -1, 0), new Vector3(-0.3, 0.74, 0.6).normalize());
+const NO_OMBRO = new Quaternion().setFromUnitVectors(new Vector3(0, -1, 0), new Vector3(-0.5, 0.85, 0.12).normalize());
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const suave = (a, b, t) => {

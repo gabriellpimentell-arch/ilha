@@ -533,10 +533,10 @@ def tenis(c, sola=CREME, bico=CREME, cordao=CREME, seg=16):
     corpo = funde(.035, bola((0, -.058, .044), (.047, .052, .042)), bola((0, .010, .056), (.045, .050, .050)),
                   gomo([(0, .012, .070, .041), (0, .010, .150, .039)]))
     corpo = recorta(.007, corpo, plano((0, 0, -1), -.022), plano((0, -.22, .975), .136))
-    ps.append(massa(c, corpo, 180, .008, .2, alcance=.02))
+    ps.append(massa(c, corpo, 172, .008, .2, alcance=.02))
     if bico:
         ps.append(massa(bico, recorta(.004, cresce(corpo, .0035), bola((0, -.118, .028), (.062, .050, .040))), 60, .007, 0, corpo))
-    ps.append(massa(cordao if LEVE == 1 else c, bola((0, -.034, .128), (.023, .009, .024), G('X', 14)), 44, .006, .1))
+    ps.append(massa(cordao if LEVE == 1 else c, recorta(.004, cresce(corpo, .003), bola((0, -.045, .122), (.024, .030, .026))), 40, .006, .1, corpo))
     for z in ((.076, .096, .116) if LEVE == 1 else (.082, .108)):
         ps.append(tubo(cordao, [(*frente(corpo, x, z - d, .001, -.2)[0], e) for x, d, e in ((-.026, .005, .0040), (0, 0, .0058), (.026, .005, .0040))], 4, 3))
     return ps
@@ -699,7 +699,7 @@ def cabelos(f, cab):
            M((-46, 66, .010, .052), (-56, 42, .016, .048), (-63, 24, .016, .034), (-68, 10, .010, .008), n=8),
            M((12, 62, .014, .046), (10, 44, .018, .040), (2, 32, .016, .026), (-8, 26, .008, .008))]
     lat = [M((s * 74, 34, .014, .040), (s * 79, 14, .018, .034), (s * 81, -2, .014, .022), (s * 80, -13, .008, .010)) for s in (1, -1)]
-    faz('topete', [calota(f, .028, LINHA), *cur, *tuf, *nuca, *lat], 890)
+    faz('topete', [calota(f, .028, LINHA), *cur, *tuf, *nuca, *lat], 860)
 
     # 2. curtinho: tigela macia com franja de lado
     faz('curto', [calota(f, .030, LINHA), *lado, *nuca, *costeleta(-18, .030)], 1100)
@@ -773,7 +773,7 @@ def cabelos(f, cab):
     # 11. moicano: lados raspados e crista
     raspa = massa(G_COR, calota(f, .009, LINHA, .012), 420, .012, 0, cresce(f, -.004), lambda P, N: np.full((len(P), 3), .60))
     cr = []
-    for i, (a, e, L) in enumerate(((0, 40, .070), (0, 52, .130), (0, 64, .165), (0, 80, .185), (180, 83, .190), (180, 66, .182), (180, 49, .165), (180, 32, .145), (180, 14, .120), (180, -5, .090), (180, -24, .060))):
+    for i, (a, e, L) in enumerate(((0, 50, .085), (0, 57, .135), (0, 64, .165), (0, 80, .185), (180, 83, .190), (180, 66, .182), (180, 49, .165), (180, 32, .145), (180, 14, .120), (180, -5, .090), (180, -24, .060))):
         b, t = na_cabeca(f, a, e, -.01), na_cabeca(f, a, e, L)
         cr.append(gomo(curva([(*b, .058), (*((b + t) / 2 + (0, .002, 0)), .050), (*(t + (.010 * (-1) ** i, .020, .014)), .016)], 5)))
     p = massa(G_COR, funde(.030, *cr), 800, .009, .42, cresce(f, -.004), pinta_cabelo, alcance=.03)
@@ -826,7 +826,7 @@ def jogador():
         o = np.clip((np.abs(P[:, 0]) - .268) / .02, 0, 1) * np.clip((-P[:, 1] + .02) / .03, 0, 1)
         return C + (cor('#f2a48c') - C) * (.35 * o)[:, None]
     nariz = massa('#f6bfa0', bola(frente(f, 0, .706, .001)[0], (.017, .015, .014)), 40, .005, 0, f)
-    cab = parte('head', [massa(PELE, tudo, 640, .0115, .10, calota(f, .06, escondida, .002), pinta, True), nariz], PIV_CAB, corpo)
+    cab = parte('head', [massa(PELE, tudo, 610, .0115, .10, calota(f, .06, escondida, .002), pinta, True), nariz], PIV_CAB, corpo)
     rosto(f, (.106, .762, .094), (None, .648, .080), (.178, .682, .046), PIV_CAB, cab)
     cabelos(f, cab)
 
@@ -925,16 +925,16 @@ def jogador():
                   [G_FUNDO] + [G_SOMBRA] * 4 + [G_COR] * 8, 16),
             pano(lambda a, z, o: ((np.interp(z, JZ, JR) + o) * math.sin(math.radians(a)), -(np.interp(z, JZ, JR) + o) * math.cos(math.radians(a)), z), L(76, 104, 3), L(.178, .385, 7), G_CLARO, .006)])
 
-    def saia(z0, r0, meio, listra):
-        ans = [an(.165, .004, 1, .185), (z0 + .008, r0 - .012, r0 * 1.12 - .012), (z0 - .001, r0, r0 * 1.12), (z0 + .004, r0 + .004, r0 * 1.12 + .004), (z0 + .020, r0 + .001, r0 * 1.12 + .001)]
+    def saia(z0, r0, meio, listra, k=1.29):  # k: mais funda que larga, para o joelho caber na corrida
+        ans = [an(.165, .004, 1, .185), (z0 + .008, r0 - .012, r0 * k - .012), (z0 - .001, r0, r0 * k), (z0 + .004, r0 + .004, r0 * k + .004), (z0 + .020, r0 + .001, r0 * k + .001)]
         cs = [G_FUNDO, G_FUNDO] + [listra] * 2
         for z, r in meio:
-            ans.append((z, r, r * 1.16))
+            ans.append((z, r, r * k))
             cs.append(G_COR)
         return torno(ans + [an(.222, .004), an(.248, -.010)], cs + [G_COR, G_SOMBRA], 30)
     calcas('saia', [quadril(G_SOMBRA, .001), saia(.112, .200, [(.127, .190), (.146, .176), (.166, .163), (.190, .154)], G_CLARO)])
-    calcas('saia_longa', [quadril(G_SOMBRA, .001), saia(.066, .220, [(.092, .208), (.118, .194), (.142, .178), (.166, .164), (.190, .154)], G_CLARO),
-                          torno([(.108, .186, .216), (.109, .203, .236), (.119, .198, .230), (.120, .182, .212)], G_CLARO, 32)])
+    calcas('saia_longa', [quadril(G_SOMBRA, .001), saia(.066, .220, [(.092, .208), (.118, .194), (.142, .180), (.166, .164), (.190, .152)], G_CLARO, 1.37),
+                          torno([(.108, .186, .262), (.109, .203, .284), (.119, .198, .277), (.120, .182, .256)], G_CLARO, 32)])
     return raiz
 
 

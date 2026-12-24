@@ -26,7 +26,7 @@ const TOOLS = {
   rod: { actions: ['cast', 'fishing', 'reel'], alto: 1.15, y: 0.04, carry: true },
 };
 const DOWN = new Vector3(0, -1, 0), SIDE = new Vector3(1, 0, 0);
-const CARRY = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.3, 0.74, 0.6).normalize());
+const CARRY = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.5, 0.85, 0.12).normalize());
 const GRIP = new Quaternion(); // em uso: segue o braço
 // Espada: em descanso, ponta para cima, para a frente e um pouco para fora. Escudo: de lado no braço, ou de frente ao defender.
 const SWORD_REST = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.35, 0.8, 0.5).normalize());
