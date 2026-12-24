@@ -175,8 +175,18 @@ export function createGraphics(ctx, cenas) {
 
   return {
     set, ease, sizes,
+    /** null: a sombra segue o nível gráfico. No modo edição ela fica guardada: true refaz neste quadro, false aproveita a que está pronta. */
+    sombra: null,
     render(cena) {
       const s = ctx.renderer.shadowMap;
+      if (this.sombra !== null) {
+        const auto = s.autoUpdate;
+        s.autoUpdate = false;
+        s.needsUpdate = this.sombra;
+        ctx.renderer.render(cena, ctx.camera);
+        s.autoUpdate = auto;
+        return;
+      }
       if (!s.autoUpdate) s.needsUpdate = quadro++ % 2 === 0 || cena !== cenaAntes;
       cenaAntes = cena;
       ctx.renderer.render(cena, ctx.camera);

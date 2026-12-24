@@ -183,7 +183,7 @@ export function createDesert(ctx) {
   const v = new THREE.Vector3(), visto = { x: LONGE, z: 0, d: 0, a: 0 };
   function corta(cam) {
     const p = cam.position, [a, , , , , b] = cam.projectionMatrix.elements; // 1/tan de meia largura e de meia altura
-    if (Math.abs(p.x - visto.x) + Math.abs(p.z - visto.z) + Math.abs(p.y - visto.d) < 0.3 && a === visto.a) return;
+    if (Math.abs(p.x - visto.x) + Math.abs(p.z - visto.z) + Math.abs(p.y - visto.d) < 0.3 && a === visto.a) return; // girar também muda a posição
     visto.x = p.x; visto.z = p.z; visto.d = p.y; visto.a = a;
     cam.updateMatrixWorld();
     const sa = Math.hypot(1, a), sb = Math.hypot(1, b);
@@ -261,12 +261,13 @@ export function createDesert(ctx) {
     sol.intensity = a.forca + (b.forca - a.forca) * t;
     escuro.value = h < 12 ? 1 - suave(5.6, 6.6, h) : suave(17.6, 18.8, h);
     // de leste a oeste, sempre um pouco ao sul; o centro da sombra anda em passos de 1 texel para a borda não tremer
-    const g = ((h - 6) / 12) * Math.PI, p = ctx.player.pos, texel = (MEIO * 2) / MAPA;
+    const g = ((h - 6) / 12) * Math.PI, p = ctx.player.pos, texel = (MEIO * 2) / MAPA, olho = ctx.cam?.yaw ?? 0;
     dir.set(Math.cos(g) * 0.8, 0.72 + 0.35 * Math.abs(Math.sin(g)), 0.5).normalize();
     lado.crossVectors(CIMA, dir).normalize();
     alto.crossVectors(dir, lado);
-    const pz = p.z - 2.5, u = Math.round((p.x * lado.x + pz * lado.z) / texel) * texel, v = Math.round((p.x * alto.x + pz * alto.z) / texel) * texel;
-    sol.target.position.set(0, 0, 0).addScaledVector(lado, u).addScaledVector(alto, v).addScaledVector(dir, p.x * dir.x + pz * dir.z);
+    const px = p.x - 2.5 * Math.sin(olho), pz = p.z - 2.5 * Math.cos(olho); // um pouco adiante do jogador, para onde a câmera olha
+    const u = Math.round((px * lado.x + pz * lado.z) / texel) * texel, v = Math.round((px * alto.x + pz * alto.z) / texel) * texel;
+    sol.target.position.set(0, 0, 0).addScaledVector(lado, u).addScaledVector(alto, v).addScaledVector(dir, px * dir.x + pz * dir.z);
     sol.position.copy(sol.target.position).addScaledVector(dir, 24);
   }
 
@@ -375,13 +376,12 @@ function altura(x, z) {
   }
   const e = Math.max(Math.abs(x) - X - 0.2, -z - Z - 0.2, z - Z - 0.3);
   if (e <= 0) return h;
-  const sul = suave(Z - 3, Z + 2, z); // ao sul fica baixo: a câmera está lá
   const crista = 0.5 + 0.5 * Math.sin(x * 0.23 + Math.sin(z * 0.17 + 1) * 1.6 + z * 0.31);
-  return h + suave(0, 6, e) * (1 + 2.1 * crista) * (1 - 0.75 * sul) + suave(6, 16, e) * 1.6 * (1 - sul);
+  return h + suave(0, 6, e) * (1 + 2.1 * crista) + suave(6, 16, e) * 1.6; // dunas nos quatro lados: a câmera gira
 }
 
 function criaChao({ trilhaD, lagoD, tempo }) {
-  const w = 86, d = 72, geo = new THREE.PlaneGeometry(w, d, 112, 94).rotateX(-Math.PI / 2).translate(0, 0, -4);
+  const w = 86, d = 78, geo = new THREE.PlaneGeometry(w, d, 112, 102).rotateX(-Math.PI / 2);
   const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) p.setY(i, altura(p.getX(i), p.getZ(i)));
   geo.computeVertexNormals();
