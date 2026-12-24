@@ -1,14 +1,15 @@
 // Interação: Agir (E) usa o alvo mais próximo (gente, portas, objetos, móveis);
 // Usar (Espaço) usa a ferramenta ou o item na mão, na célula à frente, marcada com um contorno.
-import { Mesh, MeshBasicMaterial, RingGeometry } from 'three';
-import { cellX, cellZ, isGrass, pick, toCell, WATER_Y } from './core.js';
+import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
+import { ARADA, cellX, cellZ, pick, toCell, WATER_Y } from './core.js';
 import { curve } from './material.js';
-import { ITEMS, SHOPS } from './data/items.js';
-import { isBuilding } from './data/buildings.js';
-import { plantName } from './systems.js';
+import { GIRAM, ITEMS } from './data/items.js';
+import { frontOf, isBuilding } from './data/buildings.js';
+import { canShake, isCrop, plantName } from './systems.js';
 import { getDialogue } from './data/dialogues.js';
 
 const NPC_REACH = 1.7;     // m
+const PET_REACH = 3;      // até o meio do bicho: quem diz se ele está perto é fazenda.js (a vaca é comprida)
 const DOOR_REACH = 1.15;
 const OBJ_REACH = 1.6;
 const SEAT_Y = 0.33;       // altura do assento do banco (ver blender/objetos.py)
@@ -17,10 +18,13 @@ const SHAKE = 0.2;         // s de tremida do contorno quando não pode
 const GIFT_REACH = 1.7;    // m até o vizinho que recebe o presente (igual em ui.js)
 const NET_FRONT = 0.9, NET_R = 1.1; // centro e raio do golpe da rede
 const VISIT_R = 4;         // m: chegou à vila
-const REPEATS = ['shovel', 'can']; // segurar Usar repete só estas
+const REPEATS = ['shovel', 'can', 'hoe']; // segurar Usar repete só estas
 const ANIM = { raise: 'build', lower: 'dig', floor: 'build' };
 const SHOVEL_LABEL = { raise: 'Subir', lower: 'Abaixar', floor: 'Trocar piso' };
 const UPROOT = ['bush', 'rock', 'palm', 'pine'];
+const LAST = 0.8;          // m a mais na conta do E: sacudir sem fruta e girar enfeite perdem para gente, bicho, porta e frutas
+// Enfeites que o E gira (o banco serve para sentar, a placa da ilha para editar: esses giram só pelo comando Girar).
+const TURN = { fence: 'cerca', fence_white: 'cerca', parasol: 'guarda-sol', sign: 'placa', porteira: 'porteira', cocho: 'cocho', feno: 'feno', crate: 'caixote' };
 
 // Saudação de quem oferece algo antes da conversa.
 const HELLO = {
@@ -51,9 +55,11 @@ export function createInteract(ctx) {
   let seatFrom = null;     // lugar para onde volta ao levantar do banco
   let inVila = false;
   let shakeT = 0;
+  let rot = 0;             // lado (0..3) do enfeite que está na mão: vale para os próximos também
+  let hoeing = null;       // 'till' | 'untill': o que a enxada começou a fazer. Segurar só repete a mesma coisa, senão desfaria o que acabou de arar
 
-  const outline = makeOutline();
-  ctx.scene.add(outline);
+  const outline = makeOutline(), ghost = makeGhost(ctx);
+  ctx.scene.add(outline, ghost.group);
 
   const seated = () => player.rig.playing === 'sit';
   const fishing = () => !!ctx.fishing?.active;
@@ -61,7 +67,7 @@ export function createInteract(ctx) {
 
   /** Está no meio de algo que não pode ser interrompido? */
   function blocked() {
-    if (talking || ui.isOpen || player.busy || ctx.switching || fishing()) return true;
+    if (talking || ui.isOpen || player.busy || ctx.switching || fishing() || ctx.editor?.ativo) return true;
     if (!player.locked) return false;
     return !(ctx.mode === 'dentro' && seated()); // no sofá, E serve para levantar
   }
@@ -74,26 +80,27 @@ export function createInteract(ctx) {
 
   // ---------- alvo do E ----------
   let best = Infinity;
-  /** Candidato: vence o mais perto, com vantagem para quem está à frente. */
-  function consider(x, z, reach, label, run) {
+  /** Candidato: vence o mais perto, com vantagem para quem está à frente. late: metros a mais, para quem só vale na falta de outro. */
+  function consider(x, z, reach, label, run, late = 0) {
     const dx = x - player.pos.x, dz = z - player.pos.z;
     const d = Math.hypot(dx, dz);
     if (d > reach) return;
     const facing = d < 0.4 ? 1 : (dx * Math.sin(player.rot) + dz * Math.cos(player.rot)) / d;
     if (facing < 0.2) return;
-    const score = d - facing * 0.7;
-    if (score < best) { best = score; target = { label, run }; }
+    const score = d - facing * 0.7 + late;
+    if (score < best) { best = score; target = { label, run, late }; }
   }
 
   function considerObject(o) {
     if (!o || isBuilding(o.type)) return;
     const x = cellX(o.cx), z = cellZ(o.cz);
     if (Math.abs(world.topY(o.cx, o.cz) - player.pos.y) > 0.8) return;
-    const add = (label, run) => consider(x, z, OBJ_REACH, label, run);
-    if (o.type === 'tree') { if (o.stage === 2) add(`Sacudir ${plantName(o)}`, () => shakeTree(o)); }
-    else if (isFlower(o)) { if (o.stage !== 0) add('Colher', () => collect(o)); }
+    const add = (label, run, late) => consider(x, z, OBJ_REACH, label, run, late);
+    if (isFlower(o)) { if (o.stage !== 0) add('Colher', () => collect(o)); } // sacudir a flor é com as mãos livres, em Usar
+    else if (canShake(o)) add(`Sacudir ${plantName(o)}`, () => shakePlant(o), o.fruit > 0 ? 0 : LAST);
     else if (o.type === 'shell') add('Pegar concha', () => collect(o));
-    else if (o.type === 'fence' || o.type === 'fence_white') add('Guardar cerca', () => collect(o));
+    else if (TURN[o.type]) add(`Girar ${TURN[o.type]}`, () => turn(o), LAST);
+    else if (o.type === 'placa_ilha') add('Editar a ilha', editIsland);
     else if (o.type === 'bench') add('Sentar', () => sitOn(o));
     else if (o.type === 'sellbox') add('Abrir a lojinha', () => ctx.shop.open());
     else if (o.type === 'mailbox') add('Ver objetivos', () => ui.goals());
@@ -109,7 +116,19 @@ export function createInteract(ctx) {
     for (const b of world.buildings) considerBuilding(b);
     const [cx, cz] = player.cell();
     for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) considerObject(world.objectAt(x, z));
-    if (!target && state.tool === 'rod' && waterAhead()) target = { label: 'Pescar', run: () => ctx.fishing.use() };
+    considerFarm();
+    if ((!target || target.late) && state.tool === 'rod' && waterAhead()) target = { label: 'Pescar', run: () => ctx.fishing.use() };
+  }
+
+  /** Bicho da fazendinha ao alcance (fazenda.js). Aceita posição em `pos` ou no próprio bicho. */
+  function considerFarm() {
+    const farm = ctx.fazenda, pet = farm?.perto?.(player.pos.x, player.pos.z);
+    if (!pet || !farm.carinho) return;
+    const at = pet.pos ?? pet;
+    consider(at.x, at.z, PET_REACH, 'Fazer carinho', () => {
+      player.lookAt(at.x, at.z);
+      return player.act('pickup', { onHit() { farm.carinho(pet); } });
+    });
   }
 
   /** Tem água a até 3 células na direção do olhar? */
@@ -120,9 +139,11 @@ export function createInteract(ctx) {
     return false;
   }
 
-  function considerBuilding({ obj: { type }, def, door }) {
+  function considerBuilding({ obj, def, door }) {
     if (!def.acao || !door) return;
-    const add = (label, run) => consider(cellX(door.cx), cellZ(door.cz) - 0.5, DOOR_REACH, label, run);
+    const { type } = obj, [fx, fz] = frontOf(obj);
+    const x = cellX(door.cx) - fx * 0.5, z = cellZ(door.cz) - fz * 0.5; // a soleira, entre a calçada e a parede
+    const add = (label, run) => consider(x, z, DOOR_REACH, label, () => { player.lookAt(x - fx, z - fz); return run(); });
     if (def.acao === 'casa') add('Entrar', () => ctx.enterHouse());
     else if (def.acao === 'portal') add('Atravessar o portal', () => ctx.enterRoom(type));
     else if (ctx.rooms.has(type)) add(`${def.nome}: entrar`, () => ctx.enterRoom(type));
@@ -151,16 +172,33 @@ export function createInteract(ctx) {
   }
 
   // ---------- ações do E ----------
-  function shakeTree(o) {
+  function shakePlant(o) {
     player.lookAt(cellX(o.cx), cellZ(o.cz));
     return player.act('shake', {
       onHit() {
-        const tree = world.find(o.id);
-        if (!tree) return;
-        ctx.props.shake(tree.id);
-        ctx.systems.shakeTree(tree);
+        const plant = world.find(o.id);
+        if (!plant) return;
+        ctx.props.shake(plant.id);
+        ctx.systems.shake(plant);
       },
     });
+  }
+
+  /** Dá um quarto de volta no enfeite do chão. */
+  function turn(o) {
+    if (!ctx.systems.girar(o)) return false;
+    ctx.audio.play('girar');
+    return true;
+  }
+
+  /** A plaquinha: some com o contorno e abre o modo edição. */
+  function editIsland() {
+    target = null;
+    ui.prompt(null);
+    outline.visible = false;
+    ghost.hide();
+    ctx.events.emit('visit', { ponto: 'placa' });
+    return ctx.editor?.entra();
   }
 
   function collect(o) {
@@ -180,22 +218,28 @@ export function createInteract(ctx) {
     seatFrom = null;
   }
 
-  /** De costas para a câmera o jogador taparia o vizinho: dá um passinho e fica ao lado dele. */
-  let aside = null; // { x0, z0, x, z, k, done }: passinho em curso, no tempo do jogo
+  /** De costas para a câmera (que gira) o jogador taparia o vizinho: dá um passinho e fica ao lado dele. */
+  let aside = null; // { x0, z0, sx, sz, fx, fz, k, done }: passinho em curso, no tempo do jogo (s = parte de lado, f = parte para a câmera)
   async function stepAside(npc) {
     if (npc.sala) return; // tem um balcão no meio
-    const { pos } = player, dx = pos.x - npc.pos.x, dz = pos.z - npc.pos.z;
-    if (Math.abs(dx) > Math.abs(dz) * 1.2) return;
-    const own = player.cell(), near = dx < 0 ? -1 : 1;
+    const { pos } = player, cam = ctx.camera.position;
+    let ux = cam.x - npc.pos.x, uz = cam.z - npc.pos.z; // u: rumo da câmera; (uz, -ux): direita da tela
+    const len = Math.hypot(ux, uz) || 1;
+    ux /= len; uz /= len;
+    const split = (x, z) => [x * uz - z * ux, x * ux + z * uz]; // [de lado, para a câmera]
+    const [lado, frente] = split(pos.x - npc.pos.x, pos.z - npc.pos.z);
+    if (Math.abs(lado) > Math.abs(frente) * 1.2) return;
+    const own = player.cell(), near = lado < 0 ? -1 : 1;
     const free = (x, z) => {
       const c = [toCell(x), toCell(z)];
       return world.path(...own, ...c, 60) && world.topY(...c) === world.topY(...own)
         && !ctx.npcs.list.some((n) => n !== npc && !n.sala && Math.hypot(n.pos.x - x, n.pos.z - z) < 0.6);
     };
     for (const side of [near, -near]) {
-      const x = npc.pos.x + side * 0.95, z = npc.pos.z + 0.3;
-      if (!free(x, z) || !free(x + side * 0.28, z)) continue;
-      await new Promise((done) => { aside = { x0: pos.x, z0: pos.z, x, z, k: 0, done }; });
+      const x = npc.pos.x + uz * side * 0.95 + ux * 0.3, z = npc.pos.z - ux * side * 0.95 + uz * 0.3;
+      if (!free(x, z) || !free(x + uz * side * 0.28, z - ux * side * 0.28)) continue;
+      const [s, f] = split(x - pos.x, z - pos.z);
+      await new Promise((done) => { aside = { x0: pos.x, z0: pos.z, sx: uz * s, sz: -ux * s, fx: ux * f, fz: uz * f, k: 0, done }; });
       return;
     }
   }
@@ -329,11 +373,29 @@ export function createInteract(ctx) {
   // ---------- ferramentas ----------
   const plantAt = ([cx, cz]) => {
     const o = world.objectAt(cx, cz);
-    return o && isPlant(o) ? o : null;
+    return o && isCrop(o) ? o : null;
   };
 
   /** Item na mão que dá para plantar ou colocar, ou null. */
   const held = () => (state.tool === 'hand' && state.hold && state.inv[state.hold] > 0 ? state.hold : null);
+  /** O que o comando Girar viraria agora: 'mao' (o enfeite que vai para o chão), o objeto à frente, ou null. */
+  function turnable() {
+    if (ctx.mode === 'dentro' || ctx.combate?.armado || seated()) return null;
+    const id = held();
+    if (id) return GIRAM.has(id) ? 'mao' : null;
+    const o = world.objectAt(...player.frontCell());
+    return o && GIRAM.has(o.type) ? o : null;
+  }
+  /** Comando Girar (tecla R e botão na tela): um quarto de volta no enfeite da mão ou no que está à frente. false = nada para girar. */
+  function gira() {
+    if (blocked()) return false;
+    const what = turnable();
+    if (!what) return false;
+    if (what !== 'mao') return turn(what);
+    rot = (rot + 1) % 4;
+    ctx.audio.play('girar');
+    return true;
+  }
 
   /** O que Usar faria agora na célula: { cx, cz, ok, reason, anim, label, hit() } ou null (rede, vara ou nada). */
   function plan() {
@@ -346,6 +408,11 @@ export function createInteract(ctx) {
       const { ok, reason } = world.canEdit(op, cx, cz, occupied(), kind);
       return { cx, cz, ok, reason, anim: ANIM[op], hit: () => world.edit(op, cx, cz, occupied(), kind) };
     }
+    if (tool === 'hoe') {
+      const op = world.kind(cx, cz) === ARADA && world.h(cx, cz) > 0 ? 'untill' : 'till';
+      const { ok, reason } = world.canEdit(op, cx, cz, occupied());
+      return { cx, cz, ok, reason, op, anim: 'hoe', label: op === 'till' ? 'Arar a terra' : 'Desfazer a terra', hit: () => world.edit(op, cx, cz, occupied()) };
+    }
     if (tool === 'can') {
       const o = plantAt(front) ?? plantAt(player.cell());
       const reason = !o ? 'Nenhuma planta aqui.' : o.watered ? 'Já está regada.' : '';
@@ -357,18 +424,16 @@ export function createInteract(ctx) {
     if (tool !== 'hand') return null;
     const id = held();
     if (id) {
-      let reason = '';
-      if (!world.canPlace(cx, cz)) reason = world.h(cx, cz) === 0 ? 'Na água não dá.' : 'Não cabe aqui.';
-      else if (occupied().some((c) => c[0] === cx && c[1] === cz)) reason = 'Tem alguém aí.';
-      else if (ITEMS[id].planta && !isGrass(world.kind(cx, cz))) reason = 'Plantas só crescem na grama.';
-      return { cx, cz, ok: !reason, reason, anim: 'plant', hit: () => ctx.systems.plant(id, cx, cz) };
+      const { ok, reason } = ctx.systems.canPlant(id, cx, cz), side = GIRAM.has(id) ? rot : 0;
+      return { cx, cz, ok, reason, anim: 'plant', ghost: ITEMS[id].coloca ? id : null, rot: side, hit: () => ctx.systems.plant(id, cx, cz, side) };
     }
-    // Mão vazia: guarda enfeites; arranca planta, arbusto e pedra.
+    // Mão vazia: guarda enfeites; sacode flor aberta (colher é o E); arranca planta, arbusto e pedra; muda volta para a mochila.
     const o = world.objectAt(cx, cz);
     if (!o) return null;
     if (isDecor(o)) return { cx, cz, ok: true, reason: '', anim: 'pickup', label: 'Guardar', hit() { ctx.systems.collect(o); } };
+    if (isFlower(o) && canShake(o)) return { cx, cz, ok: true, reason: '', anim: 'shake', label: 'Sacudir', hit() { ctx.props.shake(o.id); ctx.systems.shake(o); } };
     if (isPlant(o) || UPROOT.includes(o.type)) {
-      return { cx, cz, ok: true, reason: '', anim: 'pickup', label: 'Arrancar', hit() { ctx.systems.uproot(o); } };
+      return { cx, cz, ok: true, reason: '', anim: 'pickup', label: o.stage === 1 && (o.muda || (isCrop(o) && !isPlant(o))) ? 'Guardar muda' : 'Arrancar', hit() { ctx.systems.uproot(o); } };
     }
     return null;
   }
@@ -401,6 +466,7 @@ export function createInteract(ctx) {
   }
 
   function start(p) {
+    hoeing = p.op ?? null;
     player.act(p.anim, {
       onHit() {
         const r = p.hit(); // reavalia tudo no impacto: alguém pode ter entrado na célula
@@ -417,6 +483,7 @@ export function createInteract(ctx) {
     if (state.tool === 'shovel') return SHOVEL_LABEL[state.shovel] ?? 'Usar';
     if (state.tool === 'can') return 'Regar';
     if (state.tool === 'net') return 'Capturar';
+    if (state.tool === 'hoe') return plan().label;
     if (state.tool === 'rod') return 'Pescar';
     const id = held();
     if (id) return ITEMS[id].planta ? `Plantar ${ITEMS[id].nasce}` : `Colocar ${ITEMS[id].nome.toLowerCase()}`;
@@ -439,8 +506,9 @@ export function createInteract(ctx) {
     if (aside) { // em arco, para não atravessar o vizinho
       const a = aside;
       a.k = Math.min(1, a.k + dt / 0.24);
-      player.pos.x = a.x0 + (a.x - a.x0) * Math.sin(a.k * Math.PI / 2);
-      player.pos.z = a.z0 + (a.z - a.z0) * (1 - Math.cos(a.k * Math.PI / 2));
+      const s = Math.sin(a.k * Math.PI / 2), f = 1 - Math.cos(a.k * Math.PI / 2);
+      player.pos.x = a.x0 + a.sx * s + a.fx * f;
+      player.pos.z = a.z0 + a.sz * s + a.fz * f;
       if (a.k === 1) { aside = null; a.done(); }
     }
     shakeT = Math.max(0, shakeT - dt);
@@ -450,19 +518,22 @@ export function createInteract(ctx) {
     else findTarget();
     ui.prompt(target?.label ?? null);
 
-    const canUse = ctx.mode === 'fora' && !ui.isOpen && !talking && !ctx.switching && !seated() && !fishing();
-    if (!canUse) { outline.visible = false; return; }
+    const canUse = ctx.mode === 'fora' && !ui.isOpen && !talking && !ctx.switching && !seated() && !fishing() && !ctx.editor?.ativo;
+    if (!canUse) { outline.visible = false; ghost.hide(); return; }
     if (player.busy && shakeT === 0) return; // durante o golpe o contorno fica onde está
     const p = plan();
     outline.visible = !!p;
+    if (!p?.ghost) ghost.hide();
     if (!p) return;
 
     // Segurar Espaço repete, só enquanto der certo (sem encher a tela de avisos).
-    if (ctx.input.use && !busy && p.ok && REPEATS.includes(state.tool)) start(p);
+    if (ctx.input.use && !busy && p.ok && REPEATS.includes(state.tool) && (!p.op || !hoeing || p.op === hoeing)) start(p);
+    else if (!ctx.input.use) hoeing = null;
 
     const wobble = shakeT > 0 ? Math.sin(shakeT * 70) * 0.06 : 0;
     outline.position.set(cellX(p.cx) + wobble, Math.max(world.topY(p.cx, p.cz), WATER_Y + 0.03) + 0.04, cellZ(p.cz));
     outline.material.color.set(p.ok && shakeT === 0 ? COLOR_OK : COLOR_NO);
+    if (p.ghost) ghost.show(p.ghost, outline.position, world.topY(p.cx, p.cz), p.rot * Math.PI / 2, p.ok);
   }
 
   function act() {
@@ -472,7 +543,41 @@ export function createInteract(ctx) {
     target?.run();
   }
 
-  return { update, act, useTool, useItem, giftFor, get usingLabel() { return usingLabel(); } };
+  return {
+    update, act, useTool, useItem, giftFor, get usingLabel() { return usingLabel(); },
+    /** Girar enfeite: `gira()` devolve se girou; `podeGirar` diz se o botão deve aparecer; `rotAtual` = lado (0..3) de quem seria girado. */
+    gira,
+    get podeGirar() { return !talking && !!turnable(); },
+    get rotAtual() { const what = turnable(); return what && what !== 'mao' ? what.rot ?? 0 : rot; },
+  };
+}
+
+/** Prévia do enfeite que está na mão: o próprio modelo, meio transparente, já virado para o lado certo. */
+function makeGhost(ctx) {
+  const group = new Group(), cache = new Map();
+  const mat = curve(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false }));
+  let shown = null;
+  group.visible = false;
+  return {
+    group,
+    hide() { group.visible = false; },
+    show(type, at, y, yaw, ok) {
+      if (shown !== type) {
+        shown = type;
+        if (!cache.has(type)) {
+          const mesh = ctx.assets.has(type) ? new Mesh(ctx.assets.geo(type), mat) : null;
+          if (mesh) { mesh.renderOrder = 4; mesh.frustumCulled = false; }
+          cache.set(type, mesh);
+        }
+        group.clear();
+        if (cache.get(type)) group.add(cache.get(type));
+      }
+      group.visible = true;
+      group.position.set(at.x, y, at.z);
+      group.rotation.y = yaw;
+      mat.color.set(ok ? '#ffffff' : COLOR_NO);
+    },
+  };
 }
 
 /** Moldura quadrada deitada no chão, do tamanho da célula. */

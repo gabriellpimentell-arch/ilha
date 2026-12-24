@@ -1,8 +1,9 @@
 // Regras do jogo: tempo, plantas, coleta, inventário, moedas, amizade, efeitos, álbum e sorteio de peixes.
 // Lógica pura, sem THREE nem DOM (roda em Node com um mundo falso).
 import { ARADA, N, KINDS, cellX, cellZ, clamp, isGrass } from './core.js';
-import { ITEMS, PRIZES, TIPOS } from './data/items.js';
+import { GIRAM, ITEMS, PRIZES, TIPOS } from './data/items.js';
 import { MELHORIAS } from './data/vila.js';
+import { WILD } from './world.js';
 
 /** Todos os números das regras ficam aqui. */
 export const RULES = {
@@ -10,10 +11,12 @@ export const RULES = {
   wakeHour: 7,
   nightStart: 18,
   nightEnd: 6,
-  treeAdult: 2, // estágio final da árvore
+  treeAdult: 2, // estágio final da árvore, do pinheiro, do coqueiro e do arbusto
   flowerAdult: 1, // estágio final da flor
   maxFruit: 3,
   seedChance: 0.5, // chance de semente ao colher uma flor
+  mudaChance: 0.25, // chance de cair muda (ou semente, na flor) ao sacudir: uma tentativa por planta por dia
+  aradaGrow: 1, // estágios por dia que a terra arada dá sozinha; a rega soma mais um, como na grama
   maxShells: 8,
   shellFromSea: 2, // conchas só a até tantas células do mar
   shellEveryHours: 3, // além de completar no dia novo
@@ -27,8 +30,8 @@ export const RULES = {
 
 const DAY = 24 * 60;
 const isSand = (k) => KINDS[k]?.som === 'areia' && KINDS[k].id.startsWith('areia'); // areia e areia rosa
-const STATS = ['frutas', 'conchas', 'plantadas', 'regadas', 'terraUp', 'terraDown', 'conversas', 'peixes', 'bichos', 'presentes'];
-const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod'];
+const STATS = ['frutas', 'conchas', 'plantadas', 'regadas', 'terraUp', 'terraDown', 'conversas', 'peixes', 'bichos', 'presentes', 'aradas'];
+const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod', 'hoe'];
 const SHOVEL = ['raise', 'lower', 'floor'];
 const BUFFS = {
   correr: { on: 'Que energia! Você corre mais rápido.', off: 'A energia extra acabou.' },
@@ -41,21 +44,32 @@ const UPROOT = ['bush', 'rock', 'palm', 'pine']; // enfeites da natureza que dá
 const int = (v) => (Number.isFinite(v) ? Math.trunc(v) : 0);
 const isFlower = (type) => typeof type === 'string' && type.startsWith('flower_');
 const isPlant = (type) => type === 'tree' || isFlower(type);
-const adultStage = (type) => (type === 'tree' ? RULES.treeAdult : RULES.flowerAdult);
+const adultStage = (type) => (isFlower(type) ? RULES.flowerAdult : RULES.treeAdult);
 // Planta sem estágio definido é tratada como adulta.
 const stageOf = (obj) => (Number.isFinite(obj.stage) ? obj.stage : adultStage(obj.type));
 const isAdult = (obj) => stageOf(obj) >= adultStage(obj.type);
+/** Cresce e bebe água? Pinheiro, coqueiro e arbusto só contam enquanto são mudas (com `stage`). */
+export const isCrop = (obj) => !!obj && (isPlant(obj.type) || (WILD.has(obj.type) && Number.isFinite(obj.stage)));
+/** Dá para sacudir? Árvore, pinheiro, coqueiro e arbusto adultos, e flor aberta. */
+export const canShake = (obj) => !!obj && (isPlant(obj.type) || WILD.has(obj.type)) && isAdult(obj);
 /** Vai para a mão (state.hold) e depois para o chão. */
 const holdable = (item) => !!(item?.planta || item?.coloca);
 const inAlbum = (item) => item?.tipo === 'peixe' || item?.tipo === 'bicho';
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // Árvore de fruta: item que ela dá -> semente. Árvore sem `fruta`, ou com uma que não existe, é macieira.
-const TREE_SEEDS = new Map(Object.keys(ITEMS).filter((id) => ITEMS[id].planta === 'tree').map((id) => [ITEMS[id].fruta ?? 'fruit', id]));
+const TREE_SEEDS = new Map(Object.keys(ITEMS).filter((id) => ITEMS[id].planta === 'tree' && !ITEMS[id].muda).map((id) => [ITEMS[id].fruta ?? 'fruit', id]));
+// Mudas: fruta (árvore) ou tipo (pinheiro, coqueiro, arbusto) -> item.
+const MUDAS = new Map(Object.keys(ITEMS).filter((id) => ITEMS[id].muda).map((id) => [ITEMS[id].planta === 'tree' ? ITEMS[id].fruta ?? 'fruit' : ITEMS[id].planta, id]));
 /** Item que a árvore dá. */
 export const fruitOf = (obj) => (TREE_SEEDS.has(obj?.fruta) ? obj.fruta : 'fruit');
-/** Semente que faz nascer esta planta, ou undefined. */
-export const seedOf = (obj) => (obj.type === 'tree' ? TREE_SEEDS.get(fruitOf(obj)) : Object.keys(ITEMS).find((id) => ITEMS[id].planta === obj.type));
+/** Muda desta árvore, pinheiro, coqueiro ou arbusto, ou undefined. */
+export const mudaOf = (obj) => MUDAS.get(obj.type === 'tree' ? fruitOf(obj) : obj.type);
+/** Item que volta para a mochila ao tirar esta planta: o mesmo que a fez nascer (`muda: true` marca a árvore que veio de muda). undefined = nenhum. */
+export function seedOf(obj) {
+  if (obj.type === 'tree') return obj.muda ? mudaOf(obj) : TREE_SEEDS.get(fruitOf(obj));
+  return WILD.has(obj.type) ? mudaOf(obj) : Object.keys(ITEMS).find((id) => ITEMS[id].planta === obj.type);
+}
 /** Nome da planta: 'laranjeira', 'flor vermelha'. */
 export const plantName = (obj) => ITEMS[seedOf(obj)]?.nasce ?? 'planta';
 /** '1 laranja', '3 laranjas' (n = 0 dá só o plural). */
@@ -63,6 +77,8 @@ export function fruitText(id, n) {
   const nome = ITEMS[id].nome.toLowerCase();
   return n === 1 ? `1 ${nome}` : `${n ? `${n} ` : ''}${nome}s`;
 }
+/** '1 muda de pinheiro', '1 semente de flor azul'. */
+const oneOf = (id) => `1 ${ITEMS[id].nome.toLowerCase()}`;
 /** A hora h está em [ini, fim)? O intervalo pode virar a meia-noite. */
 const inHours = (range, h) => !range || (range[0] <= range[1] ? h >= range[0] && h < range[1] : h >= range[0] || h < range[1]);
 const itemDef = (id) => (Object.hasOwn(ITEMS, id) ? ITEMS[id] : null);
@@ -87,7 +103,7 @@ export function createSystems(ctx) {
 
   if (!TOOLS.includes(state.tool)) state.tool = 'hand';
   if (!SHOVEL.includes(state.shovel)) state.shovel = 'raise';
-  if (!KINDS[state.floor]) state.floor = 2;
+  if (!KINDS[state.floor] || KINDS[state.floor].oculto) state.floor = 2;
   if (!holdable(itemDef(state.hold)) || !(state.inv[state.hold] > 0)) state.hold = null;
   for (const k of ['room', 'album', 'prizes', 'buff', 'talkedDay', 'vila', 'deserto']) if (!isObj(state[k])) state[k] = {};
   for (const id of Object.keys(state.album)) {
@@ -105,11 +121,12 @@ export function createSystems(ctx) {
 
   // ---------- contadores ----------
   const count = (key, n = 1) => { state.stats[key] = int(state.stats[key]) + n; };
-  events.on('plant', ({ obj }) => { if (isPlant(obj?.type)) count('plantadas'); });
+  events.on('plant', ({ obj }) => { if (isCrop(obj)) count('plantadas'); });
   events.on('water', () => count('regadas'));
   events.on('terrain', ({ op }) => {
     if (op === 'raise') count('terraUp');
     else if (op === 'lower') count('terraDown');
+    else if (op === 'till') count('aradas');
   });
   events.on('talk', () => count('conversas'));
   events.on('gift', () => count('presentes'));
@@ -236,13 +253,13 @@ export function createSystems(ctx) {
   /** Aduba a planta à frente (ou embaixo) do jogador; devolve o motivo se não der. */
   function fertilize() {
     if (ctx.mode === 'dentro') return 'O adubo é para as plantas lá de fora.';
-    const plants = [ctx.player.frontCell(), ctx.player.cell()].map((c) => world.objectAt(c[0], c[1])).filter((o) => o && isPlant(o.type));
+    const plants = [ctx.player.frontCell(), ctx.player.cell()].map((c) => world.objectAt(c[0], c[1])).filter(isCrop);
     if (!plants.length) return 'Fique de frente para uma planta.';
     const obj = plants.find((o) => !isAdult(o));
     if (!obj) return 'Essa planta já cresceu tudo.';
     if (obj.type === 'tree' && occupied(obj.cx, obj.cz)) return 'Tem alguém em cima da muda.';
     takeItem('med_adubo', 1);
-    obj.stage = stageOf(obj) + 1;
+    grow(obj, 1);
     world.change(obj);
     toast('A planta deu uma esticada!');
     return '';
@@ -302,7 +319,7 @@ export function createSystems(ctx) {
     state.vila[id] = true; // marca antes: nenhum evento em cascata entrega de novo
     for (const obra of m.obras) {
       for (const o of world.erect(obra).saiu) { // o que o jogador tinha posto ali volta para a mochila
-        const back = itemDef(o.type)?.coloca || o.type === 'shell' ? o.type : isPlant(o.type) ? seedOf(o) : null;
+        const back = itemDef(o.type)?.coloca || o.type === 'shell' ? o.type : seedOf(o);
         if (back) addItem(back, 1);
       }
     }
@@ -335,33 +352,42 @@ export function createSystems(ctx) {
   /** Versão atual do objeto, ou null se já saiu do mundo. */
   const live = (obj) => (obj ? world.find(obj.id) ?? null : null);
 
-  function plant(itemId, cx, cz) {
+  /** Este item pode ser plantado (ou posto) nesta célula agora? Não muda nada: { ok, reason }. */
+  function canPlant(itemId, cx, cz) {
     const item = itemDef(itemId);
-    const type = item?.planta || (item?.coloca ? itemId : null);
     const no = (reason) => ({ ok: false, reason });
-    if (!type) return no('Isso não dá para plantar.');
+    if (!holdable(item)) return no('Isso não dá para plantar.');
     if (!(state.inv[itemId] > 0)) return no('Você não tem mais disso.');
-    if (!world.canPlace(cx, cz)) return no('Não cabe aqui.');
+    if (!world.canPlace(cx, cz)) return no(world.h(cx, cz) === 0 ? 'Na água não dá.' : 'Não cabe aqui.');
     if (occupied(cx, cz)) return no('Tem alguém aí.');
-    const grows = isPlant(type);
-    if (grows && !isGrass(world.kind(cx, cz)) && world.kind(cx, cz) !== ARADA) return no('Plantas só crescem na grama ou na terra arada.');
-    if (!takeItem(itemId, 1)) return no('Você não tem mais disso.');
+    const kind = world.kind(cx, cz);
+    if (item.planta && !isGrass(kind) && kind !== ARADA && !(item.areia && isSand(kind))) return no('Plantas só crescem na grama ou na terra arada.');
+    return { ok: true, reason: '' };
+  }
 
-    const data = { type, cx, cz, rot: 0, day: state.day };
-    if (grows) Object.assign(data, { stage: 0, watered: false });
+  /** Planta a semente ou a muda, ou põe o enfeite virado para `rot` (0..3). */
+  function plant(itemId, cx, cz, rot = 0) {
+    const r = canPlant(itemId, cx, cz);
+    if (!r.ok) return r;
+    const item = itemDef(itemId), type = item.planta || itemId;
+    takeItem(itemId, 1);
+
+    const data = { type, cx, cz, rot: item.planta ? 0 : int(rot), day: state.day };
+    if (item.planta) Object.assign(data, { stage: item.muda ? 1 : 0, watered: false });
+    if (item.muda && type === 'tree') data.muda = true; // tirada do chão, volta a ser muda
     if (type === 'tree') {
       data.fruit = 0;
       const fruta = fruitOf(item);
       if (fruta !== 'fruit') data.fruta = fruta; // macieira fica sem o campo, como sempre
     }
     const obj = world.add(data) ?? data;
-    events.emit('plant', { obj });
+    events.emit('plant', { obj, item: itemId });
     return { ok: true, reason: '', obj };
   }
 
   function water(target) {
     const obj = live(target);
-    if (!obj || !isPlant(obj.type)) return false;
+    if (!isCrop(obj)) return false;
     if (obj.watered) {
       toast('Já está regada.');
       return false;
@@ -372,26 +398,37 @@ export function createSystems(ctx) {
     return true;
   }
 
-  /** Solta as frutas para o inventário; devolve quantas caíram. */
-  function shakeTree(target) {
+  /**
+   * Sacode árvore, pinheiro, coqueiro, arbusto ou flor aberta: caem as frutas e, às vezes, uma muda (na flor, uma semente).
+   * A sorte da muda é tentada uma vez por planta por dia (`obj.sacudida` = dia). Devolve quantas frutas caíram.
+   */
+  function shake(target) {
     const obj = live(target);
-    if (!obj || obj.type !== 'tree') return 0;
+    if (!obj || !(isPlant(obj.type) || WILD.has(obj.type))) return 0;
     if (!isAdult(obj)) {
       toast('Ainda está crescendo.');
       return 0;
     }
-    const fruta = fruitOf(obj);
-    const n = clamp(int(obj.fruit), 0, RULES.maxFruit);
-    if (n === 0) {
-      toast(`Sem ${fruitText(fruta, 0)} hoje.`);
+    const tree = obj.type === 'tree', fruta = tree ? fruitOf(obj) : null;
+    const n = tree ? clamp(int(obj.fruit), 0, RULES.maxFruit) : 0;
+    const tenta = obj.sacudida !== state.day;
+    const muda = tenta && Math.random() < RULES.mudaChance ? mudaOf(obj) ?? seedOf(obj) : null;
+    if (!n && !tenta) {
+      toast(tree ? `Sem ${fruitText(fruta, 0)} por hoje.` : 'Por hoje caiu tudo. Tente amanhã!');
       return 0;
     }
-    obj.fruit = 0;
-    world.change(obj);
-    events.emit('shake', { obj, fruta });
-    gather(fruta, n, obj.cx, obj.cz, 1.1);
-    count('frutas', n);
-    toast(`+${fruitText(fruta, n)}`);
+    obj.sacudida = state.day;
+    obj.fruit = tree ? 0 : obj.fruit;
+    if (n) world.change(obj);
+    else ctx.save?.mark(); // nada muda no desenho
+    events.emit('shake', n ? { obj, fruta } : { obj });
+    if (n) {
+      gather(fruta, n, obj.cx, obj.cz, 1.1);
+      count('frutas', n);
+    }
+    if (muda) gather(muda, 1, obj.cx, obj.cz, isFlower(obj.type) ? 0.5 : 1.1);
+    const got = [n && fruitText(fruta, n), muda && oneOf(muda)].filter(Boolean).join(' e ');
+    toast(got ? `+${got}` : tree ? `Sem ${fruitText(fruta, 0)} hoje.` : 'Só balançou, não caiu nada.');
     return n;
   }
 
@@ -428,13 +465,13 @@ export function createSystems(ctx) {
     return false;
   }
 
-  /** Arranca planta, arbusto ou pedra: nenhuma célula fica presa para sempre. Planta devolve a semente. */
+  /** Arranca planta, arbusto ou pedra: nenhuma célula fica presa para sempre. Planta devolve a semente ou a muda. */
   function uproot(target) {
     const obj = live(target);
     if (!obj) return false;
     if (isFlower(obj.type) && isAdult(obj)) return collect(obj);
     if (!isPlant(obj.type) && !UPROOT.includes(obj.type)) return false;
-    const seed = isPlant(obj.type) ? seedOf(obj) : null, fruta = fruitOf(obj);
+    const seed = seedOf(obj), fruta = fruitOf(obj);
     const fruit = obj.type === 'tree' && isAdult(obj) ? clamp(int(obj.fruit), 0, RULES.maxFruit) : 0;
     world.remove(obj.id);
     if (fruit) {
@@ -442,7 +479,16 @@ export function createSystems(ctx) {
       count('frutas', fruit);
     }
     if (seed) gather(seed, 1, obj.cx, obj.cz);
-    toast(seed ? `Guardou ${fruit ? `${fruitText(fruta, fruit)} e ` : ''}1 semente de ${plantName(obj)}` : 'Espaço livre!');
+    toast(seed ? `Guardou ${fruit ? `${fruitText(fruta, fruit)} e ` : ''}${oneOf(seed)}` : 'Espaço livre!');
+    return true;
+  }
+
+  /** Dá um quarto de volta num enfeite com lado que já está no chão; true se girou. */
+  function girar(target) {
+    const obj = live(target);
+    if (!obj || !GIRAM.has(obj.type)) return false;
+    obj.rot = (int(obj.rot) + 1) % 4;
+    world.change(obj);
     return true;
   }
 
@@ -489,21 +535,34 @@ export function createSystems(ctx) {
     }
   }
 
-  // ---------- tempo ----------
-  function growAll() {
+  // ---------- crescer e chover ----------
+  /** Avança n estágios. Pinheiro, coqueiro e arbusto adultos perdem o campo `stage`. */
+  function grow(obj, n) {
+    obj.stage = Math.min(adultStage(obj.type), stageOf(obj) + n);
+    if (!WILD.has(obj.type) || !isAdult(obj)) return;
+    delete obj.stage;
+    delete obj.watered;
+  }
+
+  /**
+   * Na grama, cresce 1 estágio por dia quem foi regado. Na terra arada cresce sozinho, e o dobro se regado.
+   * acorda = true: madrugada dormida. O dia já tinha virado, então só vale a rega (nem fruta nova, nem o empurrão da terra arada).
+   */
+  function growAll(acorda = false) {
     let grown = 0;
     for (const obj of [...world.objects]) {
-      if (!isPlant(obj.type)) continue;
+      if (!isCrop(obj)) continue;
       let changed = false;
+      const steps = (obj.watered ? 1 : 0) + (!acorda && world.kind(obj.cx, obj.cz) === ARADA ? RULES.aradaGrow : 0);
       if (isAdult(obj)) {
-        if (obj.type === 'tree' && int(obj.fruit) < RULES.maxFruit) {
+        if (!acorda && obj.type === 'tree' && int(obj.fruit) < RULES.maxFruit) {
           obj.fruit = RULES.maxFruit;
           changed = true;
         }
-      } else if (obj.watered) {
+      } else if (steps) {
         // A muda bloqueia a passagem: não cresce em cima de alguém (segue regada para amanhã).
-        if (obj.type === 'tree' && occupied(obj.cx, obj.cz)) continue;
-        obj.stage = stageOf(obj) + 1;
+        if (!isFlower(obj.type) && occupied(obj.cx, obj.cz)) continue;
+        grow(obj, steps);
         grown++;
         changed = true;
       }
@@ -516,6 +575,26 @@ export function createSystems(ctx) {
     return grown;
   }
 
+  let nextRain = 0, rainTold = false;
+  /** Chuva (neve não) rega toda planta que ainda cresce, uma olhada por segundo. Não conta como rega do jogador. */
+  function rain(dt) {
+    const t = ctx.tempo;
+    if (t?.clima !== 'chuva' || t.neve) { rainTold = false; nextRain = 0; return; }
+    if ((nextRain -= dt) > 0) return;
+    nextRain = 1;
+    let n = 0;
+    for (const obj of [...world.objects]) {
+      if (!isCrop(obj) || isAdult(obj) || obj.watered) continue;
+      obj.watered = true;
+      world.change(obj);
+      n++;
+    }
+    if (!n || rainTold) return;
+    rainTold = true;
+    toast('A chuva está regando as plantas!');
+  }
+
+  // ---------- tempo ----------
   /** Único lugar onde o dia vira: meia-noite e cama passam por aqui, uma vez cada. */
   function newDay(minutes) {
     state.day += 1;
@@ -543,6 +622,7 @@ export function createSystems(ctx) {
       events.emit('hour', { hour });
     }
     state.minutes = total % DAY;
+    rain(dt);
   }
 
   /** Dorme até as próximas 7h. Depois da meia-noite o dia já virou: só avança o relógio. */
@@ -551,7 +631,7 @@ export function createSystems(ctx) {
     passBuffs((wake - state.minutes + DAY) % DAY || DAY);
     if (state.minutes < wake) {
       state.minutes = wake;
-      const grown = growAll(); // o que foi regado de madrugada também cresce
+      const grown = growAll(true); // o que foi regado de madrugada também cresce
       events.emit('hour', { hour: RULES.wakeHour });
       if (grown > 0) toast(grown === 1 ? 'Uma planta cresceu!' : `${grown} plantas cresceram!`);
     } else newDay(wake);
@@ -567,8 +647,8 @@ export function createSystems(ctx) {
   const isNight = () => hour() >= RULES.nightStart || hour() < RULES.nightEnd;
 
   return {
-    update, hour, clock, isNight, addFriend, water, plant, sleep,
-    collect, uproot, shakeTree, addItem, takeItem, addCoins,
+    update, hour, clock, isNight, addFriend, water, canPlant, plant, sleep,
+    collect, uproot, shake, shakeTree: shake, girar, addItem, takeItem, addCoins,
     buff, useItem, healing, melhorias, entregar, addCatch, album, catalog, species, claimPrizes, pickFish,
   };
 }
