@@ -842,6 +842,73 @@ const CENARIOS = {
   tablet: () => telas({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '16-tablet'),
   celular_pequeno: () => telas({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '17-pequeno'),
 
+  /** Regras da luta: o robô joga pelas teclas (tests/robo-deserto.js). */
+  async combate() {
+    const j = await abrir();
+    const r = await j.js((src) => new Function('c', 'passo', `return (async () => {${src}\n})()`)(__jogo, __passo), fs.readFileSync(path.join(__dirname, 'robo-deserto.js'), 'utf8'));
+    const ruins = r.split('\n').filter((l) => l.startsWith('FALHA'));
+    deve(!ruins.length && r.endsWith('TUDO CERTO'), ruins.join('; ') || r.slice(-200));
+    j.nota = `${r.split('\n').length - 1} regras`;
+    return j;
+  },
+
+  /** Do portal da vila ao presente, e do presente à praça enfeitada, com o jogo recarregado no fim. */
+  async portal() {
+    const j = await abrir({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+    deve(!(await j.vis('#coracoes')) && !(await j.vis('#btDefender')), 'corações ou Defender aparecem na vila');
+    await j.js(() => { const { door } = __jogo.world.building('portal'); __jogo.state.minutes = 600; T.ir(door.cx, door.cz, Math.PI); });
+    await j.passo(0.5);
+    await j.foto('20-portal-vila');
+    const dica = await j.js(() => document.getElementById('dicaTexto').textContent);
+    await j.page.locator('#btAgir').tap();
+    deve(await j.ate((c) => c.mode === 'dentro' && !c.switching, 4) >= 0, `o portal não abriu (dica: "${dica}")`);
+    await j.passo(1);
+    for (const id of ['#coracoes', '#btUsar', '#btDefender']) deve(await j.vis(id), `${id} não aparece no deserto`);
+    const tela = await j.js(() => T.conferirTela(['#relogio', '#coracoes', '#btUsar', '#btAgir', '#btDefender']));
+    deve(!tela.length, tela.join('; '));
+    await j.foto('21-deserto');
+    // presente do Espinhudo
+    const antes = await j.js(() => __jogo.state.inv.flor_cacto || 0);
+    await j.js(async () => {
+      const c = __jogo, m = c.combate.monstros.lista.find((o) => o.tipo === 'mob_cacto');
+      const sorteio = Math.random;
+      Math.random = () => 0.1; // o presente é sorteado: aqui ele vem
+      for (let i = 0; i < 40 && m.estado !== 'tchau' && m.estado !== 'fora'; i++) {
+        c.player.teleport(m.x, m.z + 0.9, Math.PI); c.combate.atacar(); await __passo(0.2); c.combate.soltar(); await __passo(0.3);
+      }
+      Math.random = sorteio;
+      await __passo(1.5);
+      const q = { x: m.x, z: m.z };
+      for (let a = 0; a < 6.3; a += 0.5) { c.player.teleport(q.x + Math.sin(a) * 0.7, q.z + Math.cos(a) * 0.7, 0); await __passo(0.25); }
+    });
+    const flores = await j.js(() => __jogo.state.inv.flor_cacto || 0);
+    deve(flores > antes, 'o Espinhudo não deu a flor');
+    // volta e entrega ao prefeito
+    await j.js(() => { const { exit } = __jogo.interior; __jogo.player.teleport(exit.x, exit.z, 0); });
+    await j.agir();
+    deve(await j.ate((c) => c.mode === 'fora' && !c.switching, 4) >= 0, 'não voltou à vila');
+    deve(!(await j.vis('#coracoes')), 'os corações ficaram na vila');
+    await j.js(() => { const c = __jogo; c.state.inv.flor_cacto = 3; c.shop.sellAll?.(); c.state.minutes = 600; });
+    deve(await j.js(() => __jogo.state.inv.flor_cacto) === 3, '"vender tudo" levou as flores do prefeito');
+    await j.passo(1);
+    await j.entrar('townhall');
+    await j.agir();
+    if (await j.vis('#conversa')) await j.conversar(/Melhorar/);
+    await j.passo(0.3);
+    deve(await j.titulo() === 'Melhorar a vila', `abriu "${await j.titulo()}"`);
+    await j.foto('22-melhorias');
+    await j.botao('Entregar');
+    await j.passo(0.5);
+    deve(await j.js(() => __jogo.state.vila.canteiro && !__jogo.state.inv.flor_cacto), 'a entrega não valeu');
+    await j.recarregar();
+    deve(await j.js(() => __jogo.world.objects ? [...(__jogo.world.objects.values?.() ?? __jogo.world.objects)].filter((o) => o.type === 'vila_canteiro').length === 2 : __jogo.world.objectAt(38, 25)?.type === 'vila_canteiro'), 'os canteiros sumiram ao recarregar');
+    await j.js(() => { T.ir(41, 31, Math.PI); });
+    await j.passo(0.5);
+    await j.foto('23-praca');
+    await j.livre('na praça');
+    return j;
+  },
+
   async menu() {
     const j = await abrir({ url: '&menu' });
     const nomes = () => j.page.locator('#inicio button:visible').allTextContents();

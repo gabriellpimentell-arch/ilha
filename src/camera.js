@@ -73,7 +73,7 @@ export function createCam(ctx) {
       if (mode === 'dentro') { // na beirada do deserto a câmera para antes e mostra menos duna
         const { x: rx, z: rz } = ctx.interior.size;
         target.x = clamp(target.x, 5 - rx, rx - 5);
-        target.z = clamp(target.z, 3 - rz, rz - 3);
+        target.z = clamp(target.z, 3 - rz, rz - 6); // na chegada, mostra o caminho e não a duna de trás
       }
     }
     if (focusOn) {
