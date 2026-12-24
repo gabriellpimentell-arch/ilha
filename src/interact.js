@@ -63,7 +63,7 @@ export function createInteract(ctx) {
 
   const seated = () => player.rig.playing === 'sit';
   const fishing = () => !!ctx.fishing?.active;
-  const occupied = () => [player.cell(), ...ctx.npcs.cells()];
+  const occupied = () => [player.cell(), ...ctx.npcs.cells(), ...(ctx.fazenda.cells?.() ?? [])];
 
   /** Está no meio de algo que não pode ser interrompido? */
   function blocked() {

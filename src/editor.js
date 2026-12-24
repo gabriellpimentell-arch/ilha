@@ -839,6 +839,7 @@ export function createEditor(ctx) {
       if (c) ctx.player.teleport(cellX(c.cx), cellZ(c.cz), 0);
       ctx.cam.edicao(false);
       ctx.npcs.volta?.();
+      ctx.fazenda.volta?.();
       ctx.save?.mark?.();
     });
   }
