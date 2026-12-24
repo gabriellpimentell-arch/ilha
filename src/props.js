@@ -515,10 +515,12 @@ export function createProps(ctx) {
   }
 
   // ---------- quem tapa o jogador ----------
-  const tall = [];              // construções e plantas altas à vista (refeita em sweep)
+  const tall = [];              // construções e plantas altas à vista (refeita em sweep; quem sai da ilha sai dela na hora)
+  let mexeu = false;            // algo entrou ou mudou de lugar: varrer de novo no próximo quadro
   let hole = 0;                 // raio da abertura agora (m): cresce só quando algo tapa o jogador de verdade
   /** A linha do ponto (x, y, z) até a câmera passa por dentro de `r`? Construção é uma caixa; planta, a copa. */
   function covers(r, x, y, z, eyePos) {
+    if (!r.node && !r.batch) return false; // já saiu da ilha
     const build = !!r.node, box = build ? r.box : r.batch.box, top = box.top * r.size, low = build ? 0 : top * 0.3;
     const rx = build ? box.rx - 0.3 : box.rx * r.size * 0.8, rz = build ? box.rz - 0.3 : rx; // o beiral não conta
     let a = 0.02, b = 1; // trecho da linha que está dentro da caixa
@@ -633,7 +635,7 @@ export function createProps(ctx) {
       sun?.shadow.camera.layers.enable(SHADE);
     }
     if (!warm) { warm = true; return; } // o primeiro quadro, ainda atrás da tela de carregar, desenha tudo: nada engasga ao aparecer depois
-    let far = !known;
+    let far = !known || mexeu;
     eye.set(c.matrixWorldInverse.elements);
     for (let i = 0; i < 12; i++) far ||= Math.abs(eye[i] - last[i]) > 0.01;
     for (let i = 12; i < 15; i++) far ||= Math.abs(eye[i] - last[i]) > STEP;
@@ -642,6 +644,7 @@ export function createProps(ctx) {
     if (sun) far ||= seen.copy(sun.position).sub(sun.target.position).normalize().distanceTo(sunDir) > 0.03 || lastSun.distanceTo(sun.target.position) > STEP;
     if (!far) return;
     known = true;
+    mexeu = false;
     last.set(eye);
     tanX = 1 / e[0];
     tanY = 1 / e[5];
@@ -711,6 +714,8 @@ export function createProps(ctx) {
     return true;
   }
   function detach(r) {
+    const i = tall.indexOf(r);
+    if (i >= 0) tall.splice(i, 1);
     if (r.node) {
       group.remove(r.node);
       for (const d of doors) if (d.obj.id === r.obj.id) doors.delete(d);
@@ -727,6 +732,7 @@ export function createProps(ctx) {
     const r = { obj, model: '', def: null, halo: false, vis: false, node: null, batch: null, box: null, size0: null, level: 0, slot: -1, far: -1, high: -1, shade: -1, x: 0, y: 0, z: 0, yaw: 0, size: 1, pop: pop ? POP : 0, shake: 0 };
     if (!attach(r)) return;
     recs.set(obj.id, r);
+    mexeu = true;
     if (pop) active.add(r);
     if (r.halo) writeHalos();
     if (isTree(r.model)) fruitDirty = true;
@@ -822,6 +828,7 @@ export function createProps(ctx) {
       add(obj, true);
     } else {
       place(r); // mudou de lugar ou de lado (modo edição): pode ter entrado ou saído da tela
+      mexeu = true;
       const on = !known || inView(r);
       show(r, on, !known || shades(r, on));
       write(r);
