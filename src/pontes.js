@@ -2,7 +2,7 @@
 // quem decide onde dá para andar é o world. Três desenhos no total, um InstancedMesh por peça, refeitos no evento `terrain`.
 import * as THREE from 'three';
 import { LEVEL_H, N, cellX, cellZ, inMap } from './core.js';
-import { toon } from './material.js';
+import { curve, estacoes } from './material.js';
 
 const RECUO = 0.06; // m: corrimão e pilares ficam um tico para dentro da beirada
 const LONGE = 50;   // m da câmera: além disso está na névoa e nada é desenhado (menos na edição)
@@ -66,6 +66,7 @@ export function createPontes(ctx) {
 
   const m4 = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), um = new THREE.Vector3(1, 1, 1);
   const cima = new THREE.Vector3(0, 1, 0);
+  const madeira = estacoes(curve(new THREE.MeshLambertMaterial({ vertexColors: true }))); // no inverno a neve pega nas tábuas
   const pecas = {}; // nome → InstancedMesh
   let cells = [], sujo = true, espera = 0;
 
@@ -74,7 +75,7 @@ export function createPontes(ctx) {
     if (old && old.instanceMatrix.count >= n) return old;
     let cap = 16;
     while (cap < n) cap *= 2;
-    const mesh = new THREE.InstancedMesh(assets.geo(nome), toon, cap);
+    const mesh = new THREE.InstancedMesh(assets.geo(nome), madeira, cap);
     mesh.name = nome;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.frustumCulled = false; // a curvatura do mundo engana o recorte do motor

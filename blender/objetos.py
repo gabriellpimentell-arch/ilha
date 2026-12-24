@@ -887,6 +887,14 @@ def prefeitura():
     m = Malha(77)
     telhas_saia(m, [(3.42, 2.15, .25, 2.54), (2.95, 1.7, .25, 2.93), (2.4, 1.15, .22, 3.24), (2.05, .8, .2, 3.36)], (0, .4, 0), azul, azul2)
     telhas_saia(m, [(1.01, 1.01, .16, 4.45), (.6, .6, .16, 4.86), (.3, .3, .12, 5.32), (.05, .05, .04, 5.7)], (0, -.1, 0), azul, azul2, .3, .26)
+    # terraco do telhado: chapas com frisos e uma cumeeira em volta (aparece por inteiro com a camera ao norte)
+    for x in (-1.64, -1.24, -.45, 0, .45, 1.24, 1.64):
+        y0 = -.36 if abs(x) > .9 else .8
+        c.append(box(azul, (.055, 1.16 - y0, .05), (x, (1.16 + y0) / 2, 3.4), top=azul2))
+    for y in (-.38, 1.18):
+        c.append(box('#41618e', (4.1, .1, .1), (0, y, 3.4), bevel=.02, top=azul2))
+    for s in (-1, 1):
+        c.append(box('#41618e', (.1, 1.62, .1), (s * 2.02, .4, 3.4), bevel=.02, top=azul2))
     for s in (-1, 1):  # frontao e pedras de canto
         S, comp = agua([(1.74, 2.29), (0, 3.18)], s)
         escamas(m, S, corta(comp, .27), lambda v: (-2.05, -.7), .33, azul, azul2)
