@@ -1,17 +1,19 @@
-// Interface: relógio, moedas, aba de ferramentas, item na mão, conversa, janelas, editor da casa, avisos e toque.
+// Interface: relógio, avisos, conversa, janela única com abas, lojas, guarda-roupa, editor da casa e toque.
 // A estrutura fica em index.html e o visual em style.css; aqui só o comportamento.
 import { ITEMS, SHOPS, PRIZES } from './data/items.js';
 import { KINDS, clamp } from './core.js';
 import { LOOK, LOOK_SLOTS } from './outfit.js';
 import { icon, kindIcon } from './icons.js';
+import { createMapView } from './mapview.js';
+import { optionsPanel } from './options.js';
 
-/** Ferramentas na ordem das teclas 1 a 5. */
+/** Ferramentas na ordem das teclas 1 a 5. uso: o que "Usar" faz com ela. */
 export const TOOLS = [
-  { id: 'hand', nome: 'Mão' },
-  { id: 'shovel', nome: 'Pá' },
-  { id: 'can', nome: 'Regador' },
-  { id: 'net', nome: 'Rede' },
-  { id: 'rod', nome: 'Vara' },
+  { id: 'hand', nome: 'Mão', uso: 'Guarda enfeites e arranca plantas e pedras.' },
+  { id: 'shovel', nome: 'Pá', uso: 'Mexe no bloco à sua frente.' },
+  { id: 'can', nome: 'Regador', uso: 'Planta regada cresce no dia seguinte.' },
+  { id: 'net', nome: 'Rede', uso: 'Chegue devagar e pegue bichinhos.' },
+  { id: 'rod', nome: 'Vara', uso: 'De frente para a água. Boia afundou? Use de novo!' },
 ];
 /** O que a pá faz, na ordem das teclas Z, X e C. */
 const SHOVEL = [
@@ -19,7 +21,18 @@ const SHOVEL = [
   { id: 'lower', nome: 'Abaixar', tecla: 'X' },
   { id: 'floor', nome: 'Piso', tecla: 'C' },
 ];
-const COLUMNS = 6;          // blocos por linha na mochila, nas lojas e na coleção
+/** Abas da janela única: id, nome, ícone e tecla que abre direto. */
+const TABS = [
+  { id: 'mochila', nome: 'Mochila', arte: 'ui_bag', tecla: 'I' },
+  { id: 'colecao', nome: 'Coleção', arte: 'ui_book', tecla: 'B' },
+  { id: 'mapa', nome: 'Mapa', arte: 'ui_map', tecla: 'N' },
+  { id: 'objetivos', nome: 'Objetivos', arte: 'ui_goals', tecla: 'O' },
+  { id: 'opcoes', nome: 'Opções', arte: 'ui_options', tecla: 'H' },
+];
+const TYPES = {
+  fruta: 'Frutas', lanche: 'Lanches', remedio: 'Remédios', achado: 'Achados', semente: 'Sementes',
+  enfeite: 'Enfeites', isca: 'Iscas', peixe: 'Peixes', bicho: 'Bichos',
+};
 const MIN_BLOCKS = 24;      // a mochila sempre mostra pelo menos isto
 const DOUBLE = 0.4;         // s entre os dois toques que usam o item direto
 const HOLD_WAIT = 0.35, HOLD_EVERY = 0.07; // s: segurar uma seta do editor repete
@@ -27,15 +40,20 @@ const HOLD_WAIT = 0.35, HOLD_EVERY = 0.07; // s: segurar uma seta do editor repe
 const LETTER = 0.035;       // s por letra na tela (o murmúrio sai a cada 2 letras = 0,07 s)
 const COMMA = 0.12;         // pausa extra na pontuação
 const TOAST = 2.8;          // s de cada aviso
+const FLASH = 1.5;          // s do ícone do que está na mão, ao trocar
 const FADE = 0.2;           // s para escurecer e para clarear
+const MAP_EVERY = 0.33;     // s entre desenhos do mapa aberto (os vizinhos andam)
+const PINCH = 0.35;         // s: segundo dedo logo depois do primeiro é zoom, não direcional
 const CONFIRM = new Set(['KeyE', 'Enter', 'NumpadEnter', 'Space']);
 const DIRS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
 const STEP = { ArrowUp: -1, ArrowLeft: -1, KeyW: -1, KeyA: -1, ArrowDown: 1, ArrowRight: 1, KeyS: 1, KeyD: 1 };
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids);
+  const { data, ...rest } = props;
+  const e = Object.assign(document.createElement(tag), rest);
+  if (data) Object.assign(e.dataset, data);
+  e.append(...kids.filter((k) => k || k === 0));
   return e;
 };
 
@@ -46,6 +64,7 @@ export function createUI(ctx) {
   const holdable = (id) => !!(ITEMS[id]?.planta || ITEMS[id]?.coloca);
   const owned = () => Object.keys(ITEMS).filter((id) => state.inv[id] > 0);
   const inside = () => ctx.mode === 'dentro';
+  const onTouch = () => root.classList.contains('toque');
 
   // ---------- botões: som, sem roubar o foco do teclado ----------
   root.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
@@ -56,13 +75,29 @@ export function createUI(ctx) {
     if (b.id !== 'btUsar') play('ui_select'); // usar já tem o som da própria ação
   });
 
+  // ---------- forma da tela ----------
+  let mapWait = 0; // s até o próximo desenho do mapa
+  /** 'pe' (celular em pé), 'deitado' (celular deitado) ou 'amplo'. O CSS se guia por data-forma. */
+  function layout() {
+    const k = parseFloat(getComputedStyle(root).getPropertyValue('--k')) || 1;
+    const w = innerWidth / k, h = innerHeight / k, tall = h >= w;
+    const small = (w < 620 && tall) || (h < 500 && !tall);
+    root.dataset.forma = !small && !root.classList.contains('celular') ? 'amplo' : tall ? 'pe' : 'deitado';
+    fillGrids();
+    mapWait = 0; // o mapa se refaz no tamanho novo
+  }
+  // device.js muda classes e --k no #ui; sem ele, vale só o tamanho da tela.
+  new MutationObserver(layout).observe(root, { attributes: true, attributeFilter: ['class', 'style'] });
+  window.addEventListener('resize', layout);
+
   // ---------- avisos ----------
   const toasts = [];
-  function toast(msg) {
+  /** art: ícone opcional ao lado do texto. */
+  function toast(msg, art) {
     if (!msg) return;
     const old = toasts.find((t) => t.msg === msg);
     if (old) { old.left = TOAST; return; }
-    const node = el('div', { className: 'aviso', textContent: msg });
+    const node = el('div', { className: 'aviso' }, art && pic(art, 28), el('span', { textContent: msg }));
     $('avisos').append(node);
     toasts.push({ msg, node, left: TOAST });
     if (toasts.length > 3) toasts.shift().node.remove();
@@ -203,44 +238,61 @@ export function createUI(ctx) {
   }
 
   // ---------- janelas ----------
-  let win = null; // { draw, sel, onClose }
+  let win = null; // { draw, extra, sel, onClose, hub, mayor }
+  const TARGETS = 'button:not(:disabled), input:not(:disabled), select:not(:disabled)';
 
-  /** opts.lado: janela encostada na lateral, sem escurecer o jogo. opts.blocos: grade que rola, detalhe fixo. opts.onClose: chamado ao fechar. */
-  function openWindow(title, draw, sel = 1, opts = {}) {
+  /**
+   * draw(): o miolo. opts.tipo: 'abas' (janela única), 'loja' ou 'lado' (encostada, sem escurecer o jogo).
+   * opts.extra(): canto do título. opts.onClose: chamado ao fechar.
+   */
+  function openWindow(title, art, draw, { tipo, extra, onClose, mayor } = {}) {
     if (talk || veil.active || editing) return false; // nada abre por cima de conversa, troca de cena ou edição
     releaseTouch();
-    togglePanel(false);
     if (!win) play('ui_open');
+    for (const t of toasts) t.left = Math.min(t.left, 0.25); // aviso velho não tapa a janela
     win?.onClose?.();
-    win = { draw, sel, onClose: opts.onClose }; // 0 é o botão de fechar
-    $('titulo').textContent = title;
-    $('fundo').classList.toggle('lado', !!opts.lado);
-    $('janela').classList.toggle('blocos', !!opts.blocos);
-    root.classList.toggle('vestindo', !!opts.lado);
+    win = { sel: 0, onClose, hub: tipo === 'abas', mayor };
+    $('janela').dataset.tipo = tipo;
+    $('fundo').classList.toggle('lado', tipo === 'lado');
+    root.classList.toggle('vestindo', tipo === 'lado');
+    $('marcadores').hidden = !win.hub;
     $('fundo').hidden = false;
-    $('corpo').replaceChildren();
-    refresh();
+    fill(title, art, draw, extra);
     return true;
   }
-  function closeWindow() {
+  /** Troca o conteúdo da janela aberta, do alto e com a marca no que está escolhido. */
+  function fill(title, art, draw, extra) {
+    Object.assign(win, { draw, extra });
+    $('titulo').textContent = title;
+    $('tituloArte').innerHTML = icon(art, 32);
+    $('corpo').replaceChildren();
+    refresh();
+    const list = winButtons(), first = $('corpo').querySelector('.ativo, .ativa') ?? $('corpo').querySelector(TARGETS) ?? $('fechar');
+    win.sel = Math.max(0, list.indexOf(first));
+    markButton(false);
+  }
+  function closeWindow(quiet = false) {
     if (!win) return;
     const done = win.onClose;
     win = null;
     $('fundo').hidden = true;
     root.classList.remove('vestindo');
-    play('ui_close');
+    if (quiet !== true) play('ui_close');
     done?.();
+    if (flashLater) flash();
   }
   /** Redesenha a janela mantendo a rolagem e o botão marcado. */
   function refresh() {
     if (!win) return;
-    const scroller = () => $('corpo').querySelector('.rola') ?? $('corpo');
-    const top = scroller().scrollTop;
+    const scrollers = () => [...$('corpo').querySelectorAll('.rola')];
+    const tops = scrollers().map((s) => s.scrollTop);
+    $('extra').replaceChildren(...(win.extra?.() ?? []));
     $('corpo').replaceChildren(...win.draw().filter(Boolean));
-    scroller().scrollTop = top;
+    fillGrids();
+    scrollers().forEach((s, i) => { s.scrollTop = tops[i] ?? 0; });
     markButton(false);
   }
-  const winButtons = () => [...$('janela').querySelectorAll('button:not(:disabled)')];
+  const winButtons = () => [...$('janela').querySelectorAll(TARGETS)].filter((b) => b.offsetParent);
   function markButton(scroll = true) {
     const list = winButtons();
     win.sel = clamp(win.sel, 0, list.length - 1);
@@ -260,78 +312,123 @@ export function createUI(ctx) {
       const side = dx ? Math.max(0, r.top - a.bottom, a.top - r.bottom) : Math.max(0, r.left - a.right, a.left - r.right);
       const drift = dx ? Math.abs(r.top + r.height / 2 - a.top - a.height / 2) : Math.abs(r.left + r.width / 2 - a.left - a.width / 2);
       if (dx && side > 0) return; // para os lados, só na mesma linha
-      const d = ahead + side * 2 + drift * 0.3;
+      // nas opções cada linha ocupa a largura toda: vale a mais próxima, onde quer que esteja o botão
+      const d = ahead + (dz && b.closest('.opcoes') ? drift * 0.02 : side * 2 + drift * 0.3);
       if (d < score) { score = d; best = i; }
     });
     return best;
   }
 
+  /** Setas para os lados num controle deslizante ou numa lista mudam o valor. */
+  function adjust(input, dir) {
+    if (input.type === 'range') {
+      const span = (input.max || 100) - (input.min || 0), step = +input.step || 1;
+      const times = Math.max(1, Math.round(span / step / 20));
+      if (dir > 0) input.stepUp(times); else input.stepDown(times);
+    } else if (input.tagName === 'SELECT') input.selectedIndex = clamp(input.selectedIndex + dir, 0, input.length - 1);
+    else return false;
+    for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true }));
+    return true;
+  }
+  root.addEventListener('change', (e) => e.target.blur?.()); // as setas voltam a andar pela janela
+
+  /** Q e E: aba anterior ou próxima (na janela única, as de cima; nas outras, as de dentro). */
+  function turnTab(dir) {
+    const list = [...(win.hub ? $('marcadores') : $('corpo')).querySelectorAll('[role=tab]')];
+    const i = list.findIndex((b) => b.ariaSelected === 'true');
+    if (list.length) { play('ui_select'); list[(i + dir + list.length) % list.length].click(); }
+  }
+
   function windowKey(e) {
-    const dir = STEP[e.code];
+    const dir = STEP[e.code], buttons = winButtons(), now = buttons[win.sel];
     if (dir) {
-      const buttons = winButtons();
-      // Só há o botão de fechar (ex.: objetivos): as setas rolam a lista.
-      if (buttons.length === 1) { $('corpo').scrollTop += dir * 60; return; }
-      const next = neighbor(buttons, win.sel, DIRS[e.code]);
-      win.sel = next >= 0 ? next : (win.sel + dir + buttons.length) % buttons.length;
-      const picked = winButtons()[win.sel];
-      if (picked.matches('.bloco')) picked.pick(); // andar pela grade já mostra o item
+      const [dx, dz] = DIRS[e.code];
+      if (dx && adjust(now, dx)) return;
+      const scroller = $('corpo').querySelector('.rola');
+      const next = neighbor(buttons, win.sel, [dx, dz]);
+      // Página só de leitura (objetivos, ajuda): as setas rolam a lista.
+      const reading = scroller && !scroller.querySelector(TARGETS) && scroller.scrollHeight > scroller.clientHeight + 2;
+      if (dz && reading && (next < 0 || !buttons[next].closest('#marcadores') || scroller.scrollTop > 0 || dz > 0)) {
+        const top = scroller.scrollTop;
+        scroller.scrollTop += dz * 70;
+        if (scroller.scrollTop !== top) return;
+      }
+      if (next < 0) return;
+      win.sel = next;
+      buttons[next].pick?.(); // andar pela grade já mostra o item
       markButton();
-    } else if (e.repeat) return;
-    else if (CONFIRM.has(e.code)) {
-      const b = winButtons()[win.sel];
-      if (b?.confirm) { play('ui_select'); b.confirm(); } else b?.click();
-    } else if (e.code === 'Escape') closeWindow();
+      return;
+    }
+    if (e.repeat) return;
+    if (e.code === 'KeyQ' || e.code === 'KeyE') { turnTab(e.code === 'KeyQ' ? -1 : 1); return; }
+    if (e.code === 'Escape' || e.code === 'Tab') { closeWindow(); return; }
+    if (CONFIRM.has(e.code)) {
+      if (now?.confirm) { play('ui_select'); now.confirm(); } else now?.click();
+      return;
+    }
+    if (!win.hub) return;
+    const tab = TABS.find((t) => e.code === `Key${t.tecla}`);
+    if (tab) { if (tab.id === hubTab) closeWindow(); else { play('ui_select'); $(tabId(tab)).click(); } }
+    else if (hubTab === 'mochila') toolKey(e);
   }
   // Clicar com o mouse também leva a marca do teclado. Vem antes do onclick do botão.
   $('janela').addEventListener('click', (e) => {
-    const i = win ? winButtons().indexOf(e.target.closest('button')) : -1;
+    const i = win ? winButtons().indexOf(e.target.closest(TARGETS)) : -1;
     if (i >= 0) { win.sel = i; markButton(false); }
   }, true);
+  $('fechar').innerHTML = icon('ui_close', 24);
   $('fechar').onclick = closeWindow;
   $('fundo').addEventListener('click', (e) => { if (e.target === $('fundo')) closeWindow(); });
 
+  // ---------- peças das janelas ----------
   const pic = (id, px, className = 'desenho') => el('span', { className, innerHTML: icon(id, px) });
-  // Linha de lista: desenho, nome, detalhe e um botão opcional.
-  const row = (art, name, detail, button) => el('div', { className: 'linha' }, art,
-    el('span', { className: 'texto' }, el('b', { textContent: name }), el('small', { textContent: detail })),
-    button || '');
-  const heading = (text) => el('h3', { textContent: text });
   const note = (text) => el('p', { className: 'nota', textContent: text });
   const coins = (n) => el('span', { className: 'preco' }, el('span', { className: 'moeda' }), ` ${n}`);
-  const balance = () => el('b', { className: 'saldo', ariaLabel: `Você tem ${state.coins} moedas` }, coins(state.coins));
-  const action = (text, onclick, className = 'acao') => el('button', { textContent: text, className, onclick });
+  const balance = () => el('b', { id: 'qtdMoedas', className: 'ficha', ariaLabel: `Você tem ${state.coins} moedas` }, coins(state.coins));
+  const chip = (...kids) => el('span', { className: 'ficha' }, ...kids);
+  const action = (text, onclick, className = 'acao', data = {}) => el('button', { textContent: text, className, onclick, data });
+  const scroll = (...kids) => el('div', { className: 'rola' }, ...kids);
+  const buttons = (...list) => el('div', { className: 'botoes' }, ...list);
 
-  /** Abas no topo da janela. list = [[id, nome]]; extra vai no canto direito. */
-  const tabs = (list, current, choose, extra) => el('div', { className: 'abas', role: 'tablist' },
-    ...list.map(([id, nome]) => el('button', {
-      textContent: nome, role: 'tab', className: id === current ? 'ativo' : '', ariaSelected: String(id === current),
+  /** Subabas no alto do miolo. list = [[id, nome, contagem?]]. */
+  const tabs = (list, current, choose) => el('div', { className: 'abas', role: 'tablist' },
+    ...list.map(([id, nome, conta]) => el('button', {
+      role: 'tab', className: id === current ? 'ativo' : '', ariaSelected: String(id === current), data: { aba: id },
       onclick: () => { choose(id); $('corpo').replaceChildren(); refresh(); }, // aba nova começa do alto
-    })), extra || '');
+    }, el('span', { textContent: nome }), conta && el('small', { textContent: conta }))));
 
   /** Um quadradinho. pick: mostrar no detalhe; confirm: Enter no teclado (o clique só seleciona). */
-  function block({ id, label, tag, badge, ghost, chosen, pick, confirm }) {
+  function block({ id, label, tag, badge, ghost, chosen, hand, pick, confirm }) {
     const b = el('button', {
       className: `bloco${chosen ? ' ativo' : ''}${ghost ? ' sombra' : ''}`, title: label, ariaLabel: label, ariaPressed: String(!!chosen),
-      innerHTML: icon(id, 44), onclick: pick,
+      innerHTML: icon(id, 48), onclick: pick, data: { item: id },
     });
+    if (ghost) b.append(el('em', { textContent: '?' }));
+    if (hand) b.append(pic('tool_hand', 22, 'naMao'));
     if (tag !== undefined) b.append(el('i', { textContent: tag }));
     if (badge !== undefined) b.append(coins(badge));
     b.pick = pick;
     b.confirm = confirm;
     return b;
   }
-  /** Grade que rola em cima (ou à esquerda) e o detalhe do escolhido, sempre à vista. */
-  function pane(blocks, detail, min = 0) {
-    const total = Math.max(min, Math.ceil(blocks.length / COLUMNS) * COLUMNS);
-    const empty = Array.from({ length: total - blocks.length }, () => el('span', { className: 'bloco vazio' }));
-    return el('div', { className: 'painel' },
-      el('div', { className: 'rola' }, el('div', { className: 'grade' }, ...blocks, ...empty)),
-      el('div', { className: 'detalhe' }, ...detail.filter(Boolean)));
+  /** Grade com quadrinhos vazios até completar a última linha e, com `min`, a altura toda. wide: poucos blocos, maiores. */
+  const grid = (blocks, min = 0, wide = false) => el('div', { className: `grade${wide ? ' larga' : ''}`, data: { min } }, ...blocks);
+  function fillGrids() {
+    for (const g of $('corpo').querySelectorAll('.grade')) {
+      g.querySelectorAll('.vazio').forEach((v) => v.remove());
+      const css = getComputedStyle(g), cols = css.gridTemplateColumns.split(' ').length, full = g.querySelectorAll('.bloco').length;
+      const gap = parseFloat(css.columnGap), cell = parseFloat(css.gridTemplateColumns) + gap;
+      const rows = +g.dataset.min && Math.floor((g.parentElement.clientHeight - 8 + gap) / cell); // quantas linhas cabem à vista
+      const total = Math.max(+g.dataset.min, rows * cols, full);
+      g.append(...Array.from({ length: Math.ceil(total / cols) * cols - full }, () => el('span', { className: 'bloco vazio' })));
+    }
   }
-  const about = (id, name, text, ghost) => el('div', { className: 'sobre' }, pic(id, 56, ghost ? 'desenho sombra' : 'desenho'),
+  /** Lista que rola de um lado e o detalhe do escolhido do outro (embaixo, em tela em pé), sempre à vista. */
+  const pane = (left, detail) => el('div', { className: 'painel' }, el('div', { className: 'lista' }, ...left),
+    el('div', { className: 'detalhe rola' }, ...detail));
+  const about = (id, name, text, ghost) => el('div', { className: 'sobre' }, pic(id, 72, ghost ? 'desenho sombra' : 'desenho'),
     el('div', {}, el('b', { textContent: name }), el('small', { textContent: text })));
-  const buttons = (...list) => el('div', { className: 'botoes' }, ...list.filter(Boolean));
+  const chips = (...list) => el('div', { className: 'fichas' }, ...list);
   /** Leva a marca do teclado ao primeiro botão do detalhe. */
   function toDetail() {
     const i = winButtons().findIndex((b) => b.closest('.detalhe'));
@@ -339,14 +436,57 @@ export function createUI(ctx) {
   }
   const keep = (list, id) => (list.includes(id) ? id : list[0] ?? null);
 
-  // ---------- mochila: um item por bloco ----------
+  const prizeText = ({ coins: money, inv } = {}) => [
+    money && `${money} moedas`,
+    ...Object.entries(inv ?? {}).map(([id, n]) => `${n}x ${ITEMS[id]?.nome ?? id}`),
+  ].filter(Boolean).join(', ');
+  const prizeChips = (prize = {}) => el('span', { className: 'premio', title: `Prêmio: ${prizeText(prize)}`, ariaLabel: `Prêmio: ${prizeText(prize)}` },
+    prize.coins && coins(prize.coins), ...Object.entries(prize.inv ?? {}).map(([id, n]) => el('span', {}, pic(id, 26), n > 1 && `x${n}`)));
+
+  /** Cartão de meta: objetivo ou prêmio da coleção. */
+  function goalCard({ art, title, text, value, total, prize, done, now }) {
+    const bar = el('span', { className: 'barra' }, el('span', { style: `width:${Math.round(value / total * 100)}%` }));
+    return el('div', { className: `meta${done ? ' feito' : ''}${now ? ' agora' : ''}` }, pic(done ? 'ui_check' : art, 38),
+      el('div', { className: 'texto' }, el('b', { textContent: title }), text && el('small', { textContent: text }),
+        !done && el('div', { className: 'pe' }, bar, el('span', { className: 'conta', textContent: `${value}/${total}` }), prizeChips(prize))));
+  }
+
+  // ---------- janela única ----------
+  let hubTab = 'mochila';
+  const tabId = ({ id }) => `aba${id[0].toUpperCase()}${id.slice(1)}`;
+  $('marcadores').append(...TABS.map((t) => el('button', {
+    id: tabId(t), role: 'tab', title: `${t.nome} (${t.tecla})`, ariaLabel: t.nome, onclick: () => showTab(t.id),
+    innerHTML: `${icon(t.arte, 34)}<span>${t.nome}</span><kbd>${t.tecla}</kbd>`,
+  })));
+
+  function showTab(id) {
+    hubTab = id;
+    const t = TABS.find((o) => o.id === id), page = pages[id];
+    for (const o of TABS) {
+      $(tabId(o)).classList.toggle('ativo', o === t);
+      $(tabId(o)).ariaSelected = String(o === t);
+    }
+    $('janela').dataset.aba = id;
+    page.enter?.();
+    fill(t.nome, t.arte, page.draw, page.extra);
+  }
+  /** Abre a janela única na aba pedida, ou na última usada. mayor: aberta pelo prefeito, que é quem entrega os prêmios. */
+  function hub(id = hubTab, { mayor = false } = {}) {
+    if (!openWindow('', 'ui_bag', () => [], { tipo: 'abas', mayor })) return;
+    showTab(pages[id] ? id : 'mochila');
+  }
+  const bag = () => hub('mochila');
+  const goals = () => hub('objetivos');
+
+  // ---------- aba Mochila: ferramentas e um item por bloco ----------
   /** O que clicar no item faz agora: { texto } se dá para usar, { aviso } se não. */
   function itemAction(id) {
     const it = ITEMS[id];
+    if (state.hold === id) return { texto: 'Guardar' };
     const friend = ctx.interact.giftFor(id); // vizinho perto que ainda pode ganhar presente hoje
     if (friend) return { texto: `Dar para ${friend.data.nome}` };
     if (it.tipo === 'fruta' || it.tipo === 'lanche') return { texto: 'Comer' };
-    if (id === 'bouquet') return { aviso: 'É um presente. Chegue perto de um vizinho (um presente por dia).' };
+    if (id === 'bouquet') return { aviso: 'Chegue perto de um vizinho para dar de presente (um por dia).' };
     if (it.tipo === 'isca') return { aviso: 'É usada sozinha quando você pesca.' };
     if (id !== 'med_adubo' && it.tipo === 'remedio') return { texto: 'Usar' };
     if (id === 'med_adubo' || holdable(id) || it.tipo === 'bicho') {
@@ -358,34 +498,241 @@ export function createUI(ctx) {
 
   function useItem(id) {
     if (!itemAction(id).texto) { play('error'); return; }
+    if (state.hold === id) { setTool('hand'); return; }
     closeWindow(); // o jogo só aceita ações com a janela fechada, e assim dá para ver a animação
     Promise.resolve(ctx.interact.useItem(id)).then((r) => { if (r?.ok === false) toast(r.reason); });
     drawHud();
   }
 
-  let bagItem = null;
-  function bag() {
-    let last = { id: null, at: 0 };
-    openWindow('Mochila', () => {
+  let bagItem = null, bagTool = false; // o detalhe mostra o item ou a ferramenta
+  let last = { id: null, at: 0 };
+  /** Segundo clique seguido no mesmo bloco? */
+  function twice(id) {
+    const now = performance.now() / 1000, yes = last.id === id && now - last.at < DOUBLE;
+    last = { id: yes ? null : id, at: now };
+    return yes;
+  }
+
+  const toolButton = (art, nome, tecla, on, data, onclick) => el('button', {
+    className: `ferramenta${on ? ' ativa' : ''}`, title: `${nome} (${tecla})`, ariaLabel: nome, ariaPressed: String(!!on), data,
+    innerHTML: `${icon(art, 38)}<span>${nome}</span><kbd>${tecla}</kbd>`, onclick,
+  });
+  function pickTool(id, close) {
+    if (inside()) { toast('Ferramentas só lá fora.'); return; }
+    setTool(id);
+    bagTool = true;
+    if (close) closeWindow(); else refresh();
+  }
+  const toolbar = () => el('div', { className: 'ferramentas', role: 'group', ariaLabel: 'Ferramentas' }, ...TOOLS.map((t, i) => {
+    const b = toolButton(`tool_${t.id}`, t.nome, i + 1, t.id === state.tool && !state.hold, { tool: t.id }, () => pickTool(t.id, twice(t.id)));
+    b.confirm = () => pickTool(t.id, bagTool && t.id === state.tool && !state.hold); // Enter de novo fecha
+    return b;
+  }));
+  function toolDetail() {
+    const t = TOOLS.find((o) => o.id === state.tool);
+    if (t.id !== 'shovel') return [about(`tool_${t.id}`, t.nome, t.uso)];
+    const floor = KINDS[state.floor];
+    return [
+      state.shovel !== 'floor' && about('tool_shovel', t.nome, t.uso),
+      el('div', { className: 'modos', role: 'group', ariaLabel: 'O que a pá faz' }, ...SHOVEL.map((m) => toolButton(`ui_${m.id}`, m.nome, m.tecla,
+        m.id === state.shovel, { shovel: m.id }, () => setShovel(m.id)))),
+      state.shovel === 'floor' && el('b', { className: 'nomePiso', textContent: floor?.nome ?? '' }),
+      state.shovel === 'floor' && el('div', { className: 'pisos', role: 'group', ariaLabel: 'Pisos' }, ...KINDS.map((k, i) => el('button', {
+        className: `piso${i === state.floor ? ' ativa' : ''}`, title: k.nome, ariaLabel: `Piso: ${k.nome}`, ariaPressed: String(i === state.floor),
+        innerHTML: kindIcon(i, 44), data: { floor: i }, onclick: () => { setFloor(i); if (twice(`piso${i}`)) closeWindow(); },
+      }))),
+    ];
+  }
+  function itemDetail() {
+    if (!bagItem) return [note('Vazia por enquanto. Conchas, frutas, peixes e bichinhos vêm parar aqui.')];
+    const it = ITEMS[bagItem], act = itemAction(bagItem);
+    return [
+      about(bagItem, it.nome, it.desc),
+      chips(chip(`Você tem ${state.inv[bagItem]}`), it.venda > 0 && chip('Vale', coins(it.venda))),
+      act.texto ? buttons(action(act.texto, () => useItem(bagItem))) : note(act.aviso),
+    ];
+  }
+  const bagPage = {
+    enter() {
+      bagTool = state.tool !== 'hand' && !state.hold && !inside();
+      if (state.hold) bagItem = state.hold;
+    },
+    extra: () => [chip(`Dia ${state.day}`), balance()],
+    draw() {
       const list = owned();
       bagItem = keep(list, bagItem);
-      const act = bagItem && itemAction(bagItem);
-      return [pane(list.map((id) => block({
-        id, label: `${ITEMS[id].nome}, ${state.inv[id]}`, tag: state.inv[id], chosen: id === bagItem,
+      return [pane([toolbar(), scroll(grid(list.map((id) => block({
+        id, label: `${ITEMS[id].nome}, ${state.inv[id]}`, tag: state.inv[id], chosen: !bagTool && id === bagItem, hand: id === state.hold,
         pick: (e) => {
-          const now = performance.now() / 1000;
-          if (e && last.id === id && now - last.at < DOUBLE) { useItem(id); return; }
-          if (e) last = { id, at: now };
           bagItem = id;
-          refresh();
+          bagTool = false;
+          if (e && twice(id)) useItem(id); else refresh();
         },
         confirm: () => useItem(id),
-      })), bagItem ? [
-        about(bagItem, ITEMS[bagItem].nome, ITEMS[bagItem].desc),
-        act.texto ? buttons(action(act.texto, () => useItem(bagItem))) : note(act.aviso),
-      ] : [note('Vazia por enquanto. Conchas, frutas, peixes e bichinhos vêm parar aqui.')], MIN_BLOCKS)];
-    }, 1, { blocos: true });
+      })), MIN_BLOCKS))], bagTool ? toolDetail() : itemDetail())];
+    },
+  };
+
+  // ---------- aba Coleção ----------
+  const speciesOf = (tipo) => Object.keys(ITEMS).filter((id) => ITEMS[id].tipo === tipo);
+  const isCaught = (id) => state.album?.[id] > 0;
+  const hours = ([a, b]) => `das ${a}h às ${b}h`;
+  const PLACE = { mar: 'no mar', lago: 'no lago', tudo: 'no mar e no lago' };
+  const sellers = (id) => Object.values(SHOPS).filter((s) => s.itens.includes(id)).map((s) => s.nome).join(', ');
+  const clue = (id, it = ITEMS[id]) => (it.tipo === 'peixe' ? `Vive ${PLACE[it.onde]}${it.horas ? `, ${hours(it.horas)}` : ', a qualquer hora'}.`
+    : it.tipo === 'bicho' ? 'Pegue com a rede. Chegue devagarinho!'
+      : sellers(id) ? `À venda: ${sellers(id)}.` : 'Procure pela ilha.');
+  /** Todos os itens do jogo: [{ id, visto }]. */
+  const catalog = () => ctx.systems.catalog?.() ?? Object.keys(ITEMS).map((id) => ({ id, visto: !!(state.visto?.[id] || state.inv[id] > 0 || isCaught(id)) }));
+
+  let shelf = 'peixe';
+  const shelfPick = {};
+  /** Grade de descobertas com o detalhe do escolhido. list = [{ id, visto }]; groups: separa por tipo. */
+  function discoveries(list, groups) {
+    const ids = list.map((o) => o.id), id = keep(ids, shelfPick[shelf]), it = ITEMS[id];
+    const seen = list.find((o) => o.id === id)?.visto, n = state.album?.[id] ?? 0;
+    const cell = ({ id: k, visto }) => block({
+      id: k, label: visto ? ITEMS[k].nome : 'Ainda não descoberto', tag: (!groups && state.album?.[k]) || undefined, ghost: !visto,
+      chosen: k === id, pick: () => { shelfPick[shelf] = k; refresh(); },
+    });
+    const kinds = groups ? Object.keys(TYPES).filter((t) => list.some((o) => ITEMS[o.id].tipo === t)) : [null];
+    return pane([scroll(...kinds.flatMap((t) => {
+      const some = t ? list.filter((o) => ITEMS[o.id].tipo === t) : list;
+      return [t && el('h3', { textContent: TYPES[t] }), grid(some.map(cell), 0, !groups)];
+    }))], [
+      about(id, seen ? it.nome : '???', seen ? it.desc : clue(id), !seen),
+      seen && note(clue(id)),
+      seen && chips(n > 0 && chip(`Já pegou ${n}`), state.inv[id] > 0 && chip(`Na mochila: ${state.inv[id]}`), it.venda > 0 && chip('Vale', coins(it.venda))),
+    ]);
   }
+  function prizes() {
+    const count = Object.keys(ITEMS).filter(isCaught).length;
+    const done = (p) => !!state.prizes?.[p.marco];
+    const ready = PRIZES.some((p) => count >= p.marco && !done(p));
+    const claim = () => {
+      const got = ctx.systems.claimPrizes() ?? [];
+      if (got.length) { toast('Prêmios guardados na mochila!', 'ui_bag'); play('goal'); }
+      refresh();
+    };
+    return scroll(
+      ready && (win.mayor ? action('Receber prêmios', claim, 'acao cheio') : note('Tem prêmio esperando! Fale com o prefeito, na prefeitura.')),
+      el('div', { className: 'metas' }, ...PRIZES.map((p) => goalCard({
+        art: 'ui_star', title: `${p.marco} espécies`, text: done(p) ? 'Recebido!' : '', value: Math.min(count, p.marco), total: p.marco,
+        prize: p, done: done(p), now: count >= p.marco && !done(p),
+      }))));
+  }
+  const album = (tipo) => speciesOf(tipo).map((id) => ({ id, visto: isCaught(id) }));
+  const tally = (list) => `${list.filter((o) => o.visto).length}/${list.length}`;
+  const collectionPage = {
+    draw() {
+      const list = shelf === 'itens' ? catalog() : album(shelf);
+      return [
+        tabs([['peixe', 'Peixes', tally(album('peixe'))], ['bicho', 'Bichos', tally(album('bicho'))], ['itens', 'Itens', tally(catalog())], ['premios', 'Prêmios']],
+          shelf, (id) => { shelf = id; }),
+        shelf === 'premios' ? prizes() : discoveries(list, shelf === 'itens'),
+      ];
+    },
+  };
+  const collection = ({ mayor = true } = {}) => hub('colecao', { mayor });
+
+  // ---------- aba Mapa ----------
+  let map = null;
+  const mapPage = {
+    draw() {
+      map ??= createMapView(ctx);
+      mapWait = 0; // desenha no próximo quadro, já com o tamanho certo
+      return [el('div', { className: 'mapa' }, map.canvas)];
+    },
+  };
+  function updateMap(dt) {
+    if (!win?.hub || hubTab !== 'mapa' || (mapWait -= dt) > 0) return;
+    mapWait = MAP_EVERY;
+    map.draw();
+  }
+
+  // ---------- aba Objetivos ----------
+  // As dicas citam o botão e a tecla: "toque em Agir (E)". No toque, a tecla some.
+  const KEY_HINT = / \((?:[A-Z]|\d|Espaço)\)/g;
+  const touchGoal = (goal) => (goal && onTouch() ? { ...goal, dica: goal.dica.replace(KEY_HINT, '') } : goal);
+  const goalsPage = {
+    extra() {
+      const list = ctx.progress.list();
+      return [chip(`${list.filter((g) => g.feito).length} de ${list.length}`)];
+    },
+    draw() {
+      const now = ctx.progress.atual()?.goal, list = ctx.progress.list();
+      return [scroll(!now && note('Tudo feito! Aproveite a ilha.'),
+        el('div', { className: 'metas' }, ...[...list.filter((g) => !g.feito), ...list.filter((g) => g.feito)].map(({ goal, valor, feito }) => goalCard({
+          art: 'ui_star', title: goal.titulo, text: feito ? '' : touchGoal(goal).dica, value: valor, total: goal.alvo, prize: goal.premio, done: feito, now: goal === now,
+        }))))];
+    },
+  };
+
+  // ---------- aba Opções ----------
+  const HELP = [
+    ['W A S D', 'Andar. Com Shift, correr'],
+    ['E', 'Agir: conversar, colher, entrar'],
+    ['Espaço', 'Usar o que está na mão'],
+    ['Tab', 'Abrir e fechar a janela'],
+    ['Q E', 'Trocar de aba'],
+    ['1 2 3 4 5', 'Escolher a ferramenta'],
+    ['Z X C', 'Pá: subir, abaixar, piso'],
+    ['Q R', 'Trocar o piso ou o item na mão'],
+    ['M', 'Ligar e desligar o som'],
+    ['Roda', 'Aproximar a câmera'],
+  ];
+  const HELP_TOUCH = [
+    ['Lado esquerdo', 'Arraste para andar. Mais longe, corre'],
+    ['Agir', 'Conversar, colher, entrar'],
+    ['Usar', 'Usa o que está na mão'],
+    ['Relógio', 'Abre a janela'],
+    ['Dois dedos', 'Aproximam a câmera'],
+  ];
+  const TIPS = [
+    ['tool_rod', 'Vara na mão, de frente para a água. Boia afundou? Use de novo.'],
+    ['tool_net', 'Rede na mão, chegue devagar e use perto do bichinho.'],
+    ['tool_can', 'Plante na grama e regue: cresce no dia seguinte.'],
+    ['ui_edit', 'Em casa, "Editar casa" muda os móveis de lugar.'],
+  ];
+  let optTab = 'ajustes', asking = false; // asking: confirmando o recomeço
+  const big = (art, text, onclick, className = 'suave') => {
+    const b = action('', onclick, `${className} grande`);
+    b.append(pic(art, 34), el('span', { textContent: text }));
+    return b;
+  };
+  const optionPages = {
+    ajustes: () => [ctx.options ? optionsPanel(ctx.options)
+      : big(state.muted ? 'ui_mute' : 'ui_sound', state.muted ? 'Ligar o som' : 'Desligar o som', () => { toggleMute(); refresh(); })],
+    ajuda: () => [
+      el('div', { className: 'ajuda' }, ...(onTouch() ? HELP_TOUCH : HELP).map(([keys, text]) => el('div', {},
+        el('span', {}, ...(onTouch() ? [keys] : keys.split(' ')).map((k) => el('kbd', { textContent: k }))), el('span', { textContent: text })))),
+      el('div', { className: 'dicas' }, ...TIPS.map(([art, text]) => el('div', {}, pic(art, 36), el('small', { textContent: text })))),
+    ],
+    jogo: () => (asking ? [
+      note('A ilha, a mochila e as amizades voltam ao começo. Não dá para desfazer.'),
+      big('ui_back', 'Não, continuar jogando', () => { asking = false; refresh(); }),
+      big('ui_reset', 'Sim, apagar tudo', restart, 'perigo'),
+    ] : [
+      big('ui_home', 'Voltar para casa', () => { closeWindow(); ctx.goHome?.(); }),
+      ctx.toMenu && big('ui_leaf', 'Voltar ao menu', () => { closeWindow(); ctx.toMenu(); }),
+      big('ui_reset', 'Recomeçar do zero', () => { asking = true; refresh(); }, 'perigo'),
+    ]),
+  };
+  function restart() {
+    if (ctx.newGame) { closeWindow(true); ctx.newGame(); return; }
+    ctx.save?.reset();
+    location.reload();
+  }
+  const optionsPage = {
+    enter() { asking = false; },
+    draw: () => [
+      tabs([['ajustes', 'Ajustes'], ['ajuda', 'Ajuda'], ['jogo', 'Jogo']], optTab, (id) => { optTab = id; asking = false; }),
+      scroll(...optionPages[optTab]().filter(Boolean)),
+    ],
+  };
+  const help = () => { optTab = 'ajuda'; hub('opcoes'); };
+
+  const pages = { mochila: bagPage, colecao: collectionPage, mapa: mapPage, objetivos: goalsPage, opcoes: optionsPage };
 
   // ---------- lojas ----------
   const KEEP = new Set(['semente', 'enfeite', 'remedio', 'isca']); // "Vender achados" não mexe nestes (nem no buquê)
@@ -408,12 +755,9 @@ export function createUI(ctx) {
       item = keep(store.itens, item);
       const it = ITEMS[item], have = state.inv[item] ?? 0;
       const offer = (n) => price(n > 1 ? `${n} por` : 'Comprar por', it.compra * n, () => buy(item, n), state.coins >= it.compra * n ? 'acao' : 'acao caro');
-      return pane(store.itens.map((id) => block({
+      return pane([scroll(grid(store.itens.map((id) => block({
         id, label: `${ITEMS[id].nome}, ${ITEMS[id].compra} moedas`, badge: ITEMS[id].compra, chosen: id === item, pick: choose(id), confirm: toDetail,
-      })), [
-        about(item, it.nome, `${it.desc} Você tem ${have}.`),
-        buttons(offer(1), offer(5)),
-      ]);
+      }))))], [about(item, it.nome, it.desc), chips(chip(`Você tem ${have}`)), buttons(offer(1), offer(5))]);
     }
     function selling() {
       const list = owned().filter((id) => ITEMS[id].venda > 0);
@@ -421,74 +765,19 @@ export function createUI(ctx) {
       if (!item) return note('Nada para vender ainda. Que tal sacudir uma árvore ou pescar?');
       const it = ITEMS[item], n = state.inv[item];
       const gain = list.filter(isFind).reduce((s, id) => s + ITEMS[id].venda * state.inv[id], 0);
-      return pane(list.map((id) => block({
+      return pane([scroll(grid(list.map((id) => block({
         id, label: `${ITEMS[id].nome}, ${state.inv[id]}, vale ${ITEMS[id].venda}`, tag: state.inv[id], badge: ITEMS[id].venda,
         chosen: id === item, pick: choose(id), confirm: toDetail,
-      })), [
+      }))))], [
         about(item, it.nome, it.desc),
         buttons(price('Vender 1 por', it.venda, () => sell(item, 1)), n > 1 && price(`Vender ${n} por`, it.venda * n, () => sell(item, n))),
-        gain > 0 && buttons(price('Vender achados por', gain, () => { toast(`+${ctx.shop.sellAll()} moedas`); win.sel = 0; refresh(); }, 'suave')),
+        gain > 0 && buttons(price('Vender achados por', gain, () => { toast(`+${ctx.shop.sellAll()} moedas`); refresh(); }, 'suave')),
       ]);
     }
-    openWindow(store.nome, () => [
-      tabs([['comprar', 'Comprar'], ['vender', 'Vender']], tab, (id) => { tab = id; item = null; }, balance()),
+    openWindow(store.nome, 'ui_coin', () => [
+      tabs([['comprar', 'Comprar'], ['vender', 'Vender']], tab, (id) => { tab = id; item = null; }),
       tab === 'comprar' ? buying() : selling(),
-    ], 0, { blocos: true }); // começa em "Fechar": apertar E sem querer não vende nem compra
-  }
-
-  // ---------- coleção (álbum de peixes e bichos) ----------
-  const SPECIES = { peixe: 'Peixes', bicho: 'Bichos' };
-  const speciesOf = (tipo) => Object.keys(ITEMS).filter((id) => ITEMS[id].tipo === tipo);
-  const hours = ([a, b]) => `das ${a}h às ${b}h`;
-  const PLACE = { mar: 'no mar', lago: 'no lago', tudo: 'no mar e no lago' };
-  const clue = (it) => (it.tipo === 'peixe'
-    ? `Vive ${PLACE[it.onde]}${it.horas ? `, ${hours(it.horas)}` : ', a qualquer hora'}.`
-    : 'Pegue com a rede. Chegue devagarinho!');
-
-  /** mayor: aberta pelo prefeito, que é quem entrega os prêmios. */
-  function collection({ mayor = true } = {}) {
-    let tab = 'peixe';
-    const chosen = {};
-    const caught = () => Object.keys(state.album ?? {}).filter((id) => ITEMS[id] && state.album[id] > 0);
-
-    function species() {
-      const list = speciesOf(tab);
-      const id = keep(list, chosen[tab]), it = ITEMS[id], n = state.album?.[id] ?? 0;
-      return pane(list.map((k) => {
-        const times = state.album?.[k] ?? 0;
-        return block({
-          id: k, label: times ? `${ITEMS[k].nome}, ${times}` : 'Ainda não encontrado', tag: times || undefined, ghost: !times,
-          chosen: k === id, pick: () => { chosen[tab] = k; refresh(); },
-        });
-      }), [
-        about(id, n ? it.nome : '???', n ? `${it.desc} ${clue(it)}` : clue(it), !n),
-        note(n ? `Você já pegou ${n}.` : 'Ainda não apareceu na sua coleção.'),
-      ]);
-    }
-    function prizes() {
-      const count = caught().length;
-      const done = (p) => !!state.prizes?.[p.marco];
-      const ready = PRIZES.some((p) => count >= p.marco && !done(p));
-      const claim = () => {
-        const got = ctx.systems.claimPrizes() ?? [];
-        if (got.length) { toast('Prêmios guardados na mochila!'); play('goal'); }
-        refresh();
-      };
-      return el('div', { className: 'rola' },
-        note(`Você já encontrou ${count} de ${speciesOf('peixe').length + speciesOf('bicho').length} espécies.`),
-        ready && (mayor ? action('Receber prêmios', claim, 'cheio acao') : note('Tem prêmio esperando! Fale com o prefeito, na prefeitura.')) || '',
-        ...PRIZES.map((p) => {
-          const r = row(pic('ui_star', 30), `${p.marco} espécies`, done(p) ? 'Recebido!' : `Prêmio: ${prizeText(p)}.`,
-            el('span', { className: 'conta', textContent: `${Math.min(count, p.marco)}/${p.marco}` }));
-          r.classList.toggle('feito', done(p));
-          return r;
-        }));
-    }
-    const count = (tipo) => `${SPECIES[tipo]} ${speciesOf(tipo).filter((id) => state.album?.[id] > 0).length}/${speciesOf(tipo).length}`;
-    openWindow('Coleção', () => [
-      tabs([['peixe', count('peixe')], ['bicho', count('bicho')], ['premios', 'Prêmios']], tab, (id) => { tab = id; }),
-      tab === 'premios' ? prizes() : species(),
-    ], 1, { blocos: true });
+    ], { tipo: 'loja', extra: () => [balance()] }); // a marca começa na aba: Enter sem querer não vende nem compra
   }
 
   // ---------- guarda-roupa: cada escolha vale na hora e é salva ----------
@@ -507,14 +796,12 @@ export function createUI(ctx) {
       const slot = wardrobeTab, L = LOOK[slot], look = state.look;
       return [
         tabs(LOOK_SLOTS.map((s) => [s, LOOK[s].nome]), slot, (id) => { wardrobeTab = id; }),
-        el('div', { className: 'rola' },
-          heading('Estilo'),
-          el('div', { className: 'estilos' }, ...L.estilos.map(([id, nome]) => el('button', {
+        scroll(
+          el('div', { className: 'estilos', role: 'group', ariaLabel: 'Estilo' }, ...L.estilos.map(([id, nome]) => el('button', {
             textContent: nome, className: look[slot] === id ? 'ativo' : '', ariaPressed: String(look[slot] === id),
             onclick: () => choose({ [slot]: id }),
           }))),
-          heading('Cor'),
-          el('div', { className: 'cores' }, ...L.cores.map(([hex, nome]) => el('button', {
+          el('div', { className: 'cores', role: 'group', ariaLabel: 'Cor' }, ...L.cores.map(([hex, nome]) => el('button', {
             className: look[L.cor] === hex ? 'cor ativo' : 'cor', title: nome,
             ariaLabel: `${L.nome}: ${nome}`, ariaPressed: String(look[L.cor] === hex),
             style: `--c:${hex}`, onclick: () => choose({ [L.cor]: hex }),
@@ -523,9 +810,8 @@ export function createUI(ctx) {
     };
     // o jogador vira para a câmera e ela chega perto; a janela fica do lado (ou embaixo, em tela em pé)
     const wide = innerWidth > innerHeight * 1.1;
-    const opened = openWindow('Guarda-roupa', draw, 1, {
-      lado: true, blocos: true,
-      onClose: () => { player.rig.still = false; ctx.cam.focus(null); },
+    const opened = openWindow('Guarda-roupa', 'ui_star', draw, {
+      tipo: 'lado', onClose: () => { player.rig.still = false; ctx.cam.focus(null); },
     });
     if (!opened) return;
     player.rig.still = true; // olhando para a câmera, para ver a escolha
@@ -537,100 +823,31 @@ export function createUI(ctx) {
     else ctx.cam.focus(p.x, p.y - 0.6, p.z, { dist: 6.4 });
   }
 
-  // As dicas citam o botão e a tecla: "toque em Agir (E)". No toque, a tecla some.
-  const KEY_HINT = / \((?:[A-Z]|\d|Espaço)\)/g;
-  function touchGoal(goal) {
-    if (!goal || !root.classList.contains('toque')) return goal;
-    return { ...goal, dica: goal.dica.replace(KEY_HINT, '') };
-  }
-
-  const prizeText = ({ coins: money, inv } = {}) => [
-    money && `${money} moedas`,
-    ...Object.entries(inv ?? {}).map(([id, n]) => `${n}x ${ITEMS[id]?.nome ?? id}`),
-  ].filter(Boolean).join(', ');
-
-  const goals = () => openWindow('Objetivos', () => [
-    note('Sem pressa: faça na ordem que quiser.'),
-    ...ctx.progress.list().map(({ goal, valor, feito }) => {
-      const r = row(pic('ui_star', 30), goal.titulo, feito ? 'Feito!' : `${touchGoal(goal).dica} Prêmio: ${prizeText(goal.premio)}.`,
-        el('span', { className: 'conta', textContent: `${valor}/${goal.alvo}` }));
-      r.classList.toggle('feito', feito);
-      return r;
-    }),
-  ]);
-
-  const HELP = [
-    ['Andar', 'WASD ou setas (Shift corre)'],
-    ['Agir', 'E: conversar, colher, entrar, comprar'],
-    ['Usar o que está na mão', 'Espaço (segure com a pá)'],
-    ['Mochila', 'I. Clique no item para usar'],
-    ['Ferramentas', '1 mão, 2 pá, 3 regador, 4 rede, 5 vara'],
-    ['Com a pá', 'Z sobe, X abaixa, C troca o piso'],
-    ['Trocar piso ou item na mão', 'Q e R'],
-    ['Coleção, objetivos, som', 'B, O, M'],
-    ['Editar a casa', 'Q e E escolhem, setas movem, R gira'],
-    ['Aproximar a câmera', 'Roda do mouse'],
-  ];
-  const HELP_TOUCH = [
-    ['Andar', 'Arraste o direcional (até a borda corre)'],
-    ['Agir', 'Conversar, colher, entrar, comprar'],
-    ['Usar', 'Usa o que está na mão (segure com a pá)'],
-    ['Mochila', 'Toque no item para usar'],
-    ['Ferramentas', 'Botão acima de Usar. A pá mexe nos blocos'],
-    ['Aproximar a câmera', 'Pinça com dois dedos'],
-  ];
-  const help = () => openWindow('Ajuda', () => [
-    ...(root.classList.contains('toque') ? HELP_TOUCH : HELP).map(([a, b]) => el('div', { className: 'ajuda' }, el('b', { textContent: a }), el('span', { textContent: b }))),
-    note('Pescar: com a vara, use de frente para a água. Quando a boia afundar, use de novo.'),
-    note('Bichinhos: com a rede, chegue perto e use. Tudo vai para a mochila.'),
-    note('Com a mão vazia, "Usar" guarda enfeites e arranca plantas e pedras. Plantas só crescem na grama.'),
-    note('Dentro de casa, "Editar casa" muda os móveis de lugar.'),
-    action('Ver objetivos', goals, 'cheio'),
-    action('Voltar para casa', () => { closeWindow(); ctx.goHome?.(); }, 'cheio'),
-    action('Recomeçar do zero', askReset, 'cheio perigo'),
-  ]);
-
-
-  const askReset = () => openWindow('Recomeçar?', () => [
-    note('A ilha, a mochila e as amizades voltam ao começo. Não dá para desfazer.'),
-    el('button', { className: 'cheio', textContent: 'Não, continuar jogando', onclick: closeWindow }),
-    el('button', {
-      className: 'cheio perigo', textContent: 'Sim, apagar tudo',
-      onclick: () => { ctx.save?.reset(); location.reload(); },
-    }),
-  ]);
-
   // ---------- ferramentas, pá e item na mão ----------
-  const pressed = (b, on) => { b.classList.toggle('ativa', on); b.setAttribute('aria-pressed', on); };
-  const toolButton = (art, nome, tecla, onclick) => el('button', {
-    className: 'ferramenta', title: `${nome} (${tecla})`, ariaLabel: nome,
-    innerHTML: `${icon(art, 32)}<span>${nome}</span><kbd>${tecla}</kbd>`, onclick,
-  });
-  const toolButtons = TOOLS.map((t, i) => toolButton(`tool_${t.id}`, t.nome, i + 1, () => setTool(t.id)));
-  const shovelButtons = SHOVEL.map((m) => toolButton(`ui_${m.id}`, m.nome, m.tecla, () => setShovel(m.id)));
-  const floorButtons = KINDS.map((k, i) => el('button', {
-    className: 'piso', title: k.nome, ariaLabel: `Piso: ${k.nome}`, innerHTML: kindIcon(i), onclick: () => setFloor(i),
-  }));
-  const floorName = el('b');
-  $('painelFerramentas').append(...toolButtons);
-  $('modosPa').append(...shovelButtons);
-  $('pisos').append(floorName, el('div', {}, ...floorButtons));
-
-  let panelOpen = false;
-  function togglePanel(open = !panelOpen) {
-    if (open === panelOpen) return;
-    panelOpen = open;
-    drawHud();
+  /** O que está na mão agora: [desenho, nome]. */
+  function inHand(px) {
+    const { hold, tool, shovel, floor } = state;
+    if (hold) return [icon(hold, px), `${ITEMS[hold].nome} x${state.inv[hold] ?? 0}`];
+    if (tool !== 'shovel') return [icon(`tool_${tool}`, px), TOOLS.find((t) => t.id === tool)?.nome ?? ''];
+    if (shovel === 'floor') return [kindIcon(floor, px), KINDS[floor]?.nome ?? ''];
+    return [icon(`ui_${shovel}`, px), SHOVEL.find((m) => m.id === shovel)?.nome ?? ''];
   }
-  $('btFerramentas').onclick = () => togglePanel();
-  $('tela').addEventListener('pointerdown', () => togglePanel(false));
+  let flashLeft = 0, flashLater = false; // com janela aberta, espera fechar
+  /** Mostra por um instante o que está na mão. */
+  function flash() {
+    flashLater = !!win;
+    if (win || inside()) return;
+    const [art, name] = inHand(44);
+    $('rapido').replaceChildren(el('span', { className: 'desenho', innerHTML: art }), el('b', { textContent: name }));
+    $('rapido').hidden = false;
+    flashLeft = FLASH;
+  }
 
-  const touched = () => { ctx.save?.mark(); drawHud(); };
+  const touched = () => { ctx.save?.mark(); drawHud(); flash(); refresh(); };
   /** Escolhe a ferramenta; o que estava na mão volta para a mochila. */
   function setTool(id) {
     state.tool = id;
     state.hold = null;
-    panelOpen = false;
     ctx.player?.setTool(id);
     touched();
   }
@@ -654,7 +871,21 @@ export function createUI(ctx) {
     play('ui_select');
     touched();
   }
-  $('btGuardar').onclick = () => setTool('hand');
+  /** 1 a 5 escolhem a ferramenta; Z, X e C, o que a pá faz. */
+  function toolKey(e) {
+    const n = /^(?:Digit|Numpad)([1-5])$/.exec(e.code)?.[1];
+    const mode = SHOVEL.find((m) => e.code === `Key${m.tecla}`)?.id;
+    if (!n && !mode) return false;
+    if (inside()) { toast('Ferramentas só lá fora.'); return true; }
+    play('ui_select');
+    bagTool = true;
+    if (n) setTool(TOOLS[n - 1].id); else setShovel(mode);
+    return true;
+  }
+  $('btModo').onclick = () => {
+    const i = SHOVEL.findIndex((m) => m.id === state.shovel);
+    setShovel(SHOVEL[(i + 1) % SHOVEL.length].id);
+  };
 
   // ---------- editor da casa ----------
   let editing = false;
@@ -688,7 +919,7 @@ export function createUI(ctx) {
     const on = !!ctx.interior.edit.selected;
     $('editorDica').textContent = info?.reason ? info.reason : on
       ? `${ctx.interior.edit.label}: arraste ou use as setas.`
-      : `Toque em um móvel para mudar de lugar${root.classList.contains('toque') ? '' : ' (ou Q e E)'}.`;
+      : `Toque em um móvel para mudar de lugar${onTouch() ? '' : ' (ou Q e E)'}.`;
     for (const b of $('editor').querySelectorAll('[data-movel]')) b.disabled = !on;
     if (!on) holding = null;
   }
@@ -727,152 +958,136 @@ export function createUI(ctx) {
   $('btRestaurar').onclick = () => { ctx.interior.edit.reset(); drawEditor(); };
   $('btPronto').innerHTML = `${icon('ui_check', 26)}<span>Pronto</span>`;
   $('btPronto').onclick = stopEdit;
-  $('btEditar').innerHTML = `${icon('ui_edit', 28)}<span>Editar casa</span>`;
+  $('btEditar').innerHTML = `${icon('ui_edit', 26)}<span>Editar casa</span>`;
   $('btEditar').onclick = startEdit;
 
-  // ---------- painel fixo (só mexe no DOM quando algo muda) ----------
+  // ---------- tela do jogo (só mexe no DOM quando algo muda) ----------
   const shown = {};
   const changed = (key, value) => shown[key] !== value && ((shown[key] = value), true);
 
   function drawHud() {
-    const clock = ctx.systems.clock();
+    const clock = ctx.systems.clock(), night = ctx.systems.isNight();
     if (changed('clock', clock)) $('hora').textContent = clock;
-    if (changed('day', state.day)) $('dia').textContent = `Dia ${state.day}`;
-    const night = ctx.systems.isNight();
-    if (changed('night', night)) $('astro').className = night ? 'lua' : 'sol';
-    if (changed('coins', state.coins)) $('qtdMoedas').textContent = state.coins;
-
-    const now = ctx.progress?.atual();
-    const text = now ? now.goal.titulo + (now.goal.alvo > 1 ? ` (${now.valor}/${now.goal.alvo})` : '') : 'Tudo feito! Aproveite a ilha.';
-    if (changed('goal', text)) $('objTexto').textContent = text;
-
-    if (changed('muted', state.muted)) {
-      $('btSom').innerHTML = icon(state.muted ? 'ui_mute' : 'ui_sound', 28);
-      $('btSom').setAttribute('aria-pressed', state.muted);
+    if (changed('night', night)) {
+      $('astro').className = night ? 'lua' : 'sol';
+      $('astro').innerHTML = icon(night ? 'ui_moon' : 'ui_sun', 30);
+      $('relogio').setAttribute('aria-label', `Abrir a janela. É ${night ? 'noite' : 'dia'}.`);
     }
-    drawTools();
-  }
-
-  function drawTools() {
+    if (changed('place', inside())) $('btEditar').hidden = !inside() || !ctx.interior.edit; // só a sua casa
     if (state.hold && !(state.inv[state.hold] > 0)) state.hold = null; // acabou
     const { tool, shovel, floor, hold } = state;
-    const digging = tool === 'shovel' && !hold;
-    const art = hold ?? (digging ? `ui_${shovel}` : `tool_${tool}`);
+    const held = hold ? `${hold} ${state.inv[hold]}` : '', first = !('held' in shown);
+    if (changed('held', held) && held && !first) flash(); // pegou da mochila ou plantou um
 
-    if (changed('place', inside())) {
-      $('ferragem').hidden = inside();
-      $('btEditar').hidden = !inside() || !ctx.interior.edit; // só a sua casa
-      if (inside()) panelOpen = false;
+    if (changed('art', `${hold}|${tool}|${shovel}|${floor}|${inside()}`)) {
+      const digging = tool === 'shovel' && !hold && !inside();
+      $('btUsarIcone').innerHTML = digging ? icon('tool_shovel', 42) : inHand(42)[0];
+      $('btModo').hidden = !digging;
+      if (digging) {
+        const [art, name] = inHand(34);
+        $('btModo').innerHTML = `${art}<span>${SHOVEL.map((m) => `<i${m.id === shovel ? ' class="ativo"' : ''}></i>`).join('')}</span>`;
+        $('btModo').setAttribute('aria-label', `Pá: ${name}. Trocar`);
+      }
     }
-    if (changed('panel', panelOpen)) {
-      $('painelFerramentas').hidden = !panelOpen;
-      $('btFerramentas').setAttribute('aria-expanded', panelOpen);
-    }
-    if (changed('tool', `${tool}|${hold}`)) {
-      TOOLS.forEach((t, i) => pressed(toolButtons[i], t.id === tool && !hold));
-      $('btFerramentas').innerHTML = `${icon(`tool_${tool}`, 32)}<span>Ferramentas</span>`;
-    }
-    if (changed('digging', digging && !panelOpen)) $('modosPa').hidden = !shown.digging;
-    if (changed('shovel', shovel)) SHOVEL.forEach((m, i) => pressed(shovelButtons[i], m.id === shovel));
-    if (changed('paving', shown.digging && shovel === 'floor')) $('pisos').hidden = !shown.paving;
-    if (changed('floor', floor)) {
-      floorButtons.forEach((b, i) => pressed(b, i === floor));
-      floorName.textContent = KINDS[floor]?.nome ?? '';
-    }
-    if (changed('hold', hold && !panelOpen ? `${hold}|${state.inv[hold]}` : '')) {
-      $('naMao').hidden = !shown.hold;
-      if (shown.hold) $('naMaoTexto').textContent = `${ITEMS[hold].nome} x${state.inv[hold]}`;
-    }
-    if (changed('art', art)) $('btUsarIcone').innerHTML = icon(art, 40);
-    // Texto curto do que "Usar" faria agora; sem nada para usar, o botão fica apagado.
+    // Texto curto do que "Usar" faria agora; sem nada para usar, o botão some.
     const label = ctx.interact?.usingLabel || '';
     if (changed('using', label)) {
-      $('btUsar').classList.toggle('apagado', !label);
-      $('btUsarTexto').textContent = label.split(' ')[0] || 'Usar';
+      $('btUsar').hidden = !label;
+      $('btUsarTexto').textContent = label.split(' ')[0];
       $('btUsar').setAttribute('aria-label', label || 'Usar');
-      $('btUsar').title = `${label || 'Usar'} (Espaço)`;
+      $('btUsar').title = label;
     }
   }
 
   function toggleMute() {
     ctx.audio.setMuted(!state.muted);
     ctx.save?.mark();
-    drawHud();
+    toast(state.muted ? 'Som desligado' : 'Som ligado', state.muted ? 'ui_mute' : 'ui_sound');
   }
-  const album = () => collection({ mayor: false });
-  $('btMochila').innerHTML = icon('ui_bag', 30);
-  $('btMochila').onclick = bag;
-  $('btColecao').innerHTML = icon('ui_book', 30);
-  $('btColecao').onclick = album;
-  $('btSom').onclick = toggleMute;
-  $('btAjuda').textContent = '?';
-  $('btAjuda').onclick = help;
-  $('objetivo').onclick = goals;
-  $('dica').onclick = () => ctx.interact?.act();
 
   let promptText = null;
   function prompt(text) {
     if (text === promptText) return;
     promptText = text;
-    $('dica').hidden = !text;
-    $('btAgir').classList.toggle('apagado', !text);
+    $('dica').hidden = $('btAgir').hidden = !text;
     if (text) $('dicaTexto').textContent = text;
   }
+  $('relogio').onclick = () => hub();
+  $('dica').onclick = () => ctx.interact?.act();
+  $('btAgirIcone').innerHTML = icon('tool_hand', 34);
 
-
-  events.on('goal', ({ goal }) => toast(`${goal.titulo}: feito! Ganhou ${prizeText(goal.premio)}.`));
+  events.on('goal', ({ goal }) => toast(`${goal.titulo}: feito! Ganhou ${prizeText(goal.premio)}.`, 'ui_star'));
 
   // ---------- toque ----------
   const touch = (ctx.touch = { x: 0, z: 0, use: false });
-  const stick = $('direcional'), knob = $('pino');
-  const reach = () => stick.offsetWidth * 0.36; // px do centro até a borda
-  let stickId = null;
+  const zone = $('direcional'), ring = $('aro'), knob = $('pino');
+  let stick = null; // { id, x, y, at, far }: dedo do direcional e o centro, onde ele encostou
+  if (!state.pos) root.classList.add('ensina'); // jogo novo: o direcional fica à vista até ser usado
 
+  const reach = () => ring.offsetWidth * 0.36; // px do centro até a borda
   function moveStick(e) {
-    const r = stick.getBoundingClientRect(), REACH = reach();
-    let x = (e.clientX - r.left - r.width / 2) / REACH;
-    let z = (e.clientY - r.top - r.height / 2) / REACH;
+    const REACH = reach();
+    let x = (e.clientX - stick.x) / REACH, z = (e.clientY - stick.y) / REACH;
     const len = Math.hypot(x, z);
     if (len > 1) { x /= len; z /= len; }
+    stick.far = Math.max(stick.far, len);
     knob.style.transform = `translate(${x * REACH}px, ${z * REACH}px)`;
     touch.x = len < 0.18 ? 0 : x;
     touch.z = len < 0.18 ? 0 : z;
   }
   function releaseStick() {
-    stickId = null;
+    stick = null;
     touch.x = touch.z = 0;
-    knob.style.transform = '';
+    ring.classList.remove('ligado');
+    ring.style.cssText = knob.style.transform = '';
   }
   function releaseTouch() {
     releaseStick();
     touch.use = false;
   }
-  stick.addEventListener('pointerdown', (e) => {
-    if (stickId !== null) return;
-    stickId = e.pointerId;
-    stick.setPointerCapture(e.pointerId);
-    togglePanel(false);
+  /** Zoom de dois dedos que começou na área do direcional: devolve os dedos para a tela do jogo. */
+  const toCanvas = (id, x, y) => $('tela').dispatchEvent(new PointerEvent('pointerdown', { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true }));
+  function secondFinger(e) {
+    if (!stick || e.pointerId === stick.id || e.timeStamp - stick.at > PINCH * 1000 || stick.far > 0.5) return;
+    const { id, x, y } = stick;
+    releaseStick();
+    toCanvas(id, x, y);
+    if (e.currentTarget === zone) toCanvas(e.pointerId, e.clientX, e.clientY);
+  }
+  $('tela').addEventListener('pointerdown', secondFinger);
+  zone.addEventListener('pointerdown', (e) => {
+    if (stick) { secondFinger(e); return; }
+    const room = reach() * 0.8; // perto da beirada o centro chega para dentro
+    const x = clamp(e.clientX, room, innerWidth - room), y = clamp(e.clientY, room, innerHeight - room);
+    stick = { id: e.pointerId, x, y, at: e.timeStamp, far: 0 };
+    zone.setPointerCapture(e.pointerId);
+    const r = zone.getBoundingClientRect();
+    ring.style.cssText = `left:${x - r.left}px; top:${y - r.top}px`;
+    ring.classList.add('ligado');
+    root.classList.remove('ensina');
     moveStick(e);
   });
-  stick.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) moveStick(e); });
+  zone.addEventListener('pointermove', (e) => { if (e.pointerId === stick?.id) moveStick(e); });
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    stick.addEventListener(name, (e) => { if (e.pointerId === stickId) releaseStick(); });
+    zone.addEventListener(name, (e) => { if (e.pointerId === stick?.id) releaseStick(); });
     $('btUsar').addEventListener(name, () => { touch.use = false; });
   }
   $('btUsar').addEventListener('pointerdown', (e) => {
     if (e.button) return;
-    togglePanel(false);
     $('btUsar').setPointerCapture(e.pointerId);
     touch.use = true;
     ctx.interact?.useTool();
   });
   // "Agir" usa click: se abrisse a janela no toque inicial, o mesmo dedo a fecharia ao soltar.
-  $('btUsar').onclick = (e) => { if (!e.detail) ctx.interact?.useTool(); }; // Tab + Enter
   $('btAgir').onclick = () => ctx.interact?.act();
   root.addEventListener('contextmenu', (e) => e.preventDefault()); // segurar o botão não abre menu
 
-  if (matchMedia('(pointer: coarse)').matches) root.classList.add('toque');
-  window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') root.classList.add('toque'); });
+  // device.js liga e desliga a classe "toque"; sem ele, vale o ponteiro.
+  if (!ctx.device && matchMedia('(pointer: coarse)').matches) root.classList.add('toque');
+  window.addEventListener('pointerdown', (e) => {
+    root.classList.remove('teclas');
+    if (!ctx.device && e.pointerType === 'touch') root.classList.add('toque');
+  });
 
   // ---------- teclado (main.js repassa; devolve true se a tecla já foi usada) ----------
   function editorKey(e) {
@@ -885,9 +1100,10 @@ export function createUI(ctx) {
   }
 
   function key(e) {
-    root.classList.remove('toque');
-    // Botão focado com Tab: deixa o navegador clicar nele.
-    if (e.target?.tagName === 'BUTTON' && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) return true;
+    if (root.hidden) return true; // o menu principal está na frente
+    if (!ctx.device) root.classList.remove('toque');
+    root.classList.add('teclas'); // mostra a marca do teclado nas janelas
+    if (e.code === 'Tab') e.preventDefault();
     if (veil.active || talk || win || editing) {
       if (STEP[e.code] || CONFIRM.has(e.code) || e.code === 'Escape') e.preventDefault();
       if (veil.active) return true;
@@ -895,24 +1111,17 @@ export function createUI(ctx) {
       return true;
     }
     if (e.repeat) return false;
-    const n = /^(?:Digit|Numpad)([1-5])$/.exec(e.code)?.[1];
-    const mode = { KeyZ: 'raise', KeyX: 'lower', KeyC: 'floor' }[e.code];
-    if (n || mode) {
-      if (inside()) { toast('Ferramentas só lá fora.'); return true; }
-      play('ui_select');
-      if (n) setTool(TOOLS[n - 1].id); else setShovel(mode);
-      return true;
-    }
+    if (toolKey(e)) return true;
     if (e.code === 'KeyQ' || e.code === 'KeyR') {
       if (!inside()) cycle(e.code === 'KeyQ' ? -1 : 1);
       return true;
     }
-    if (e.code === 'Escape' && panelOpen) { togglePanel(false); return true; }
-    const action = { KeyI: bag, KeyO: goals, KeyB: album, KeyH: help, Escape: help, KeyM: toggleMute }[e.code];
+    const action = {
+      Tab: () => hub(), Escape: () => hub(), KeyI: bag, KeyB: () => hub('colecao'), KeyN: () => hub('mapa'), KeyO: goals, KeyH: help, KeyM: toggleMute,
+    }[e.code];
     action?.();
     return !!action;
   }
-
 
   // ---------- quadro a quadro ----------
   let tick = 0;
@@ -920,19 +1129,24 @@ export function createUI(ctx) {
     updateVeil(dt);
     updateTalk(dt);
     updateEditor(dt);
+    updateMap(dt);
     for (let i = toasts.length - 1; i >= 0; i--) {
       const t = toasts[i];
       t.left -= dt;
       t.node.classList.toggle('saindo', t.left < 0.25);
       if (t.left <= 0) { t.node.remove(); toasts.splice(i, 1); }
     }
+    if (flashLeft > 0 && (flashLeft -= dt) <= 0) $('rapido').hidden = true;
     tick -= dt;
     if (tick <= 0) { tick = 0.15; drawHud(); }
   }
+  layout();
 
   return {
-    toast, say, prompt, fade, shop, collection, bag, wardrobe, goals, touchGoal, update, key, setTool, releaseTouch,
+    toast, say, prompt, fade, shop, collection, bag, wardrobe, goals, hub, touchGoal, update, key, setTool, releaseTouch,
     get isOpen() { return !!(talk || win || veil.active || editing); },
-    show() { root.hidden = false; drawHud(); },
+    show() { root.hidden = false; layout(); drawHud(); },
+    /** Some com tudo (menu principal na frente). */
+    hide() { closeWindow(true); releaseTouch(); root.hidden = true; },
   };
 }

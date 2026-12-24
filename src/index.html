@@ -13,37 +13,20 @@
 <canvas id="tela" aria-label="Jogo da ilha"></canvas>
 
 <div id="ui" hidden>
-  <!-- Topo -->
-  <div id="topo">
-    <div class="pilula" id="relogio"><span id="astro" aria-hidden="true"></span><b id="hora">08:00</b><span id="dia">Dia 1</span></div>
-    <div class="pilula" id="moedas"><span class="moeda" aria-hidden="true"></span><b id="qtdMoedas">0</b></div>
-    <div id="menu">
-      <button class="redondo" id="btMochila" title="Mochila (I)" aria-label="Mochila"></button>
-      <button class="redondo" id="btColecao" title="Coleção (B)" aria-label="Coleção"></button>
-      <button class="redondo" id="btSom" title="Som (M)" aria-label="Som"></button>
-      <button class="redondo" id="btAjuda" title="Ajuda (H)" aria-label="Ajuda"></button>
-    </div>
-  </div>
-  <button id="objetivo" title="Ver objetivos (O)"><span class="estrela" aria-hidden="true">★</span><span id="objTexto"></span></button>
+  <!-- Toque: área do direcional, que surge onde o dedo encosta. Vem primeiro para ficar atrás do resto. -->
+  <div id="direcional" aria-hidden="true"><div id="aro"><div id="pino"></div></div></div>
+
+  <!-- Na tela do jogo só fica o relógio, que também abre a janela -->
+  <button id="relogio" title="Abrir a janela (Tab)"><span id="astro" aria-hidden="true"></span><b id="hora">08:00</b></button>
   <div id="avisos" role="status" aria-live="polite"></div>
 
-  <!-- Parte de baixo: dica no meio, direcional à esquerda, ações à direita -->
-  <div id="baixo">
-    <button id="dica" hidden><kbd>E</kbd><span id="dicaTexto"></span></button>
-  </div>
-  <div id="direcional" aria-hidden="true"><div id="pino"></div></div>
+  <!-- Só quando serve: o que está na mão, a dica e os botões de toque -->
+  <div id="rapido" role="status" hidden></div>
+  <button id="dica" hidden><kbd>E</kbd><span id="dicaTexto"></span></button>
   <div id="acoes">
-    <button id="btUsar" aria-label="Usar"><span id="btUsarIcone"></span><span id="btUsarTexto">Usar</span></button>
-    <button id="btAgir" class="apagado" title="Agir (E)">Agir</button>
-  </div>
-
-  <!-- Aba de ferramentas; a barrinha e os pisos só aparecem com a pá -->
-  <div id="ferragem">
-    <div id="pisos" role="group" aria-label="Pisos" hidden></div>
-    <div id="naMao" hidden><span id="naMaoTexto"></span><button id="btGuardar">Guardar</button></div>
-    <div id="modosPa" class="barra" role="group" aria-label="O que a pá faz" hidden></div>
-    <div id="painelFerramentas" class="barra" role="group" aria-label="Ferramentas" hidden></div>
-    <button id="btFerramentas" class="ferramenta" title="Ferramentas (1 a 5)" aria-label="Ferramentas" aria-controls="painelFerramentas" aria-expanded="false"></button>
+    <button id="btAgir" aria-label="Agir" hidden><span id="btAgirIcone"></span><span>Agir</span></button>
+    <button id="btModo" hidden></button>
+    <button id="btUsar" aria-label="Usar" hidden><span id="btUsarIcone"></span><span id="btUsarTexto">Usar</span></button>
   </div>
 
   <!-- Dentro de casa -->
@@ -69,11 +52,14 @@
     <span id="seguir" aria-hidden="true">▼</span>
   </div>
 
-  <!-- Janela (loja, mochila, coleção, objetivos, ajuda) -->
+  <!-- Janela: a única com abas, as lojas e o guarda-roupa -->
   <div id="fundo" hidden>
     <section id="janela" role="dialog" aria-modal="true" aria-labelledby="titulo">
-      <header><h2 id="titulo"></h2><button class="redondo" id="fechar" aria-label="Fechar">✕</button></header>
-      <div id="corpo"></div>
+      <nav id="marcadores" role="tablist" aria-label="Abas"></nav>
+      <div id="papel">
+        <header><span id="tituloArte" aria-hidden="true"></span><h2 id="titulo"></h2><div id="extra"></div><button id="fechar" title="Fechar (Esc)" aria-label="Fechar"></button></header>
+        <div id="corpo"></div>
+      </div>
     </section>
   </div>
 
