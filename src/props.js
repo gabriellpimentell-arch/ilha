@@ -17,10 +17,15 @@ const FAR = 24, FAR_B = 40, FAR_S = 33, STEP = 0.4;
 const MARGIN = 0.7; // m de folga em volta de cada objeto: passo entre varreduras, vento e pulinho
 const SHADE = 1; // camada das sombras: a câmera do jogo não a desenha
 const SHADOW_CELL = 0.04; // m: a malha da sombra junta os pontos mais próximos que isso (1 ponto do mapa de sombra = 2 cm)
-// Versões leves: além de `d` m da câmera, pontos a menos de `cell` m (uns 2 pontos da tela) viram um só. Construções usam
-// todos os degraus; peças repetidas, o primeiro e o último (cada degrau é mais um desenho). O último só existe na vista de
-// edição, onde 1 ponto da tela passa de 5 cm; é feito na primeira vez que precisa.
-const LIGHT = [{ d: 19, cell: 0.04 }, { d: 26, cell: 0.07 }, { d: 44, cell: 0.14 }], ALTO = LIGHT.length, SLACK = 0.6; // folga na troca, para não ficar indo e voltando
+// Versões leves: além de `d` m da câmera, pontos a menos de `cell` m (uns 3 ou 4 pontos da tela) viram um só. OBRA: construções,
+// um degrau por vez. LIGHT: peças repetidas, dois (cada um é mais um desenho).
+// O último de cada lista é o da vista de edição, onde 1 ponto da tela passa de 5 cm; o das peças é feito no primeiro uso.
+const OBRA = [{ d: 19, cell: 0.07 }, { d: 26, cell: 0.1 }, { d: 33, cell: 0.14 }], LIGHT = [{ d: 19, cell: 0.06 }, { d: 44, cell: 0.14 }];
+const ALTO = LIGHT.length, SLACK = 0.6; // folga na troca, para não ficar indo e voltando
+const FINA = { lamp: 0.14, flower_purple: 0.1, palm: 0.1 }; // peças de partes finas, que os cubinhos já poupam: aguentam `cell` maior
+const MIUDO = 1300; // triângulos: peça mais simples que isso não tem versão de longe (não vale mais um desenho)
+const RALA = { fica: 2, cresce: 1.4 }; // copa de longe: 1 folha em cada `fica`, `cresce` vezes maior
+const FRUTA_LEVE = 14; // m da câmera ao ponto olhado: além disso as frutas são as leves
 const FLOWERS = ['flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
 // Fruta pendurada em cada copa e onde ela fica: [direção em volta do tronco (0 = frente), altura 0..1 da copa] ou [x, y, z] exato.
 // O último número é quanto ela sai da copa (m). A copa repete o desenho nos quatro lados e só pinta os que a câmera vê.
@@ -160,6 +165,7 @@ export function createProps(ctx) {
   /** Plantas de folha solta: tronco e volumes primeiro no índice, depois um terço das folhas; a sombra desenha só isso. */
   function volumeFirst(geo) {
     if (geo.userData.sombra) return;
+    geo.userData.copa = true;
     const idx = geo.index.array, root = Int32Array.from({ length: geo.attributes.position.count }, (_, i) => i), size = new Map();
     const find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
     for (let i = 0; i < idx.length; i += 3) { root[find(idx[i])] = find(idx[i + 1]); root[find(idx[i + 1])] = find(idx[i + 2]); }
@@ -172,6 +178,28 @@ export function createProps(ctx) {
     }
     geo.index.array.set([...big, ...tiny]);
     geo.userData.sombra = big.length;
+  }
+  /** Copa vista de longe: menos folhas soltas, cada uma maior em volta do próprio centro; tronco e volumes ficam iguais. */
+  function rala(geo) {
+    const g = geo.clone(), idx = geo.index.array, p = g.attributes.position, pecas = new Map(), fica = [];
+    const root = Int32Array.from({ length: p.count }, (_, i) => i), find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+    for (let i = 0; i < idx.length; i += 3) { root[find(idx[i])] = find(idx[i + 1]); root[find(idx[i + 1])] = find(idx[i + 2]); }
+    for (let i = 0; i < idx.length; i += 3) { const k = find(idx[i]); if (!pecas.has(k)) pecas.set(k, []); pecas.get(k).push(idx[i], idx[i + 1], idx[i + 2]); }
+    const meio = new THREE.Vector3(), v = new THREE.Vector3();
+    let n = 0;
+    for (const tri of pecas.values()) {
+      if (tri.length <= 60) {
+        if (n++ % RALA.fica) continue;
+        const pontos = new Set(tri);
+        meio.set(0, 0, 0);
+        for (const i of pontos) meio.add(v.fromBufferAttribute(p, i));
+        meio.divideScalar(pontos.size);
+        for (const i of pontos) { v.fromBufferAttribute(p, i).sub(meio).multiplyScalar(RALA.cresce).add(meio); p.setXYZ(i, v.x, v.y, v.z); }
+      }
+      for (const i of tri) fica.push(i);
+    }
+    g.setIndex(fica);
+    return g;
   }
   /**
    * Malha leve: os pontos de cada cubinho de `cell` m vão para o mais de fora deles (com `fixed`, das construções, o mais para
@@ -273,17 +301,11 @@ export function createProps(ctx) {
     const geo = aoCeu(mergeGeometries(list));
     for (const g of list) g.dispose();
     if (isBuilding(name)) {
-      geo.userData.leves = [geo, ...LIGHT.slice(0, -1).map(({ cell }) => lighten(geo, cell, { fixed: true }))]; // do mais perto ao mais longe
+      geo.userData.leves = [geo, ...OBRA.map(({ cell }) => lighten(geo, cell, { fixed: true }))]; // do mais perto ao mais longe
       geo.userData.leves.forEach(bigFirst);
     }
     litGeos.set(name, geo);
     return geo;
-  }
-  /** Malha da construção no degrau `k`; a da vista de edição nasce no primeiro uso. */
-  function leve(name, k) {
-    const list = litGeo(name).userData.leves;
-    if (!list[k]) bigFirst(list[k] = lighten(list[0], LIGHT[k - 1].cell, { fixed: true }));
-    return list[k];
   }
   for (const m of [still, leafy, sempre, flor, pouca, glow, water]) seeThrough(m);
 
@@ -333,7 +355,8 @@ export function createProps(ctx) {
       if (LEAFY.has(kin(name)) && name !== 'tree_banana') volumeFirst(geo);
       b = { name, box: sizeOf(geo), tint: (name === 'tree_cherry' ? 0.45 : TINT[kin(name)]) ?? 0, lots: [] };
       b.lots.push(newLot(name, geo, mat, 'slot', b.tint, !fruit));
-      if (!fruit) b.lots.push(newLot(`${name}-longe`, lighten(geo, LIGHT[0].cell), mat, 'far', b.tint, true));
+      b.longe = !fruit && geo.index.count / 3 > MIUDO;
+      if (b.longe) b.lots.push(newLot(`${name}-longe`, lighten(geo.userData.copa ? rala(geo) : geo, FINA[name] ?? LIGHT[0].cell), mat, 'far', b.tint, true));
       if (!NO_SHADOW.has(name)) b.lots.push(newLot(`${name}-sombra`, lighten(geo, SHADOW_CELL, { bare: true }), mat, 'shade', 0, false));
       batches.set(name, b);
     }
@@ -343,7 +366,7 @@ export function createProps(ctx) {
   function highLot(b) {
     if (b.high) return;
     const { geo, mat } = b.lots[0];
-    b.high = newLot(`${b.name}-alto`, lighten(geo, LIGHT[ALTO - 1].cell * (b.name.startsWith('fruit') ? 0.5 : 1)), mat, 'high', b.tint, true);
+    b.high = newLot(`${b.name}-alto`, lighten(geo.userData.copa ? rala(geo) : geo, b.name.startsWith('fruit') ? 0.1 : LIGHT[ALTO - 1].cell), mat, 'high', b.tint, true);
     b.lots.push(b.high);
   }
   function reserve(lot, n) {
@@ -451,7 +474,7 @@ export function createProps(ctx) {
     }
   }
 
-  let fruitDirty = false, fruitYaw = 0; // giro da câmera em que as frutas foram escritas
+  let fruitDirty = false, fruitYaw = 0, frutaLeve = false; // giro da câmera em que as frutas foram escritas; se são as leves
   const sideOn = [true, true, true, true];
   /** Lados da copa que a câmera vê. O de trás fica atrás das folhas: não gasta desenho. */
   function sidesOf(r) {
@@ -461,10 +484,10 @@ export function createProps(ctx) {
   function writeFruits() {
     fruitDirty = false;
     const hung = (r) => (isTree(r.model) && r.vis ? clamp(r.obj.fruit || 0, 0, 3) : 0);
-    const lotFor = (r) => { // do alto, a fruta também tem versão leve
+    const lotFor = (r) => { // de longe e do alto, a fruta também tem versão leve
       const b = getBatch(FRUITS[r.model][0]);
-      if (r.level === ALTO) highLot(b);
-      return r.level === ALTO ? b.high : b.lots[0];
+      if (frutaLeve) highLot(b);
+      return frutaLeve ? b.high : b.lots[0];
     };
     const count = new Map(); // lote → quantas à vista
     for (const r of recs.values()) {
@@ -574,32 +597,32 @@ export function createProps(ctx) {
   function show(r, on, shade) {
     r.vis = on;
     if (on && known) {
-      const d = depth(r);
-      while (r.level < LIGHT.length && d > LIGHT[r.level].d + SLACK) r.level++;
-      while (r.level > 0 && d < LIGHT[r.level - 1].d - SLACK) r.level--;
+      const d = depth(r), passos = r.node ? OBRA : LIGHT;
+      while (r.level < passos.length && d > passos[r.level].d + SLACK) r.level++;
+      while (r.level > 0 && d < passos[r.level - 1].d - SLACK) r.level--;
       if (r.level === ALTO && r.batch) highLot(r.batch);
     }
     if (r.node) {
       const [body, ...rest] = r.node.children;
       r.node.visible = on || shade;
-      body.geometry = leve(r.model, r.level);
+      body.geometry = litGeo(r.model).userData.leves[r.level];
       body.layers.set(on ? 0 : SHADE);
       body.castShadow = shade;
       for (const p of rest) p.visible = on;
       return;
     }
     let fresh = false;
-    const mine = r.level === ALTO ? 'high' : r.level ? 'far' : 'slot';
+    const mine = r.level === ALTO ? 'high' : r.level && r.batch.longe ? 'far' : 'slot';
     for (const lot of r.batch.lots) fresh = put(lot, r, lot.slot === 'shade' ? shade : on && lot.slot === mine) || fresh;
     if (fresh) write(r);
   }
   function sweep() {
     tall.length = 0;
     for (const r of recs.values()) {
-      const on = inView(r), was = r.vis, high = r.level === ALTO;
+      const on = inView(r), was = r.vis;
       show(r, on, shades(r, on));
       if (on && (r.batch ? r.batch.box.top : r.box.top) > 1.2) tall.push(r);
-      if ((on !== was || (r.level === ALTO) !== high) && isTree(r.model)) fruitDirty = true;
+      if (on !== was && isTree(r.model)) fruitDirty = true;
     }
     writeHalos();
   }
@@ -866,6 +889,8 @@ export function createProps(ctx) {
         // frutas: refaz a cada 20° de giro; a folga de sidesOf esconde a troca
         const yaw = ctx.cam?.yaw ?? 0;
         if (Math.abs(Math.atan2(Math.sin(yaw - fruitYaw), Math.cos(yaw - fruitYaw))) > 0.35) { fruitYaw = yaw; fruitDirty = true; }
+        const longe = high || c.position.distanceTo(p) > FRUTA_LEVE + (frutaLeve ? -SLACK : SLACK);
+        if (longe !== frutaLeve) { frutaLeve = longe; fruitDirty = true; }
         const e = c.matrixWorldInverse.elements; // a coluna do Y do mundo dá a inclinação
         uTilt.value.set(e[5], e[6]);
         seen.set(p.x, p.y + 0.6, p.z).applyMatrix4(c.matrixWorldInverse);
