@@ -6,6 +6,11 @@ import { curveUniform } from './material.js';
 import { loadAssets } from './assets.js';
 import { MAP } from './data/map.js';
 import { createWorld } from './world.js';
+import { createTempo } from './tempo.js';
+import { createClima } from './clima.js';
+import { createPontes } from './pontes.js';
+import { createFazenda } from './fazenda.js';
+import { createEditor } from './editor.js';
 import { createTerrain } from './terrain.js';
 import { createProps } from './props.js';
 import { createGrass } from './grass.js';
@@ -136,10 +141,13 @@ async function start() {
 
   ctx.world = createWorld(MAP, state.world, ctx.events);
   state.world = null; // daqui em diante quem manda é ctx.world (o save lê de lá)
+  ctx.tempo = createTempo(ctx);
   ctx.terrain = createTerrain(ctx);
   ctx.props = createProps(ctx);
+  ctx.pontes = createPontes(ctx);
   ctx.grass = createGrass(ctx);
   ctx.sky = createSky(ctx);
+  ctx.clima = createClima(ctx);
   ctx.systems = createSystems(ctx);
   ctx.audio = createAudio(ctx);
   ctx.ui = createUI(ctx);
@@ -149,6 +157,7 @@ async function start() {
   ctx.rooms = createRooms(ctx); // antes dos vizinhos: alguns já começam no balcão
   ctx.npcs = createNpcs(ctx);
   ctx.critters = createCritters(ctx);
+  ctx.fazenda = createFazenda(ctx);
   ctx.shop = createShop(ctx);
   ctx.progress = createProgress(ctx);
   ctx.home = createInterior(ctx);
@@ -158,6 +167,7 @@ async function start() {
   ctx.deserto = createDesert(ctx); // sala aberta do outro lado do portal
   ctx.combate = createCombate(ctx);
   ctx.interact = createInteract(ctx);
+  ctx.editor = createEditor(ctx); // por último: usa todos os outros
 
   ctx.player.setTool(state.tool);
   ctx.audio.setMuted(!ctx.options.get('som'));
@@ -426,14 +436,18 @@ function readInput() {
 function tick(dt) {
   if (stage !== 'jogo') { tickMenu(dt); return; }
   readInput();
+  ctx.tempo.update(dt);
   const aberto = ctx.mode === 'dentro' && ctx.interior.aberto;
   const jogo = aberto ? ctx.combate.tempo(dt) : dt; // no deserto, um golpe certeiro congela tudo por um instante
   ctx.player.update(jogo);
   ctx.npcs.update(dt);          // sabe quando o jogador está dentro de casa
   if (ctx.mode === 'fora') {
     ctx.critters.update(dt);
+    ctx.fazenda.update(dt);
     ctx.terrain.update(dt);
     updateProps(dt);
+    ctx.pontes.update(dt);
+    ctx.clima.update(dt);
     ctx.grass.update(dt);
   } else {
     ctx.interior.update(jogo); // depois do jogador: segura a pose no sofá e na cama

@@ -15,7 +15,7 @@
 
 import { MELHORIAS } from './vila.js';
 
-const rows = [
+const ROWS_08 = [
   '................................................................', // 0
   '................................................................', // 1
   '............................................aaa.................', // 2
@@ -81,6 +81,35 @@ const rows = [
   '................................................................', // 62
   '................................................................', // 63
 ];
+
+/**
+ * O que a 0.9 somou ao terreno: [linha, coluna inicial, letras] (espaço = não mexe).
+ * A Fazendinha, ao sul da vila; a ponte comprida da prainha do píer até ela; e a pontezinha do lago.
+ */
+const TERRA_V5 = [
+  [12, 40, 'B'], [13, 40, 'B'], [14, 40, 'B'],
+  [45, 23, 'BBBBBBBBB'], [45, 41, 'cc'],
+  [46, 32, 'a'], [46, 40, 'cc'],
+  [47, 30, 'aaa'], [47, 39, 'cc'],
+  [48, 28, 'aaaaaaa'], [48, 39, 'cc'], [48, 48, 'a'],
+  [49, 27, 'aaagggggggggccggggggaa'],
+  [50, 26, 'aaagggggggggccggggggaaa'],
+  [51, 26, 'aagggggggggfccgggggggaa'],
+  [52, 26, 'aaggggggggggccgggggggaa'],
+  [53, 26, 'aagggggggggcccccccccgaa'],
+  [54, 27, 'aggggggggggccgggggggaa'],
+  [55, 27, 'aafggggggggccgRRRRfgaa'],
+  [56, 28, 'aafgggggggccgRRRRffaa'],
+  [57, 29, 'aaggggggggccgggffaaa'],
+  [58, 30, 'aaaagggggaaaaggaaa'],
+  [59, 33, 'aaaaaaaaaaaaa'],
+  [60, 37, 'aaaaaa'],
+];
+const rows = ROWS_08.map((row, cz) => TERRA_V5.filter(([z]) => z === cz)
+  .reduce((r, [, cx, text]) => r.slice(0, cx) + [...text].map((c, i) => (c === ' ' ? r[cx + i] : c)).join('') + r.slice(cx + text.length), row));
+/** Células que mudaram na 0.9: { cx, cz, antes, agora } (letras). Um save de antes recebe as que o jogador não tinha mexido. */
+export const MUDOU_V5 = rows.flatMap((row, cz) => [...row].map((agora, cx) => ({ cx, cz, antes: ROWS_08[cz][cx], agora })).filter((c) => c.antes !== c.agora));
+
 
 /** Onde a ilha da 0.6 (48x48) caiu na grade nova. */
 export const OFFSET_V2 = { x: 8, z: 8 };
@@ -319,9 +348,38 @@ const fica = (o) => !V4_SAIU.some(([type, cx, cz]) => o.type === type && o.cx ==
 /** Os objetos da 0.3 nas células atuais, sem os que deram lugar ao portal. */
 export const V2_AGORA = shift(V2_OBJECTS, OFFSET_V2).filter(fica);
 
+/** A plaquinha que abre o modo edição da ilha, ao lado da casa do jogador. Sempre existe uma: save.js põe se faltar. */
+export const PLACA = { type: 'placa_ilha', cx: 20, cz: 28, rot: 0 };
+/** Cercado da Fazendinha, contando a cerca: os bichos ficam do lado de dentro (critters.js). A porteira fica a leste. */
+export const CERCADO = { x0: 29, z0: 50, x1: 36, z1: 56, porteira: { cx: 36, cz: 53 } };
+const cerca = [];
+for (let x = CERCADO.x0; x <= CERCADO.x1; x++) cerca.push([x, CERCADO.z0, 0], [x, CERCADO.z1, 0]);
+for (let z = CERCADO.z0 + 1; z < CERCADO.z1; z++) cerca.push([CERCADO.x0, z, 1], ...(z === CERCADO.porteira.cz ? [] : [[CERCADO.x1, z, 1]]));
+/** O que a 0.9 somou: a placa e a Fazendinha. */
+export const V5_OBJECTS = [
+  PLACA,
+  ...many('celeiro', [[41, 50]]),
+  ...many('fence', cerca),
+  ...many('porteira', [[CERCADO.porteira.cx, CERCADO.porteira.cz, 1]]),
+  ...many('cocho', [[31, 51]]),
+  ...many('feno', [[34, 51], [45, 51, 1], [45, 52]]),
+  ...many('sign', [[40, 48]]),
+  ...many('lamp', [[37, 51], [46, 54]]),
+  ...many('tree', [[33, 58, 1], [42, 57]], GROWN),
+  ...many('tree', [[44, 58, 2]], { ...GROWN, fruta: 'orange' }),
+  ...many('palm', [[27, 52, 1], [47, 57, 2], [31, 47]]),
+  ...many('bush', [[38, 49], [39, 57, 1]]),
+  ...many('bench', [[37, 55, 1]]),
+  ...many('barrel', [[40, 52]]),
+  ...many('flower_yellow', [[37, 54], [46, 56, 1], [32, 57, 2]], OPEN),
+  ...many('flower_white', [[36, 57], [45, 57, 1]], OPEN),
+  ...many('flower_red', [[37, 52, 1]], OPEN),
+];
+
 export const MAP = {
+  versao: 5, // state.mapa: até que versão do mapa este save já recebeu
   rows,
-  objects: [...shift(OLD_OBJECTS, OLD_OFFSET), ...V2_AGORA, ...V3_OBJECTS, ...V4_OBJECTS],
+  objects: [...shift(OLD_OBJECTS, OLD_OFFSET), ...V2_AGORA, ...V3_OBJECTS, ...V4_OBJECTS, ...V5_OBJECTS],
   obras: MELHORIAS.flatMap((m) => m.obras), // lugares guardados para as melhorias da vila
   spawn: { cx: 18, cz: 26 },
   points: {
@@ -359,5 +417,9 @@ export const MAP = {
     praiaRosa: { cx: 11, cz: 36 },
     // Ao lado do portal do deserto (0.8), sem tapar a frente
     portal: { cx: 34, cz: 27 },
+    // 0.9
+    fazenda: { cx: 39, cz: 54 },
+    praiaFazenda: { cx: 38, cz: 59 },
+    ponteLonga: { cx: 31, cz: 45 },
   },
 };

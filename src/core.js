@@ -29,7 +29,15 @@ export const KINDS = [
   { id: 'pisantes', nome: 'Pedras na grama', cor: ['#8fcf5f', '#cfcabd'], som: 'caminho' },
   { id: 'folhas', nome: 'Folhas secas', cor: ['#d98f4a', '#b9683a'], som: 'grama' },
   { id: 'areia_rosa', nome: 'Areia rosa', cor: ['#f8cfc8', '#efb8b2'], som: 'areia' },
+  // 0.9: só a enxada faz (oculto: não aparece na lista de pisos)
+  { id: 'arada', nome: 'Terra arada', cor: ['#8a5a38', '#6f4629'], som: 'areia', oculto: true },
+  // célula de água atravessável: nível 1 para andar, mas o terreno a desenha como água; as tábuas são de props.js. Só o modo edição põe e tira.
+  { id: 'ponte', nome: 'Ponte', cor: ['#c9935c', '#a87343'], som: 'madeira', oculto: true },
 ];
+export const PONTE = KINDS.findIndex((k) => k.id === 'ponte');
+export const ARADA = KINDS.findIndex((k) => k.id === 'arada');
+/** Terra que a enxada consegue arar: grama, terra batida e terra fofa. */
+export const isTillable = (k) => isGrass(k) || KINDS[k]?.id === 'caminho' || KINDS[k]?.id === 'terra';
 export const isGrass = (k) => !!KINDS[k]?.grama;
 
 export const cellX = (cx) => cx - N / 2 + 0.5;

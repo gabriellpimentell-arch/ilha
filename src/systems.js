@@ -1,6 +1,6 @@
 // Regras do jogo: tempo, plantas, coleta, inventário, moedas, amizade, efeitos, álbum e sorteio de peixes.
 // Lógica pura, sem THREE nem DOM (roda em Node com um mundo falso).
-import { N, KINDS, cellX, cellZ, clamp, isGrass } from './core.js';
+import { ARADA, N, KINDS, cellX, cellZ, clamp, isGrass } from './core.js';
 import { ITEMS, PRIZES, TIPOS } from './data/items.js';
 import { MELHORIAS } from './data/vila.js';
 
@@ -344,7 +344,7 @@ export function createSystems(ctx) {
     if (!world.canPlace(cx, cz)) return no('Não cabe aqui.');
     if (occupied(cx, cz)) return no('Tem alguém aí.');
     const grows = isPlant(type);
-    if (grows && !isGrass(world.kind(cx, cz))) return no('Plantas só crescem na grama.');
+    if (grows && !isGrass(world.kind(cx, cz)) && world.kind(cx, cz) !== ARADA) return no('Plantas só crescem na grama ou na terra arada.');
     if (!takeItem(itemId, 1)) return no('Você não tem mais disso.');
 
     const data = { type, cx, cz, rot: 0, day: state.day };

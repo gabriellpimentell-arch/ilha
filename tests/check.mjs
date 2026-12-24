@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { N, KINDS, LEVEL_H, isGrass, cellX, cellZ, toCell, idx, inMap, makeEvents } from '../src/core.js';
+import { ARADA, N, KINDS, LEVEL_H, PONTE, isGrass, cellX, cellZ, toCell, idx, inMap, makeEvents } from '../src/core.js';
 import { FRUTAS, createWorld } from '../src/world.js';
 import * as mapa from '../src/data/map.js';
 import { BUILDINGS, isBuilding } from '../src/data/buildings.js';
@@ -74,6 +74,7 @@ const NPC_IDS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'po
 const CRITTERS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
 const TOOL_IDS = ['hand', 'shovel', 'can', 'net', 'rod'];
 const OPS = ['raise', 'lower', 'floor'];
+const PISOS = KINDS.filter((k) => !k.oculto).length; // os ocultos (arada, ponte) ficam no fim da lista
 
 /** Pegada de um objeto, calculada aqui e não no world.js. */
 const sizeOf = (type) => (isBuilding(type) ? [BUILDINGS[type].w, BUILDINGS[type].d] : [1, 1]);
@@ -182,7 +183,7 @@ function checkMap() {
 
   for (const h of world.heights) if (h > 0) land++;
   // A 0.6 tinha 1199; a 0.7 pede perto de +35%.
-  must(land >= 1550 && land <= 1800, `${land} células de terra, esperado 1550 a 1800`);
+  must(land >= 1800 && land <= 2100, `${land} células de terra, esperado 1800 a 2100`);
   for (let i = 0; i < N * N; i++) {
     must(world.heights[i] <= 3 && KINDS[world.kinds[i]], `célula inválida: nível ${world.heights[i]}, piso ${world.kinds[i]}`, `${i % N},${(i - i % N) / N}`);
   }
@@ -329,8 +330,8 @@ function checkMap() {
   // Contagens do contrato.
   const trees = amount((o) => ['tree', 'palm', 'pine'].includes(o.type)), flowers = amount(isFlower), shells = amount((o) => o.type === 'shell');
   // Limites da 0.3 (26 e 45) na medida do mapa novo, mais o pomar.
-  must(trees >= 8 && trees <= 55, `${trees} árvores, limite 55`);
-  must(flowers >= 12 && flowers <= 62, `${flowers} flores, limite 62`);
+  must(trees >= 8 && trees <= 58, `${trees} árvores, limite 58`);
+  must(flowers >= 12 && flowers <= 68, `${flowers} flores, limite 68`);
   must(same([...FRUTAS].sort(), ['banana', 'cherry', 'orange', 'peach', 'pear']), `frutas: ${FRUTAS}`);
   for (const f of [undefined, ...FRUTAS]) {
     const n = amount((o) => o.type === 'tree' && o.fruta === f && o.stage === 2 && o.fruit > 0);
@@ -424,7 +425,7 @@ function checkRules() {
   }
   must(w.canEdit('floor', ...grass, [], 0).reason === 'Já é esse piso.', `motivo do piso repetido: ${w.canEdit('floor', ...grass, [], 0).reason}`);
   must(!w.canEdit('path', ...grass, [], 2).ok, 'a operação antiga path ainda é aceita');
-  for (const k of [-1, KINDS.length, 1.5, NaN, null, undefined, '2']) must(!w.canEdit('floor', ...grass, [], k).ok, `floor aceitou o piso ${k}`);
+  for (const k of [-1, KINDS.length, ARADA, PONTE, 1.5, NaN, null, undefined, '2']) must(!w.canEdit('floor', ...grass, [], k).ok, `floor aceitou o piso ${k}`);
   if (other) must(!w.canEdit('floor', other.cx + 1, other.cz + 1, [], 7).ok, 'piso debaixo da prefeitura');
   for (const op of OPS) {
     for (let i = 0; i < N; i++) {
@@ -448,8 +449,8 @@ function checkRules() {
   must(!w.edit('raise', ...water).ok && w.h(...water) === 3, 'passou do nível 3', at);
   for (let level = 2; level >= 0; level--) must(w.edit('lower', ...water).ok && w.h(...water) === level, `lower não chegou ao nível ${level}`, at);
   must(!w.edit('lower', ...water).ok && w.h(...water) === 0, 'desceu abaixo da água', at);
-  for (let i = 1; i <= KINDS.length; i++) {
-    const k = i % KINDS.length;
+  for (let i = 1; i <= PISOS; i++) {
+    const k = i % PISOS;
     must(w.edit('floor', ...grass, [], k).ok && w.kind(...grass) === k && w.h(...grass) === 1, `floor devia dar piso ${k}`, grass.join());
     must(lastEvent?.op === 'floor' && lastEvent.cx === grass[0] && lastEvent.cz === grass[1], 'evento terrain do piso errado', grass.join());
   }
@@ -458,12 +459,12 @@ function checkRules() {
   const rnd = seeded(7);
   const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
   const allowed = (op, cx, cz, occ, k) => !inRing(cx, cz) && !atDoor(w, cx, cz) && !atObra(cx, cz)
-    && !w.objects.some((o) => covers(o, cx, cz))
+    && !w.objects.some((o) => covers(o, cx, cz)) && !(w.h(cx, cz) > 0 && w.kind(cx, cz) === PONTE)
     && !occ.some((c) => c[0] === cx && c[1] === cz)
     && (op === 'raise' ? w.h(cx, cz) < 3 : w.h(cx, cz) > 0 && (op === 'lower' || w.kind(cx, cz) !== k));
   let accepted = 0, failed = 0;
   for (let i = 0; i < 3000 && failed < 5; i++) {
-    const op = OPS[int(0, 2)], floor = int(0, KINDS.length - 1);
+    const op = OPS[int(0, 2)], floor = int(0, PISOS - 1);
     const cx = int(-1, N), cz = int(-1, N), occ = [[int(1, N - 2), int(1, N - 2)], rnd() < 0.1 ? [cx, cz] : [0, 0]];
     const h0 = w.heights.slice(), k0 = w.kinds.slice();
     const want = allowed(op, cx, cz, occ, floor);
@@ -493,7 +494,7 @@ function checkRules() {
       }
     } else if (i % 40 === 1) {
       const o = w.objects[int(1, w.objects.length - 1)];
-      if (o && !isBuilding(o.type)) must(w.remove(o.id) && !w.find(o.id) && !w.objectAt(o.cx, o.cz), 'remove deixou resto', `${o.cx},${o.cz}`);
+      if (o && !isBuilding(o.type) && o.type !== 'placa_ilha') must(w.remove(o.id) && !w.find(o.id) && !w.objectAt(o.cx, o.cz), 'remove deixou resto', `${o.cx},${o.cz}`);
     }
   }
   must(accepted > 400, `só ${accepted} edições aceitas: teste fraco`);
@@ -813,7 +814,7 @@ function checkCollection() {
       const ctx = fakeCtx({ state: { inv: { seed_pink: 1 } } });
       const c = findCell((x, z) => ctx.world.canPlace(x, z) && !inRing(x, z) && ctx.world.kind(x, z) === 0);
       if (i) ctx.world.edit('floor', ...c, [], i);
-      must(ctx.systems.plant('seed_pink', ...c).ok === isGrass(i), `plantar em ${k.id} devia dar ${isGrass(i)}`);
+      must(k.id === 'ponte' || ctx.systems.plant('seed_pink', ...c).ok === (isGrass(i) || i === ARADA), `plantar em ${k.id} devia dar ${isGrass(i) || i === ARADA}`);
     });
   }
   { // Coleção e prêmios.
@@ -1878,7 +1879,7 @@ function oldSave2(change = () => {}) {
   const heights = V2_ROWS.map((r) => [...r].map(LEVEL));
   const kinds = V2_ROWS.map((r) => [...r].map((c) => ('.a'.includes(c) ? 1 : c === 'N' ? 4 : c === 'H' ? 0 : 'gackmfsptdlr'.indexOf(c.toLowerCase()))));
   const objects = MAP.objects.map(clone).map((o) => ({ ...o, cx: o.cx - OFFSET_V2.x, cz: o.cz - OFFSET_V2.z }))
-    .filter((o) => ![...mapa.V3_OBJECTS, ...mapa.V4_OBJECTS].some((n) => n.type === o.type && n.cx - OFFSET_V2.x === o.cx && n.cz - OFFSET_V2.z === o.cz))
+    .filter((o) => ![...mapa.V3_OBJECTS, ...mapa.V4_OBJECTS, ...mapa.V5_OBJECTS].some((n) => n.type === o.type && n.cx - OFFSET_V2.x === o.cx && n.cz - OFFSET_V2.z === o.cz))
     .concat([['bush', 23, 17], ['tree', 24, 17], ['bench', 26, 17]].map(([type, cx, cz]) => ({ type, cx, cz, rot: 0, ...(type === 'tree' && { stage: 2, fruit: 3 }) }))) // onde a 0.8 pôs o portal
     .map((o, i) => ({ ...o, id: i + 1 }));
   const at = (cx, cz) => objects.findIndex((o) => o.cx === cx && o.cz === cz);

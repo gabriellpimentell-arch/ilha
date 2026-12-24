@@ -1,11 +1,11 @@
 // Mundo da ilha: alturas, pisos, objetos e as regras do terreno.
 // Lógica pura, sem THREE nem DOM (roda também nos testes em Node).
-import { N, KINDS, LEVEL_H, cellX, cellZ, toCell, idx, inMap } from './core.js';
-import { BUILDINGS, isBuilding } from './data/buildings.js';
+import { ARADA, N, KINDS, LEVEL_H, PONTE, cellX, cellZ, toCell, idx, inMap, isTillable } from './core.js';
+import { BUILDINGS, cellAt, doorOf, footprint, isBuilding, lotOf, stripOf } from './data/buildings.js';
 import { isObra, obraCells } from './data/vila.js';
 
 export const MAX_LEVEL = 3;
-const SAND = 1;
+const GRASS = 0, SAND = 1;
 const PATH_LIMIT = N * N; // máximo de células visitadas por busca
 
 // Letra do mapa -> [nível, piso]
@@ -16,12 +16,17 @@ export const LETTERS = {
   x: [1, 12], o: [1, 13], z: [1, 14], w: [1, 15], y: [1, 16], i: [1, 17], e: [1, 18], b: [1, 19],
   G: [2, 0], C: [2, 2], K: [2, 3], M: [2, 4], F: [2, 5], P: [2, 7],
   H: [3, 0], N: [3, 4],
+  B: [1, PONTE], R: [1, ARADA],
 };
 
 const BLOCKING = new Set([...Object.keys(BUILDINGS), 'tree', 'sapling', 'rock', 'sellbox', 'mailbox', 'lamp',
-  'fence', 'bench', 'bush', 'palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate', 'vila_canteiro', 'vila_estatua']);
+  'fence', 'bench', 'bush', 'palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate', 'vila_canteiro', 'vila_estatua',
+  'placa_ilha', 'cocho', 'feno']); // 0.9: a placa que abre o modo edição, e a fazendinha
 const TYPES = new Set([...BLOCKING, 'sprout', 'shell', 'flower_red', 'flower_yellow', 'flower_blue',
-  'flower_pink', 'flower_white', 'flower_purple', 'vila_varal']);
+  'flower_pink', 'flower_white', 'flower_purple', 'vila_varal', 'porteira']);
+
+/** Plantas sem fruta que também nascem de muda (0.9). */
+export const WILD = new Set(['pine', 'palm', 'bush']);
 
 /** Frutas possíveis no campo `fruta` de uma árvore; sem o campo, a árvore é de maçã. */
 export const FRUTAS = ['orange', 'pear', 'cherry', 'peach', 'banana'];
@@ -42,10 +47,10 @@ export function validWorld(w) {
     && w.objects.some((o) => o?.type === 'house' && buildingFits(o));
 }
 
-const buildingFits = (o) => {
-  const { w, d } = BUILDINGS[o.type];
-  return isInt(o.cx) && isInt(o.cz) && o.cx >= 1 && o.cz >= 1 && o.cx + w < N && o.cz + d < N - 1;
-};
+const quarter = (rot) => (isInt(rot) ? ((rot % 4) + 4) % 4 : 0);
+const inner = (cx, cz) => cx >= 1 && cz >= 1 && cx < N - 1 && cz < N - 1;
+/** A construção (já com rot 0..3) e a frente da porta cabem dentro do anel de mar? */
+const buildingFits = (o) => isInt(o.cx) && isInt(o.cz) && [...lotOf({ ...o, rot: quarter(o.rot) }), ...stripOf({ ...o, rot: quarter(o.rot) })].every(([x, z]) => inner(x, z));
 
 export function createWorld(map, saved, events = { emit() {} }) {
   const heights = new Uint8Array(N * N);
@@ -53,9 +58,24 @@ export function createWorld(map, saved, events = { emit() {} }) {
   const objects = [];
   const byId = new Map();
   const grid = new Array(N * N).fill(null); // objeto que ocupa cada célula
-  const buildings = [];                     // { obj, def, door:{cx,cz} }
+  const buildings = [];                     // { obj, def, door:{cx,cz} }: a entrada é sempre a mesma; `door` muda quando ela é movida
   const reserved = new Uint8Array(N * N);   // 1 = faixa livre em frente às portas; 2 = guardada para uma melhoria da vila
   let nextId = 1;
+
+  // Construções, casa, pontos e início mudam de lugar: os objetos abaixo são sempre os mesmos, só os campos mudam (refresh).
+  const original = map.objects.filter((o) => isBuilding(o.type));
+  const house = {}, spawn = { ...map.spawn }, points = {};
+  const links = [];                         // [ponto, { type, n, i, j }]: pontos que andam junto com a construção ao lado
+  const link = (p) => {
+    let best = null, dist = 3.2;
+    for (const o of original) {
+      const door = doorOf(o), d = Math.hypot(door.cx - p.cx, door.cz - p.cz);
+      if (d < dist) { best = o; dist = d; }
+    }
+    if (best) links.push([p, { type: best.type, n: original.filter((o) => o.type === best.type).indexOf(best), i: p.cx - best.cx, j: p.cz - best.cz }]);
+  };
+  for (const [name, p] of Object.entries(map.points ?? {})) link(points[name] = { ...p });
+  link(spawn);
 
   // ---------- consultas ----------
   const h = (cx, cz) => (inMap(cx, cz) ? heights[idx(cx, cz)] : 0);
@@ -69,7 +89,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
     if (!inMap(cx, cz)) return true;
     const o = grid[idx(cx, cz)];
     if (!o || !BLOCKING.has(o.type)) return false;
-    return !(o.type === 'tree' && o.stage === 0); // broto de árvore não bloqueia
+    return o.stage !== 0; // broto não bloqueia
   }
 
   // ---------- passagem ----------
@@ -124,65 +144,98 @@ export function createWorld(map, saved, events = { emit() {} }) {
   }
 
   // ---------- objetos ----------
-  function cellsOf(o) {
-    if (!isBuilding(o.type)) return [idx(o.cx, o.cz)];
-    const { w, d } = BUILDINGS[o.type], list = [];
-    for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) list.push(idx(o.cx + x, o.cz + z));
-    return list;
-  }
+  const cellsOf = (o) => (isBuilding(o.type) ? lotOf(o) : [[o.cx, o.cz]]).map(([x, z]) => idx(x, z));
 
   /** Põe o objeto na grade, completando os campos. Devolve null se não couber. */
   function insert(data) {
     if (!data || !TYPES.has(data.type) || !isInt(data.cx) || !isInt(data.cz) || !inMap(data.cx, data.cz)) return null;
     if (isBuilding(data.type) && !buildingFits(data)) return null;
+    data.rot = quarter(data.rot);
     const cells = cellsOf(data);
     if (cells.some((k) => grid[k])) return null;
 
     if (data.type !== 'tree' || !FRUTAS.includes(data.fruta)) delete data.fruta;
-    data.rot = isInt(data.rot) ? ((data.rot % 4) + 4) % 4 : 0;
     if (data.type === 'tree') {
       data.stage = isInt(data.stage) ? Math.min(2, Math.max(0, data.stage)) : 2;
       data.fruit = isInt(data.fruit) ? Math.min(3, Math.max(0, data.fruit)) : 0;
     } else if (data.type.startsWith('flower_')) {
       data.stage = data.stage === 0 ? 0 : 1;
-    }
+    } else if (WILD.has(data.type) && (data.stage === 0 || data.stage === 1)) { /* muda plantada pelo jogador: 0 broto, 1 mudinha, sem o campo = adulta */
+    } else delete data.stage;
     if (!isInt(data.id) || data.id < 1 || byId.has(data.id)) data.id = nextId;
     nextId = Math.max(nextId, data.id + 1);
 
     objects.push(data);
     byId.set(data.id, data);
     for (const k of cells) grid[k] = data;
-    if (isBuilding(data.type)) addBuilding(data);
+    if (isBuilding(data.type)) {
+      data.n = numberOf(data);
+      buildings.push({ obj: data, def: BUILDINGS[data.type], door: doorOf(data) });
+      // A frente da porta fica em terra: ninguém fica preso.
+      for (const [x, z] of stripOf(data)) if (heights[idx(x, z)] === 0) heights[idx(x, z)] = 1;
+    }
     return data;
   }
 
-  function addBuilding(obj) {
-    const def = BUILDINGS[obj.type];
-    const door = { cx: obj.cx + def.porta, cz: obj.cz + def.d };
-    buildings.push({ obj, def, door });
-    if (!def.acao) return;
-    // As 3 células em frente à porta ficam livres e em terra: ninguém fica preso.
-    for (let i = -1; i <= 1; i++) {
-      const k = idx(door.cx + i, door.cz);
-      reserved[k] = 1;
-      if (heights[k] === 0) heights[k] = 1;
-    }
+  /** Qual das construções iguais do mapa é esta (0, 1, ...): segue com ela quando é movida. */
+  function numberOf(o) {
+    const same = original.filter((m) => m.type === o.type), used = new Set(buildings.filter((b) => b.obj.type === o.type).map((b) => b.obj.n));
+    if (isInt(o.n) && o.n >= 0 && !used.has(o.n)) return o.n;
+    const here = same.findIndex((m, i) => m.cx === o.cx && m.cz === o.cz && !used.has(i));
+    if (here >= 0) return here;
+    let n = 0;
+    while (used.has(n)) n++;
+    return n;
   }
-  const building = (type) => buildings.find((b) => b.obj.type === type) ?? null;
+  const building = (type, n) => buildings.find((b) => b.obj.type === type && (n === undefined || b.obj.n === n)) ?? null;
+
+  /** Refaz o que depende de onde as construções estão: portas, faixas livres, casa, pontos e lugares guardados. */
+  function refresh() {
+    reserved.fill(0);
+    for (const b of buildings) {
+      Object.assign(b.door, doorOf(b.obj));
+      for (const [x, z] of stripOf(b.obj)) reserved[idx(x, z)] = 1;
+    }
+    const obras = map.obras ?? [];
+    for (const place of obras) {
+      // Só enquanto a melhoria não foi feita; depois a peça já ocupa o lugar dela, onde quer que esteja.
+      if (objects.filter((o) => o.type === place.type).length >= obras.filter((o) => o.type === place.type).length) continue;
+      for (const [x, z] of obraCells(place)) reserved[idx(x, z)] ||= 2;
+    }
+    const { obj, door } = building('house');
+    Object.assign(house, { cx: obj.cx, cz: obj.cz, rot: obj.rot, ...footprint(obj), door });
+    for (const [p, link] of links) {
+      const b = building(link.type, link.n);
+      if (!b) continue;
+      const [cx, cz] = cellAt(b.obj, link.i, link.j);
+      p.cx = Math.min(N - 2, Math.max(1, cx));
+      p.cz = Math.min(N - 2, Math.max(1, cz));
+    }
+    spawn.x = cellX(spawn.cx);
+    spawn.z = cellZ(spawn.cz);
+  }
 
   function add(obj) {
     const o = insert(obj);
-    if (o) events.emit('object:add', { obj: o });
+    if (!o) return null;
+    refresh();
+    events.emit('object:add', { obj: o });
     return o;
+  }
+
+  /** Tira da ilha sem perguntar nada. */
+  function take(o) {
+    byId.delete(o.id);
+    objects.splice(objects.indexOf(o), 1);
+    for (const k of cellsOf(o)) grid[k] = null;
+    if (isBuilding(o.type)) buildings.splice(buildings.findIndex((b) => b.obj === o), 1);
+    events.emit('object:remove', { obj: o });
   }
 
   function remove(id) {
     const o = byId.get(id);
-    if (!o || isBuilding(o.type) || isObra(o.type)) return false; // construção e melhoria da vila não saem do lugar
-    byId.delete(id);
-    objects.splice(objects.indexOf(o), 1);
-    for (const k of cellsOf(o)) grid[k] = null;
-    events.emit('object:remove', { obj: o });
+    if (!o || isBuilding(o.type) || isObra(o.type) || o.type === 'placa_ilha') return false; // só o modo edição move estes
+    take(o);
     return true;
   }
 
@@ -216,9 +269,9 @@ export function createWorld(map, saved, events = { emit() {} }) {
   const isRing = (cx, cz) => cx <= 0 || cz <= 0 || cx >= N - 1 || cz >= N - 1;
   const isReserved = (cx, cz) => reserved[idx(cx, cz)] > 0;
 
-  /** op: 'raise' | 'lower' | 'floor' (este usa `floor`, índice em KINDS). */
+  /** O personagem mexe numa célula. op: 'raise' | 'lower' | 'floor' (este usa `floor`, índice em KINDS) | 'till' (arar) | 'untill' (desfazer). */
   function canEdit(op, cx, cz, occupied = [], floor = undefined) {
-    if (op !== 'raise' && op !== 'lower' && op !== 'floor') return no('Ferramenta errada.');
+    if (!['raise', 'lower', 'floor', 'till', 'untill'].includes(op)) return no('Ferramenta errada.');
     if (isRing(cx, cz)) return no('O mar é fundo demais aqui.');
     const o = objectAt(cx, cz);
     if (o && isBuilding(o.type)) return no(o.type === 'house' ? 'A casa está aqui.' : 'Tem uma construção aqui.');
@@ -226,11 +279,18 @@ export function createWorld(map, saved, events = { emit() {} }) {
     if (o) return no('Tem algo em cima.');
     if (occupied.some((c) => c[0] === cx && c[1] === cz)) return no('Tem alguém aqui.');
     const level = h(cx, cz);
+    if (kind(cx, cz) === PONTE && level > 0) return no('Tem uma ponte aqui.');
+    if (op === 'till') {
+      if (level <= 0) return no('Não dá para arar a água.');
+      if (kind(cx, cz) === ARADA) return no('Esta terra já está arada.');
+      if (!isTillable(kind(cx, cz))) return no('Só dá para arar grama ou terra.');
+    }
+    if (op === 'untill' && kind(cx, cz) !== ARADA) return no('Aqui não tem terra arada.');
     if (op === 'raise' && level >= MAX_LEVEL) return no('Já está bem alto.');
     if (op === 'lower' && level <= 0) return no('Aqui já é água.');
     if (op === 'floor') {
       if (level <= 0) return no('Não dá para pôr piso na água.');
-      if (!isInt(floor) || !KINDS[floor]) return no('Escolha um piso.');
+      if (!isInt(floor) || !KINDS[floor] || KINDS[floor].oculto) return no('Escolha um piso.');
       if (kind(cx, cz) === floor) return no('Já é esse piso.');
     }
     return YES;
@@ -241,6 +301,8 @@ export function createWorld(map, saved, events = { emit() {} }) {
     if (!r.ok) return r;
     const k = idx(cx, cz);
     if (op === 'floor') kinds[k] = floor;
+    else if (op === 'till') kinds[k] = ARADA;
+    else if (op === 'untill') kinds[k] = GRASS;
     else {
       // Água que sobe (ou terra que vira água) fica com fundo de areia.
       if (heights[k] === 0 || (op === 'lower' && heights[k] === 1)) kinds[k] = SAND;
@@ -251,7 +313,161 @@ export function createWorld(map, saved, events = { emit() {} }) {
   }
 
   /** Cabe um objeto novo nesta célula? */
-  const canPlace = (cx, cz) => inMap(cx, cz) && h(cx, cz) > 0 && !objectAt(cx, cz) && !isReserved(cx, cz);
+  const canPlace = (cx, cz) => inMap(cx, cz) && h(cx, cz) > 0 && kind(cx, cz) !== PONTE && !objectAt(cx, cz) && !isReserved(cx, cz);
+
+  // ---------- modo edição (editor.js): muda tudo, sem as travas do personagem ----------
+  const isBridge = (cx, cz) => h(cx, cz) > 0 && kind(cx, cz) === PONTE;
+  /** Várias células de uma vez: quem desenha atualiza num golpe só. */
+  const batch = (op, cells) => { if (cells.length) events.emit('terrain', { op, cells, cx: -1, cz: -1 }); };
+
+  /**
+   * O objeto (da ilha ou da bandeja) cabe em (cx,cz) virado para `rot`? Não muda nada.
+   * Devolve { ok, reason, saem: [objetos que voltariam para a bandeja] }.
+   */
+  function fits(obj, cx, cz, rot = obj.rot ?? 0) {
+    const to = { type: obj.type, cx, cz, rot: quarter(rot) }, big = isBuilding(obj.type), saem = new Set();
+    const bad = (reason) => ({ ok: false, reason, saem: [] });
+    if (!isInt(cx) || !isInt(cz) || (big ? !buildingFits(to) : !inner(cx, cz))) return bad('Fica fora da ilha.');
+    const lot = big ? lotOf(to) : isObra(obj.type) ? obraCells(to) : [[cx, cz]];
+    for (const [x, z] of lot) {
+      if (!inner(x, z)) return bad('Fica fora da ilha.');
+      if (h(x, z) === 0) return bad('Na água não dá.');
+      if (isBridge(x, z)) return bad('Tem uma ponte aqui.');
+      const o = objectAt(x, z);
+      if (o && o.id !== obj.id) {
+        if (isBuilding(o.type)) return bad(`${BUILDINGS[o.type].nome} já está aqui.`);
+        saem.add(o);
+      }
+      const front = buildings.find((b) => b.obj.id !== obj.id && stripOf(b.obj).some(([a, c]) => a === x && c === z));
+      if (front) return bad(`É a frente da porta: ${front.def.nome}.`);
+    }
+    for (const [x, z] of big ? stripOf(to) : []) {
+      const o = objectAt(x, z);
+      if (o && o.id !== obj.id) {
+        if (isBuilding(o.type)) return bad('A porta ficaria tapada.');
+        saem.add(o);
+      }
+    }
+    return { ok: true, reason: '', saem: [...saem] };
+  }
+
+  /**
+   * Põe o objeto em (cx,cz) virado para `rot`: move quem já está na ilha (mesmo id) ou devolve quem estava na bandeja.
+   * Construção aplaina o chão embaixo dela e da porta. Devolve { ok, reason, saiu: [objetos que foram para a bandeja] }.
+   */
+  function settle(obj, cx, cz, rot = obj.rot ?? 0) {
+    const r = fits(obj, cx, cz, rot);
+    if (!r.ok) return { ok: false, reason: r.reason, saiu: [] };
+    for (const o of r.saem) take(o);
+    const mine = byId.get(obj.id) === obj, from = mine ? { cx: obj.cx, cz: obj.cz, rot: obj.rot } : null;
+    if (mine) for (const k of cellsOf(obj)) grid[k] = null;
+    Object.assign(obj, { cx, cz, rot: quarter(rot) });
+    if (isBuilding(obj.type)) level(obj);
+    if (mine) for (const k of cellsOf(obj)) grid[k] = obj;
+    else insert(obj);
+    refresh();
+    events.emit(mine ? 'object:change' : 'object:add', { obj });
+    events.emit('object:move', { obj, from }); // from: null se veio da bandeja
+    return { ok: true, reason: '', saiu: r.saem };
+  }
+
+  /** Deixa plano o chão da construção e da frente da porta, na altura mais comum embaixo dela. */
+  function level(obj) {
+    const lot = lotOf(obj), count = [0, 0, 0, 0], cells = [];
+    for (const [x, z] of lot) count[h(x, z)]++;
+    const to = Math.max(1, count.indexOf(Math.max(...count)));
+    for (const [x, z] of [...lot, ...stripOf(obj)]) {
+      const k = idx(x, z);
+      if (kinds[k] === PONTE) kinds[k] = SAND;
+      else if (heights[k] === to) continue;
+      if (heights[k] === 0) kinds[k] = SAND;
+      heights[k] = to;
+      cells.push([x, z]);
+    }
+    batch('aplaina', cells);
+  }
+
+  /** Guarda na bandeja um objeto que não é construção. Devolve o objeto, ou null. */
+  function lift(id) {
+    const o = byId.get(id);
+    if (!o || isBuilding(o.type)) return null;
+    take(o);
+    refresh();
+    return o;
+  }
+
+  /**
+   * Muda o terreno de uma célula no modo edição. op:
+   * 'raise' | 'lower' relevo; 'floor' piso (`floor`); 'land' terra com grama; 'beach' praia; 'water' tira a terra;
+   * 'bridge' ponte sobre a água; 'unbridge' desfaz a ponte. dry = true só confere.
+   * Devolve { ok, reason, saiu: [objetos que foram para a bandeja] }.
+   */
+  function sculpt(op, cx, cz, floor = undefined, dry = false) {
+    const bad = (reason) => ({ ok: false, reason, saiu: [] });
+    if (!inner(cx, cz)) return bad('O mar é fundo demais aqui.');
+    const k = idx(cx, cz), was = heights[k], o = grid[k], bridge = isBridge(cx, cz);
+    let to = was, floorTo = kinds[k];
+    if (op === 'bridge') {
+      if (was > 0) return bad(bridge ? 'Já tem ponte aqui.' : 'Ponte é só sobre a água.');
+      to = 1; floorTo = PONTE;
+    } else if (op === 'unbridge') {
+      if (!bridge) return bad('Aqui não tem ponte.');
+      to = 0; floorTo = SAND;
+    } else if (op === 'floor') {
+      if (was === 0) return bad('Não dá para pôr piso na água.');
+      if (bridge) return bad('Tem uma ponte aqui.');
+      if (!isInt(floor) || !KINDS[floor] || KINDS[floor].oculto) return bad('Escolha um piso.');
+      if (kinds[k] === floor) return bad('Já é esse piso.');
+      floorTo = floor;
+    } else if (op === 'land' || op === 'beach') {
+      floorTo = op === 'land' ? GRASS : SAND;
+      if (was > 0 && kinds[k] === floorTo) return bad(op === 'land' ? 'Já tem terra aqui.' : 'Já é praia.');
+      to = op === 'beach' ? 1 : Math.max(1, was);
+    } else if (op === 'raise') {
+      if (bridge) return bad('Tem uma ponte aqui.');
+      if (was >= MAX_LEVEL) return bad('Já está bem alto.');
+      to = was + 1;
+      if (was === 0) floorTo = SAND;
+    } else if (op === 'lower' || op === 'water') {
+      if (was === 0) return bad('Aqui já é água.');
+      if (bridge) return bad('Tem uma ponte aqui.');
+      to = op === 'water' ? 0 : was - 1;
+      if (to === 0) floorTo = SAND;
+    } else return bad('Ferramenta errada.');
+    if (o && isBuilding(o.type)) return bad(`${BUILDINGS[o.type].nome} está aqui.`);
+    if (to !== was && reserved[k] === 1) return bad('A frente da porta fica livre.');
+    if (dry) return { ok: true, reason: '', saiu: o && to === 0 ? [o] : [] };
+    const saiu = [];
+    if (o && to === 0) { take(o); refresh(); saiu.push(o); }
+    heights[k] = to;
+    kinds[k] = floorTo;
+    events.emit('terrain', { op, cx, cz });
+    return { ok: true, reason: '', saiu };
+  }
+
+  /** Volta a ilha a um retrato tirado com serialize() (desfazer do modo edição). Só avisa do que mudou. */
+  function load(data) {
+    const cells = [], want = new Map(data.objects.map((o) => [o.id, o]));
+    for (const o of [...objects]) {
+      const w = want.get(o.id);
+      if (w && w.type === o.type && w.cx === o.cx && w.cz === o.cz && w.rot === o.rot) want.delete(o.id);
+      else take(o);
+    }
+    for (let k = 0; k < N * N; k++) {
+      const a = +data.heights[k], b = parseInt(data.kinds[k], 36);
+      if (heights[k] === a && kinds[k] === b) continue;
+      heights[k] = a;
+      kinds[k] = b;
+      cells.push([k % N, Math.floor(k / N)]);
+    }
+    batch('desfaz', cells);
+    const back = [...want.values()].sort((a, b) => isBuilding(b.type) - isBuilding(a.type)).map((o) => insert({ ...o })).filter(Boolean);
+    refresh();
+    for (const obj of back) {
+      events.emit('object:add', { obj });
+      events.emit('object:move', { obj, from: null });
+    }
+  }
 
   const serialize = () => ({
     heights: heights.join(''),
@@ -280,22 +496,18 @@ export function createWorld(map, saved, events = { emit() {} }) {
   const list = usesSave ? saved.objects : map.objects;
   const homeData = list.find((o) => o?.type === 'house' && buildingFits(o));
   if (!homeData) throw new Error('O mapa precisa de uma casa.');
-  const home = insert({ ...homeData });
-  const house = {
-    cx: home.cx, cz: home.cz, w: BUILDINGS.house.w, d: BUILDINGS.house.d,
-    door: { ...buildings[0].door },
-  };
+  insert({ ...homeData });
   // Construções primeiro (têm prioridade no espaço); depois o resto, menos o que ficou na água ou sobreposto.
   const isOther = (o) => o && o !== homeData && o.type !== 'house';
   for (const o of list) if (isOther(o) && isBuilding(o.type)) insert({ ...o });
   for (const o of list) if (isOther(o) && !isBuilding(o.type) && h(o.cx, o.cz) > 0) insert({ ...o });
 
-  for (const place of map.obras ?? []) for (const [cx, cz] of obraCells(place)) reserved[idx(cx, cz)] ||= 2;
-
-  const spawn = { ...map.spawn, x: cellX(map.spawn.cx), z: cellZ(map.spawn.cz) };
+  refresh();
 
   return {
-    heights, kinds, objects, house, buildings, building, spawn, points: map.points ?? {},
+    heights, kinds, objects, house, buildings, building, spawn, points,
+    /** Modo edição. */
+    fits, settle, lift, sculpt, load, isBridge,
     h, kind, topY, groundY, objectAt, blocked, canStep, canEdit, edit, canPlace,
     add, remove, change, find, path, serialize, restore, erect,
   };

@@ -1,12 +1,14 @@
 # Ilha — protótipo (contrato do projeto)
 
-> **Versão 0.8 (atual):** `docs/contrato-0.8.md` vale acima de tudo; nele, o "Ajuste do criador" vale primeiro (jogo calmo, a cidade é o foco).
+> **Versão 0.9 (atual):** `docs/contrato-0.9.md` vale acima de tudo.
+>
+> **Versão 0.8:** `docs/contrato-0.8.md` vale acima de tudo; nele, o "Ajuste do criador" vale primeiro (jogo calmo, a cidade é o foco).
 >
 > **Versão 0.7:** `docs/contrato-0.7.md` vale no que a 0.8 não mudou.
 >
 > **Versão 0.3:** leia também `docs/contrato-0.3.md` (mapa 48x48, vila, itens, ferramentas, pesca, bolsa, edição da casa). Onde os dois diferirem, vale o 0.3. Versão 0.4 (salas das lojas e bolsa nas costas): `docs/contrato-0.4.md`, que vale sobre os dois. Testes: `node tests/check.mjs` (regras e modelos) e, depois de `node tools/build.mjs`, `node tests/jogo.cjs [pasta-fotos] [cenários]` (navegador).
 
-**Equipe:** as fichas dos 22 agentes ficam em `.claude/agents/` (15 do criador, adaptadas da Estesia para a Ilha, e 7 dedicados). O Diretor do Jogo aprova as entregas.
+**Equipe (só ela):** o time de desenvolvimento de `docs/time-de-desenvolvimento.md`: 30 chefes em `.claude/agents/`, cada um com 4 funcionários. Comece pelo 01, use só quem o pedido precisa. Nenhum outro agente.
 
 Descrição completa do jogo (para ler, não é contrato): `docs/JOGO.md`.
 
