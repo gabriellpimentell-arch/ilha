@@ -3,7 +3,7 @@
 import { ITEMS, SHOPS, PRIZES } from './data/items.js';
 import { KINDS, clamp } from './core.js';
 import { LOOK, LOOK_SLOTS } from './outfit.js';
-import { icon as drawIcon, kindIcon, ICON_IDS } from './icons.js';
+import { icon, kindIcon } from './icons.js';
 import { ESTACOES } from './tempo.js';
 import { createMapView } from './mapview.js';
 import { optionsPanel } from './options.js';
@@ -33,19 +33,6 @@ const climaInfo = (id, neve) => ({
   chuva: neve ? { nome: 'Neve', arte: 'ui_neve' } : { nome: 'Chuvoso', arte: 'ui_chuva' },
 })[id];
 const QUARTO = Math.PI / 4; // rad que cada botão de girar a câmera soma
-
-/** Desenho simples para ícones que ainda não existem em icons.js; some sozinho quando existirem. */
-const letra = (t, cor) => `<text x="12" y="19" text-anchor="middle" font-size="20" font-weight="700" fill="${cor}">${t}</text>`;
-const traco = (d) => `<path d="${d}" fill="none" stroke="#4a3a35" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
-const PROVISORIO = {
-  hoe: traco('M8 21L15 5M15 5l-7 1-2 4'), ui_testes: traco('M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6'),
-  ui_girar_esq: traco('M6 5v5h5M6 10a7 7 0 1 1-1 5'), ui_girar_dir: traco('M18 5v5h-5M18 10a7 7 0 1 0 1 5'), ui_girar: traco('M18 5v5h-5M18 10a7 7 0 1 0 1 5'),
-  ui_primavera: letra('✿', '#e77fae'), ui_verao: letra('☀', '#e8a020'), ui_outono: letra('❧', '#c9682c'), ui_inverno: letra('❄', '#4a9cc9'),
-  ui_sol: letra('☀', '#e8a020'), ui_ameno: letra('☁', '#7d97a8'), ui_chuva: letra('☂', '#3f7fc4'), ui_neve: letra('❄', '#4a9cc9'),
-  ui_manha: letra('☼', '#e58a4a'), ui_dia: letra('☀', '#e8a020'), ui_tarde: letra('◒', '#d9692f'), ui_noite: letra('☾', '#5b63b5'),
-};
-const icon = (id, px = 40) => (!PROVISORIO[id] || ICON_IDS.includes(id) ? drawIcon(id, px)
-  : `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${PROVISORIO[id]}</svg>`);
 /** O que a pá faz, na ordem das teclas Z, X e C. */
 const SHOVEL = [
   { id: 'raise', nome: 'Subir', tecla: 'Z' },
@@ -949,12 +936,9 @@ export function createUI(ctx) {
     state.floor = kind;
     touched();
   }
-  /** Há o que girar agora, na mão ou à frente? Quem sabe é interact.js (podeGirar). Com a pá, não: R troca o piso e o botão dela ocupa o lugar. */
-  const canSpin = () => !!ctx.interact?.gira && !inside() && !islandEdit() && state.tool !== 'shovel' && (ctx.interact.podeGirar ?? !!(state.hold && ITEMS[state.hold]?.coloca));
-  function spin() {
-    if (!canSpin()) return false;
-    return ctx.interact.gira() !== false;
-  }
+  /** Mostra o botão Girar? Com a pá ele não aparece (o botão dela ocupa o lugar), mas a tecla R vale sempre. */
+  const canSpin = () => state.tool !== 'shovel' && !!ctx.interact?.podeGirar;
+  const spin = () => ctx.interact.gira();
   /** R: gira o enfeite da mão ou da frente ou, se não há o que girar, troca o piso da pá ou a semente. */
   function cycle() {
     if (spin()) return;
