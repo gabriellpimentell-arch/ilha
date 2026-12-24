@@ -1,6 +1,6 @@
 // Bichos do cercado: galinhas, vaca, boi e porquinhos (dono: 13, com o 19).
-// Vivem por células dentro da cerca (canStep), nunca atravessam nada nem se atravessam. Cada um é UM desenho só:
-// as peças do modelo viram ossos de uma malha (criaPele), então animar não custa desenho a mais.
+// Vivem por células dentro da cerca (canStep), nunca atravessam nada nem se atravessam. Os sete são UM desenho só (e uma sombra):
+// as peças de todos viram ossos de uma única malha (criaPele), então animar não custa desenho a mais.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { N, inMap, idx, cellX, cellZ, toCell, clamp, damp, dampAngle } from './core.js';
@@ -26,18 +26,18 @@ const TIPOS = {
 
 // ---------- modelo ----------
 const claro = new THREE.Color(), hsl = {};
-/** Junta as peças numa malha com ossos rígidos (um por peça). tinta: recolore só o que é creme ou claro. */
-function criaPele(assets, nome, tinta) {
+/** Peças de um bicho com ossos rígidos (um por peça, postos no fim de `todos`). tinta: recolore só o que é creme ou claro. */
+function criaPele(assets, nome, tinta, todos) {
   const g = assets.make(nome);
   g.updateMatrixWorld(true);
-  const ossos = [], nomes = {}, geos = [];
+  const nomes = {}, geos = [], grupo = new THREE.Group();
   const visita = (o, pai) => {
     const b = new THREE.Bone();
     b.position.copy(o.position);
     b.userData.repouso = o.position.clone();
-    pai?.add(b);
-    const i = ossos.push(b) - 1;
-    nomes[i ? o.name : 'raiz'] = b;
+    (pai ?? grupo).add(b);
+    const i = todos.push(b) - 1;
+    nomes[pai ? o.name : 'raiz'] = b;
     if (o.isMesh) {
       const q = o.geometry.clone().applyMatrix4(o.matrixWorld), n = q.attributes.position.count;
       for (const k of Object.keys(q.attributes)) if (!['position', 'normal', 'color'].includes(k)) q.deleteAttribute(k);
@@ -60,14 +60,8 @@ function criaPele(assets, nome, tinta) {
       cor.setXYZ(i, v.x * t.r, v.y * t.g, v.z * t.b);
     }
   }
-  const malha = new THREE.SkinnedMesh(geo, toon);
-  malha.add(ossos[0]);
-  malha.updateMatrixWorld(true);
-  malha.bind(new THREE.Skeleton(ossos), new THREE.Matrix4());
-  malha.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.5, 0), 1.2); // cobre qualquer pose
-  malha.castShadow = malha.receiveShadow = true;
-  malha.name = nome;
-  return { malha, ossos: nomes };
+  grupo.name = nome;
+  return { geo, grupo, ossos: nomes };
 }
 
 export function createFazenda(ctx) {
@@ -169,18 +163,44 @@ export function createFazenda(ctx) {
   }
 
   // ---------- criação ----------
+  const ossosTodos = [], peles = [];
   for (const [tipo, t] of Object.entries(TIPOS)) {
     if (!assets.has(tipo)) continue;
     for (let i = 0; i < t.n; i++) {
-      const { malha, ossos } = criaPele(assets, tipo, t.cores?.[i]);
-      group.add(malha);
+      const { geo, grupo, ossos } = criaPele(assets, tipo, t.cores?.[i], ossosTodos);
+      peles.push(geo);
       list.push({
-        tipo, t, nome: t.nome, id: tipo + i, group: malha, ossos, pos: malha.position, rot: rand(-3, 3), quer: 0, raio: t.raio, meio: t.meio,
+        tipo, t, nome: t.nome, id: tipo + i, group: grupo, ossos, pos: grupo.position, rot: rand(-3, 3), quer: 0, raio: t.raio, meio: t.meio,
         cx: 0, cz: 0, nx: 0, nz: 0, modo: 'parado', espera: 1, rota: [], andou: 0, dist: 1, para: 0, semLugar: false, surge: 1,
         passo: rand(0, 1), anda: 0, deita: 0, sono: 0, come: 0, alvo: 0, feliz: 9, aperto: 0, cede: false, sumido: true, olha: 0, olhaX: 0, fecha: 0, pisca: rand(1, 4), fase: rand(0, 6), bico: 0, hora: rand(-0.6, 0.6), fala: rand(8, 40),
       });
       list[list.length - 1].quer = list[list.length - 1].rot;
     }
+  }
+  // Uma malha para todos; prende os ossos já, com todo mundo em repouso na origem.
+  let manada = null;
+  const esfera = new THREE.Sphere(new THREE.Vector3(), 1);
+  if (peles.length) {
+    manada = new THREE.SkinnedMesh(mergeGeometries(peles), toon);
+    for (const b of list) manada.add(b.group);
+    manada.updateMatrixWorld(true);
+    manada.bind(new THREE.Skeleton(ossosTodos), new THREE.Matrix4());
+    manada.boundingSphere = esfera;
+    manada.castShadow = manada.receiveShadow = true;
+    manada.name = 'manada';
+    group.add(manada);
+  }
+  /** Esfera em volta de quem está à vista: fora da câmera (ou da sombra), nada é desenhado. */
+  function cerca() {
+    if (!manada) return;
+    let n = 0;
+    esfera.center.set(0, 0, 0);
+    for (const b of list) if (b.group.visible) { esfera.center.add(b.pos); n++; }
+    manada.visible = n > 0;
+    if (!n) return;
+    esfera.center.divideScalar(n);
+    esfera.radius = 0;
+    for (const b of list) if (b.group.visible) esfera.radius = Math.max(esfera.radius, esfera.center.distanceTo(b.pos) + 1.6);
   }
   // Os grandes primeiro: precisam de mais espaço.
   list.sort((a, b) => b.t.alcance - a.t.alcance);
@@ -298,7 +318,7 @@ export function createFazenda(ctx) {
     const { t } = b;
     b.d = Math.hypot(b.pos.x - px, b.pos.z - pz);
     b.group.visible = !b.semLugar && b.d < LONGE;
-    if (!b.group.visible) { b.sumido = true; return; }
+    if (!b.group.visible) { b.sumido = true; b.group.scale.setScalar(0); return; } // escala zero: some da malha de todos
     if (b.sumido) { // voltou à vista: já na pose da hora, sem se levantar do nada
       b.sumido = false;
       if (gente(b.pos.x, b.pos.z, t.alcance)) muda(b); // alguém surgiu bem aqui (jogo carregado, saída de uma porta)
@@ -504,6 +524,7 @@ export function createFazenda(ctx) {
       px = p.x; pz = p.z;
       if (sujo) acha();
       for (const b of list) atualiza(b, dt);
+      cerca();
       voam(dt);
     },
   };
