@@ -3,8 +3,8 @@
 // Altura, tom e densidade variam em manchas largas; há touceiras, trevos e florzinhas. Perto de outro piso rareia e baixa.
 import * as THREE from 'three';
 import { N, KINDS, isGrass, cellX, cellZ, hash, clamp, damp } from './core.js';
-import { curve } from './material.js';
-import { topColor, warpX, warpZ } from './terrain.js';
+import { curve, curveUniform, focusUniform, tempoUniforms } from './material.js';
+import { topColor, warpX, warpZ, NEVE_GLSL, NEVE_GRAMA } from './terrain.js';
 import { isBuilding } from './data/buildings.js';
 
 const CHUNK = 6, SIDE = Math.ceil(N / CHUNK), MOVERS = 6;
@@ -40,8 +40,8 @@ const clover = (cx, cz) => patch(cx * 0.55 + 9, cz * 0.55 + 9, 95) > 0.7 && hash
 
 const FULL = [[0, 0.8], [0.38, 1], [0.74, 0.66]], LEAN = [[0, 0.9], [0.55, 0.95]]; // cortes: [altura, largura]
 /**
- * Tufo de folhas arqueadas de ponta fina; y vai de 0 (pé) a 1 (ponta). As folhas ficam quase de frente para o sul,
- * que é de onde a câmera olha. `cuts` = alturas dos cortes: 2 cortes = 5 triângulos por folha, 1 corte = 3.
+ * Tufo de folhas arqueadas de ponta fina; y vai de 0 (pé) a 1 (ponta). As folhas ficam quase de frente para a câmera
+ * (o shader gira a largura delas com `uGiro`). `cuts` = alturas dos cortes: 2 cortes = 5 triângulos por folha, 1 corte = 3.
  * `few` = desenha só as primeiras folhas, mais largas (para longe).
  * `aba` = meia largura da folha, separada para o shader engrossar as que estão longe (senão chiam).
  */
@@ -135,9 +135,18 @@ export function createGrass(ctx) {
     return mat;
   }
   const uGrossa = { value: 1 }; // gramado ralo ganha folhas mais largas
+  const uGiro = { value: new THREE.Vector2(1, 0) }; // cosseno e seno do giro da câmera
   const bladeMat = swaying({}, '1.0', (sh) => {
-    Object.assign(sh.uniforms, { uLuz: { value: ctx.props.lightColor }, uGrossa });
-    sh.vertexShader = 'attribute float luz;\nattribute vec2 aba;\nuniform float uGrossa;\nvarying float vLuz;\nvarying float vAlto;\nvarying float vOnda;\nvarying float vLonge;\n'
+    Object.assign(sh.uniforms, tempoUniforms, { uLuz: { value: ctx.props.lightColor }, uGrossa, uGiro, uRuido: { value: ctx.terrain.ruido } });
+    // na neve o capim fica baixinho e só a pontinha aparece; onde ela é rala, ele fura
+    sh.vertexShader = sh.vertexShader.replace('vec3 off = balanco', `vPonta = 0.0;
+    if (uNeve > 0.0) {
+      vPonta = smoothstep(-0.12, 0.14, neveAlta(raiz.xz) - 1.0 + ${NEVE_GRAMA} * uNeve);
+      float baixo = mix(1.0, mix(0.72, 0.3 + 0.5 * step(0.86, fract(raiz.x * 7.31 + raiz.z * 3.77)), vPonta), uNeve);
+      transformed.y *= baixo; alto *= baixo;
+    }
+    vec3 off = balanco`);
+    sh.vertexShader = 'attribute float luz;\nattribute vec2 aba;\nuniform float uGrossa;\nuniform vec2 uGiro;\nuniform mat3 uRelva;\nuniform float uNeve;\nuniform sampler2D uRuido;\nvarying float vPonta;\n' + NEVE_GLSL + 'varying float vLuz;\nvarying float vAlto;\nvarying float vOnda;\nvarying float vLonge;\n'
       + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vAlto = position.y;
       vLuz = luz;
@@ -145,14 +154,22 @@ export function createGrass(ctx) {
         float longe = max(0.0, -(modelViewMatrix * vec4(pe, 1.0)).z - 8.0);
         vLonge = smoothstep(2.0, 16.0, longe);
         vOnda = rajada(pe.xz);
-        transformed.xz += aba * uGrossa * (1.0 + 0.06 * longe); }`);
+        // a largura da folha gira com a câmera: de qualquer lado o gramado é cheio
+        vec3 lado = mat3(instanceMatrix) * vec3(aba.x, 0.0, aba.y);
+        lado = vec3(lado.x * uGiro.x + lado.z * uGiro.y, 0.0, lado.z * uGiro.x - lado.x * uGiro.y) * uGrossa * (1.0 + 0.06 * longe);
+        transformed += vec3(dot(instanceMatrix[0].xyz, lado) / dot(instanceMatrix[0].xyz, instanceMatrix[0].xyz), 0.0,
+          dot(instanceMatrix[2].xyz, lado) / dot(instanceMatrix[2].xyz, instanceMatrix[2].xyz)); }
+      vColor.rgb = uRelva * vColor.rgb;`);
     // pé na sombra, ponta ao sol; a crista da onda de vento clareia a ponta. De longe o contraste cai, sem chiado
-    sh.fragmentShader = 'uniform vec3 uLuz;\nvarying float vLuz;\nvarying float vAlto;\nvarying float vOnda;\nvarying float vLonge;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    sh.fragmentShader = 'uniform vec3 uLuz;\nuniform float uNeve;\nuniform float uMolhado;\nvarying float vPonta;\nvarying float vLuz;\nvarying float vAlto;\nvarying float vOnda;\nvarying float vLonge;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       { float t = smoothstep(0.0, 0.95, vAlto);
         float k = mix(mix(0.72, 1.3, t), mix(0.8, 1.2, t), vLonge);
         k += 0.22 * vOnda * vOnda * t;
         diffuseColor.rgb *= k;
-        diffuseColor.rgb += vec3(0.05, 0.035, 0.0) * t * t * (1.0 - 0.5 * vLonge); }`)
+        diffuseColor.rgb += vec3(0.05, 0.035, 0.0) * t * t * (1.0 - 0.5 * vLonge) * (1.0 - uNeve);
+        diffuseColor.rgb *= 1.0 - 0.14 * uMolhado;
+        // geada: a ponta clareia; debaixo da neve o pé é branco
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.76, 0.83, 0.91), uNeve * max(0.2 + 0.4 * t, vPonta * (0.92 - 0.34 * t))); }`)
       // a luz de poste que props.js soma no chão (menos: a folha já é mais clara que o piso)
       .replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\ngl_FragColor.rgb += sRGBTransferOETF(vec4(uLuz * vLuz * 0.4, 1.0)).rgb;');
   }, 'curva-grama');
@@ -168,6 +185,8 @@ export function createGrass(ctx) {
   const col = new THREE.Color();
   const spots = []; // rascunho: [ordem, x, y, z, giro, largura, altura, r, g, b]
   const waiting = new Map(); // célula → s até a grama voltar
+
+  const nivel = (cx, cz) => (world.isBridge(cx, cz) ? 0 : world.h(cx, cz)); // a ponte se desenha como água
 
   function lightAt(lights, x, y, z) {
     let sum = 0;
@@ -196,14 +215,14 @@ export function createGrass(ctx) {
     const lights = ctx.props.lights();
     const x1 = Math.min(N, ch.ox + CHUNK), z1 = Math.min(N, ch.oz + CHUNK);
     for (let cz = ch.oz; cz < z1; cz++) for (let cx = ch.ox; cx < x1; cx++) {
-      const h = world.h(cx, cz), kind = world.kind(cx, cz), rule = h > 0 ? RULES[kind] : null;
+      const h = nivel(cx, cz), kind = world.kind(cx, cz), rule = h > 0 ? RULES[kind] : null;
       if (!rule || waiting.has(cz * N + cx)) continue;
       const o = world.objectAt(cx, cz);
       if (o && isBuilding(o.type)) continue;
       const clear = o ? CLEAR[o.type] ?? 0 : 0, y = world.topY(cx, cz);
       const low = o && LOW(o.type) ? 0.66 : clover(cx, cz) && kind !== 6 && kind !== 4 ? 0.5 : 1;
       // vizinhos: 0 = grama igual, 1 = outro piso (rareia e invade), 2 = degrau (não passa da beira), 3 = parede (cresce no pé)
-      const side = AROUND.map(([dx, dz]) => { const q = world.h(cx + dx, cz + dz); return q > h ? 3 : q < h ? 2 : isGrass(world.kind(cx + dx, cz + dz)) ? 0 : 1; });
+      const side = AROUND.map(([dx, dz]) => { const q = nivel(cx + dx, cz + dz); return q > h ? 3 : q < h ? 2 : isGrass(world.kind(cx + dx, cz + dz)) ? 0 : 1; });
       const lim = side.map((s) => (s >= 2 ? 0.08 : 0));
       const clump = hash(cx, cz, 85) < rule.touca && !o, qx = 0.25 + 0.5 * hash(cx, cz, 86), qz = 0.25 + 0.5 * hash(cx, cz, 87);
       const px0 = cx - N / 2, pz0 = cz - N / 2;
@@ -234,7 +253,7 @@ export function createGrass(ctx) {
         if (clump) { const d = Math.hypot(u - qx, v - qz); dark = 1 - smooth(0.06, 0.3, d); size *= 1 + 0.75 * dark; }
         // na divisa de duas gramas, uma entra na outra
         const jx = Math.floor(cx + u + (r2 - 0.5) * 0.5), jz = Math.floor(cz + v + (r1 - 0.5) * 0.5), other = world.kind(jx, jz);
-        plant(isGrass(other) && world.h(jx, jz) === h ? other : kind, px, pz, y, k, size, dark, lights);
+        plant(isGrass(other) && nivel(jx, jz) === h ? other : kind, px, pz, y, k, size, dark, lights);
       }
       if (clump) for (let k = 0; k < 4; k++) { // miolo da touceira
         const a = k * 1.57 + r01(cx, cz) * 6, u = clamp(qx + Math.cos(a) * 0.07, 0.06, 0.94), v = clamp(qz + Math.sin(a) * 0.07, 0.06, 0.94);
@@ -256,6 +275,7 @@ export function createGrass(ctx) {
     spots.sort((a, b) => a[0] - b[0]); // ordem sorteada: desenhar menos tufos rareia por igual
     ch.total = spots.length;
     if (!ch.total) { if (ch.mesh) ch.mesh.visible = false; return; }
+    ch.y = spots.reduce((m, s) => Math.max(m, s[2]), 0);
     if (!ch.mesh || ch.mesh.instanceMatrix.count < ch.total) {
       if (ch.mesh) { group.remove(ch.mesh); for (const g of ch.geos) g.dispose(); ch.mesh.dispose(); }
       const cap = Math.ceil(ch.total * 1.15) + 32, luz = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
@@ -264,7 +284,6 @@ export function createGrass(ctx) {
       mesh.setColorAt(0, col); // cria o atributo de cor
       mesh.receiveShadow = true;
       mesh.frustumCulled = false; // quem corta é thin()
-      mesh.renderOrder = 1 + (N - ch.oz) / N / 2; // depois dos objetos e do sul para o norte: a frente tapa o fundo
       group.add(mesh);
     }
     spots.forEach((s, i) => {
@@ -278,7 +297,7 @@ export function createGrass(ctx) {
 
   // ---------- miudezas: florzinhas, trevos, samambaias e cogumelos ----------
   const SMALL = {
-    relva_flor: { high: '0.12', cap: 280 }, relva_trevo: { high: '0.12', cap: 220 }, relva_feto: { high: '0.26', cap: 120 }, relva_cogumelo: { high: '9.0', cap: 60 },
+    relva_flor: { high: '0.12', cap: 200 }, relva_trevo: { high: '0.12', cap: 220 }, relva_feto: { high: '0.26', cap: 120 }, relva_cogumelo: { high: '9.0', cap: 60 },
   };
   const small = Object.entries(SMALL).filter(([id]) => assets.has(id)).map(([id, { high, cap }]) => {
     const mesh = new THREE.InstancedMesh(assets.geo(id), swaying({ vertexColors: true }, high, null, `curva-relva-${id}`), cap);
@@ -289,6 +308,27 @@ export function createGrass(ctx) {
     group.add(mesh);
     return { id, mesh, cap, all: [] }; // all: [x, y, z, giro, tamanho, cor] do mapa inteiro, do sul para o norte
   });
+  // Folhas caídas do outono, deitadas em cima do capim: uma folhinha dobrada no meio, 4 triângulos.
+  {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([-0.075, 0.012, 0, 0.012, 0, 0, 0.1, 0.02, 0, 0, 0.034, 0.048, 0, 0.03, -0.048], 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, -0.2, 0.9, 0.4, 0.2, 0.9, -0.4], 3));
+    g.setIndex([0, 3, 1, 1, 3, 2, 0, 1, 4, 1, 2, 4]);
+    const mesh = new THREE.InstancedMesh(g, curve(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })), 420);
+    mesh.setColorAt(0, col);
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = mesh.visible = false;
+    group.add(mesh);
+    small.push({ id: 'folha_caida', mesh, cap: 420, all: [] });
+  }
+  const FOLHAS = ['#e8862e', '#d9572b', '#f0b13a', '#b8402c', '#c98a35'].map((c) => new THREE.Color(c));
+  // Por estação: chance de florzinha na grama comum, trevos, e folhas caídas por célula.
+  const MIUDAS = [
+    { flor: 0.3, clara: 0.16, florida: 5, trevo: 1, folha: 0 }, // primavera: florida
+    { flor: 0.11, clara: 0.05, florida: 3, trevo: 1, folha: 0 },
+    { flor: 0.02, clara: 0, florida: 1, trevo: 0, folha: 0.42 },
+    { flor: 0, clara: 0, florida: 0, trevo: 0, folha: 0 }, // inverno: tudo debaixo da neve
+  ];
   const PETALS = ['#ffffff', '#ffffff', '#ffd3e2', '#ffe9a6', '#d9cdff', '#ffc2b5'].map((c) => new THREE.Color(c)), PLAIN = PETALS[0];
   let smallDirty = true, showSmall = true;
   function scatter() {
@@ -299,17 +339,20 @@ export function createGrass(ctx) {
       const s = small.find((o) => o.id === id);
       if (!s) return;
       const px = cx - N / 2 + 0.14 + 0.72 * hash(cx * 7 + k, cz, 71), pz = cz - N / 2 + 0.14 + 0.72 * hash(cx, cz * 7 + k, 72);
-      s.all.push([warpX(px, pz), world.topY(cx, cz) - 0.004, warpZ(px, pz), id === 'relva_flor' ? (hash(cx, cz + k, 74) - 0.5) * 1.6 : hash(cx, cz + k, 74) * 6.28,
+      const alto = id === 'folha_caida' ? (LAWN[KINDS[world.kind(cx, cz)].id]?.h ?? 0) * 0.55 : -0.004; // a folha fica por cima do capim
+      s.all.push([warpX(px, pz), world.topY(cx, cz) + alto, warpZ(px, pz), id === 'relva_flor' ? (hash(cx, cz + k, 74) - 0.5) * 1.6 : hash(cx, cz + k, 74) * 6.28,
         0.85 + 0.4 * hash(cx + k, cz + k * 5, 73), tint]);
     };
+    const est = MIUDAS[ctx.tempo?.estacao ?? 0], muitas = est.florida / 3;
     for (let cz = N - 1; cz >= 0; cz--) for (let cx = 0; cx < N; cx++) {
-      if (!world.h(cx, cz) || waiting.has(cz * N + cx) || world.objectAt(cx, cz)) continue;
+      if (!nivel(cx, cz) || waiting.has(cz * N + cx) || world.objectAt(cx, cz)) continue;
       const id = KINDS[world.kind(cx, cz)].id, r = hash(cx, cz, 70), tint = PETALS[Math.floor(hash(cx >> 1, cz >> 1, 75) * PETALS.length)];
-      if (id === 'grama_florida') for (let k = 0; k < 3 + Math.floor(r * 3); k++) put('relva_flor', cx, cz, k, k % 3 ? tint : PLAIN);
+      if (est.folha && isGrass(world.kind(cx, cz))) for (let k = 0; k < 3; k++) if (hash(cx * 3 + k, cz, 77) < est.folha) put('folha_caida', cx, cz, k + 20, FOLHAS[Math.floor(hash(cx, cz * 3 + k, 78) * FOLHAS.length)]);
+      if (id === 'grama_florida') for (let k = 0; k < (3 + Math.floor(r * 3)) * muitas; k++) put('relva_flor', cx, cz, k, k % 3 ? tint : PLAIN);
       else if (id === 'grama' || id === 'grama_clara') {
-        if (clover(cx, cz)) for (let k = 0; k < 2 + Math.floor(r * 3); k++) put('relva_trevo', cx, cz, k, PLAIN);
-        else if (r < (id === 'grama' ? 0.1 : 0.04)) for (let k = 0; k < 1 + (r * 100 & 1); k++) put('relva_flor', cx, cz, k, tint);
-      } else if (id === 'grama_mata') {
+        if (est.trevo && clover(cx, cz)) for (let k = 0; k < 2 + Math.floor(r * 3); k++) put('relva_trevo', cx, cz, k, PLAIN);
+        else if (r < (id === 'grama' ? est.flor : est.clara)) for (let k = 0; k < 1 + (r * 100 & 1); k++) put('relva_flor', cx, cz, k, tint);
+      } else if (id === 'grama_mata' && est.florida) {
         if (r < 0.24) put('relva_feto', cx, cz, 0, PLAIN);
         else if (r > 0.88) put('relva_cogumelo', cx, cz, 0, PLAIN);
       }
@@ -318,12 +361,12 @@ export function createGrass(ctx) {
   /** Desenha só as miudezas que a câmera alcança. */
   function gather() {
     showSmall = false;
-    for (const { mesh, cap, all } of small) {
+    for (const { id, mesh, cap, all } of small) {
+      const vistos = all.filter((o) => (o[6] = seesPoint(o[0], o[1], o[2])) > 0);
+      if (vistos.length > cap) { vistos.sort((a, b) => a[6] - b[6]); vistos.length = cap; } // não cabem todas: ficam as mais perto
       let n = 0;
-      for (const [x, y, z, turn, size, tint] of all) {
-        if (n >= cap) break;
-        if (!inView(x, x, z, z, 1.6)) continue;
-        quat.setFromEuler(eul.set(0, turn, 0));
+      for (const [x, y, z, turn, size, tint] of vistos) {
+        quat.setFromEuler(eul.set(0, turn + (id === 'relva_flor' ? giro : 0), 0)); // a florzinha olha para a câmera
         mesh.setMatrixAt(n, m4.compose(pos.set(x, y, z), quat, scl.setScalar(size)));
         mesh.setColorAt(n++, tint);
       }
@@ -341,7 +384,13 @@ export function createGrass(ctx) {
       if (x >= 0 && z >= 0 && x < N && z < N && ch) ch.dirty = true;
     }
   }
-  events.on('terrain', ({ cx, cz }) => { waiting.set(cz * N + cx, REGROW); touch(cx, cz); });
+  events.on('terrain', ({ cx, cz, cells }) => {
+    if (cells) { for (const [x, z] of cells) touch(x, z); return; } // em lote (modo edição): troca de uma vez
+    if (cx < 0) { touch(N >> 1, N >> 1, N); return; }
+    if (!ctx.editor?.ativo) waiting.set(cz * N + cx, REGROW);
+    touch(cx, cz);
+  });
+  events.on('estacao', () => { smallDirty = true; });
   for (const e of ['object:add', 'object:remove', 'object:change']) events.on(e, ({ obj }) => touch(obj.cx, obj.cz, obj.type === 'lamp' ? 2 : 1));
 
   // ---------- quem pisa ----------
@@ -360,31 +409,58 @@ export function createGrass(ctx) {
     });
   }
 
-  /** O retângulo de chão entra na tela? Trapézio visto pela câmera (inclinação fixa de 42°, FOV 35), com a curva do mundo. */
-  function inView(x0, x1, z0, z1, pad) {
-    const c = ctx.camera, h = Math.max(2, c.position.y - 0.5), near = c.position.z - z1, far = Math.min(c.position.z - z0, h * 2.5 + pad);
-    if (far < h * 0.58 - pad || near > h * 2.5 + pad) return false;
-    const half = 0.316 * c.aspect * (far * 0.743 + h * 0.67) + pad;
-    return x1 > c.position.x - half && x0 < c.position.x + half;
+  // ---------- o que a câmera vê, de qualquer lado ----------
+  const eye = new Float64Array(16);
+  let longe = 27, longeMiudo = 20; // m da câmera: além disso o capim (e a florzinha) já não se nota; acompanham o zoom
+  let tanX = 1, tanY = 1, giro = 0;
+  function aim() {
+    const c = ctx.camera;
+    c.updateMatrixWorld();
+    eye.set(c.matrixWorldInverse.elements);
+    tanX = 1 / c.projectionMatrix.elements[0];
+    tanY = 1 / c.projectionMatrix.elements[5];
+    longe = focusUniform.value + 18;
+    longeMiudo = focusUniform.value + 11;
+    giro = Math.atan2(-eye[8], eye[0]); // giro da câmera em volta do ponto olhado (0 = ao sul), lido dela mesma
+    uGiro.value.set(Math.cos(giro), Math.sin(giro));
+  }
+  const depth = (x, y, z) => -(eye[2] * x + eye[6] * y + eye[10] * z + eye[14]);
+  /** Bits dos lados da tela que o ponto passou (a mesma conta do shader, com a curva do mundo); `pad` = folga em m. */
+  function outside(x, y, z, pad) {
+    const d = depth(x, y, z), bend = Math.max(0, d - focusUniform.value);
+    const vx = eye[0] * x + eye[4] * y + eye[8] * z + eye[12], vy = eye[1] * x + eye[5] * y + eye[9] * z + eye[13] - curveUniform.value * bend * bend;
+    return (vx < -tanX * d - pad ? 1 : 0) | (vx > tanX * d + pad ? 2 : 0) | (vy < -tanY * d - pad ? 4 : 0) | (vy > tanY * d + pad ? 8 : 0) | (d < 0 ? 16 : 0) | (d > longe ? 32 : 0);
+  }
+  /** Distância da câmera se o ponto aparece; 0 se não. */
+  const seesPoint = (x, y, z) => { const d = depth(x, y, z); return d > longeMiudo || outside(x, y, z, 1) ? 0 : d; };
+  /** O pedaço de chão entra na tela? Está fora quando os 8 cantos passam do mesmo lado. */
+  function inView(x0, x1, z0, z1, y0, y1, pad) {
+    let sides = 63;
+    for (let i = 0; i < 8 && sides; i++) sides &= outside(i & 1 ? x1 : x0, i & 4 ? y1 : y0, i & 2 ? z1 : z0, pad);
+    return !sides;
   }
   // celular começa mais leve; as Opções escolhem o nível e main.js diminui se ainda pesar
   let level = LEVELS[matchMedia('(pointer: coarse)').matches ? 'medio' : 'alto'], quality = level.q;
-  let camX = 1e9, camY = 0, camZ = 0;
+  let camX = 1e9, camY = 0, camZ = 0, camG = 0;
   function thin() {
-    const c = ctx.camera.position;
+    aim();
+    const c = ctx.camera.position, neve = tempoUniforms.uNeve.value;
+    let folga = 1; // pedaços fora da tela que podem se refazer neste quadro
     uGrossa.value = 1 + 0.45 * (1 - quality);
     for (const ch of chunks) {
+      const { x, z } = ch.center, half = CHUNK / 2, seen = inView(x - half, x + half, z - half, z + half, 0.4, (ch.y ?? 1) + 0.5, 0.3);
+      if (ch.dirty && (seen || folga-- > 0)) fill(ch);
       if (!ch.mesh) continue;
-      const { x, z } = ch.center, half = CHUNK / 2, on = ch.total > 0 && quality > 0 && inView(x - half, x + half, z - half, z + half, 0.5);
-      ch.mesh.visible = on;
+      const on = ch.mesh.visible = seen && ch.total > 0 && quality > 0;
       if (!on) continue;
-      const d = Math.hypot(clamp(c.x, x - half, x + half) - c.x, c.y - 0.5, Math.min(0, z + half - c.z));
-      // longe, menos tufos (mais largos, no shader) e folhas de menos cortes
-      ch.mesh.count = Math.ceil(ch.total * quality * clamp(1.17 - (d - 9) * 0.046, 0.32, 1));
-      ch.mesh.geometry = ch.geos[d < level.perto ? 1 : d > 21 ? 2 : 0];
+      const d = Math.hypot(clamp(c.x, x - half, x + half) - c.x, c.y - 0.5, clamp(c.z, z - half, z + half) - c.z);
+      // longe, menos tufos (mais largos, no shader) e folhas de menos cortes; na neve, menos ainda: o branco cobre
+      ch.mesh.count = Math.ceil(ch.total * quality * clamp(1.17 - (d - 9) * 0.046, 0.32, 1) * (1 - 0.35 * neve));
+      ch.mesh.geometry = ch.geos[d < level.perto && neve < 0.5 ? 1 : d > 21 ? 2 : 0];
+      ch.mesh.renderOrder = 1 + clamp(d / 90, 0, 0.9); // depois dos objetos e do mais perto para o mais longe: a frente tapa o fundo
     }
-    if (showSmall || Math.hypot(c.x - camX, c.y - camY, c.z - camZ) > 1) {
-      camX = c.x; camY = c.y; camZ = c.z;
+    if (showSmall || Math.hypot(c.x - camX, c.y - camY, c.z - camZ) > 1 || Math.abs(giro - camG) > 0.05) {
+      camX = c.x; camY = c.y; camZ = c.z; camG = giro;
       gather();
     }
   }
@@ -412,7 +488,8 @@ export function createGrass(ctx) {
         else { waiting.delete(i); touch(i % N, Math.floor(i / N)); }
       }
       if (ctx.mode === 'dentro') return;
-      for (const ch of chunks) if (ch.dirty) fill(ch);
+      group.visible = !ctx.editor?.ativo; // na vista da ilha inteira o chão já tem a cor do gramado
+      if (!group.visible) return; // o que mudar fica marcado e se refaz ao sair
       if (smallDirty) scatter();
       press(dt);
       thin();
