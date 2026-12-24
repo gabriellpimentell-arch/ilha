@@ -41,6 +41,7 @@ const LETTER = 0.035;       // s por letra na tela (o murmúrio sai a cada 2 let
 const COMMA = 0.12;         // pausa extra na pontuação
 const TOAST = 2.8;          // s de cada aviso
 const FLASH = 1.5;          // s do ícone do que está na mão, ao trocar
+const HURT = 0.45;          // s de tremida dos corações
 const FADE = 0.2;           // s para escurecer e para clarear
 const MAP_EVERY = 0.33;     // s entre desenhos do mapa aberto (os vizinhos andam)
 const PINCH = 0.35;         // s: segundo dedo logo depois do primeiro é zoom, não direcional
@@ -64,6 +65,9 @@ export function createUI(ctx) {
   const holdable = (id) => !!(ITEMS[id]?.planta || ITEMS[id]?.coloca);
   const owned = () => Object.keys(ITEMS).filter((id) => state.inv[id] > 0);
   const inside = () => ctx.mode === 'dentro';
+  /** No deserto, com espada e escudo na mão. */
+  const armed = () => !!ctx.combate?.armado;
+  const noTools = () => toast(armed() ? 'Aqui no deserto, só espada e escudo.' : 'Ferramentas só lá fora.');
   const onTouch = () => root.classList.contains('toque');
 
   // ---------- botões: som, sem roubar o foco do teclado ----------
@@ -72,7 +76,7 @@ export function createUI(ctx) {
     const b = e.target.closest('button');
     if (!b) return;
     b.blur();
-    if (b.id !== 'btUsar') play('ui_select'); // usar já tem o som da própria ação
+    if (b.id !== 'btUsar' && b.id !== 'btDefender') play('ui_select'); // usar já tem o som da própria ação
   });
 
   // ---------- forma da tela ----------
@@ -424,7 +428,7 @@ export function createUI(ctx) {
     }
   }
   /** Lista que rola de um lado e o detalhe do escolhido do outro (embaixo, em tela em pé), sempre à vista. */
-  const pane = (left, detail) => el('div', { className: 'painel' }, el('div', { className: 'lista' }, ...left),
+  const pane = (left, detail) => el('div', { className: 'painel' }, el('div', { className: 'lista' }, ...left.filter(Boolean)),
     el('div', { className: 'detalhe rola' }, ...detail));
   const about = (id, name, text, ghost) => el('div', { className: 'sobre' }, pic(id, 72, ghost ? 'desenho sombra' : 'desenho'),
     el('div', {}, el('b', { textContent: name }), el('small', { textContent: text })));
@@ -486,6 +490,7 @@ export function createUI(ctx) {
     const friend = ctx.interact.giftFor(id); // vizinho perto que ainda pode ganhar presente hoje
     if (friend) return { texto: `Dar para ${friend.data.nome}` };
     if (it.tipo === 'fruta' || it.tipo === 'lanche') return { texto: 'Comer' };
+    if (it.cidade) return { aviso: 'O Prefeito Barnabé aceita para melhorar a vila.' };
     if (id === 'bouquet') return { aviso: 'Chegue perto de um vizinho para dar de presente (um por dia).' };
     if (it.tipo === 'isca') return { aviso: 'É usada sozinha quando você pesca.' };
     if (id !== 'med_adubo' && it.tipo === 'remedio') return { texto: 'Usar' };
@@ -518,7 +523,7 @@ export function createUI(ctx) {
     innerHTML: `${icon(art, 38)}<span>${nome}</span><kbd>${tecla}</kbd>`, onclick,
   });
   function pickTool(id, close) {
-    if (inside()) { toast('Ferramentas só lá fora.'); return; }
+    if (inside()) { noTools(); return; }
     setTool(id);
     bagTool = true;
     if (close) closeWindow(); else refresh();
@@ -545,10 +550,11 @@ export function createUI(ctx) {
   }
   function itemDetail() {
     if (!bagItem) return [note('Vazia por enquanto. Conchas, frutas, peixes e bichinhos vêm parar aqui.')];
-    const it = ITEMS[bagItem], act = itemAction(bagItem);
+    const it = ITEMS[bagItem], act = itemAction(bagItem), heal = ctx.systems.healing?.(bagItem) ?? 0;
     return [
       about(bagItem, it.nome, it.desc),
-      chips(chip(`Você tem ${state.inv[bagItem]}`), it.venda > 0 && chip('Vale', coins(it.venda))),
+      chips(chip(`Você tem ${state.inv[bagItem]}`), heal > 0 ? chip(...hearts(heal, heal).map((h) => pic(h, 22)))
+        : it.venda > 0 && chip('Vale', coins(it.venda))),
       act.texto ? buttons(action(act.texto, () => useItem(bagItem))) : note(act.aviso),
     ];
   }
@@ -561,7 +567,7 @@ export function createUI(ctx) {
     draw() {
       const list = owned();
       bagItem = keep(list, bagItem);
-      return [pane([toolbar(), scroll(grid(list.map((id) => block({
+      return [pane([!armed() && toolbar(), scroll(grid(list.map((id) => block({
         id, label: `${ITEMS[id].nome}, ${state.inv[id]}`, tag: state.inv[id], chosen: !bagTool && id === bagItem, hand: id === state.hold,
         pick: (e) => {
           bagItem = id;
@@ -688,6 +694,12 @@ export function createUI(ctx) {
     ['Relógio', 'Abre a janela'],
     ['Dois dedos', 'Aproximam a câmera'],
   ];
+  // No deserto; a tecla entre parênteses some no toque.
+  const TIPS_DESERT = [
+    ['ui_sword', 'No deserto, Bater (Espaço ou clique) deixa o monstrinho tontinho, e ele vira amigo.'],
+    ['ui_shield', 'Segure Defender (F, K ou botão direito) de frente: o escudo apara tudo.'],
+    ['ui_heart', 'Levou um susto? Comer uma fruta devolve um coração.'],
+  ];
   const TIPS = [
     ['tool_rod', 'Vara na mão, de frente para a água. Boia afundou? Use de novo.'],
     ['tool_net', 'Rede na mão, chegue devagar e use perto do bichinho.'],
@@ -706,7 +718,7 @@ export function createUI(ctx) {
     ajuda: () => [
       el('div', { className: 'ajuda' }, ...(onTouch() ? HELP_TOUCH : HELP).map(([keys, text]) => el('div', {},
         el('span', {}, ...(onTouch() ? [keys] : keys.split(' ')).map((k) => el('kbd', { textContent: k }))), el('span', { textContent: text })))),
-      el('div', { className: 'dicas' }, ...TIPS.map(([art, text]) => el('div', {}, pic(art, 36), el('small', { textContent: text })))),
+      el('div', { className: 'dicas' }, ...[...TIPS, ...TIPS_DESERT].map(([art, text]) => el('div', {}, pic(art, 36), el('small', { textContent: onTouch() ? text.replace(/ \([^)]*\)/g, '') : text })))),
     ],
     jogo: () => (asking ? [
       note('A ilha, a mochila e as amizades voltam ao começo. Não dá para desfazer.'),
@@ -734,9 +746,31 @@ export function createUI(ctx) {
 
   const pages = { mochila: bagPage, colecao: collectionPage, mapa: mapPage, objetivos: goalsPage, opcoes: optionsPage };
 
+  // ---------- melhorias da vila (abre pela conversa com o prefeito) ----------
+  function melhorias() {
+    const deliver = (m) => {
+      if (!ctx.systems.entregar(m.id)) { play('error'); refresh(); return; }
+      play('goal');
+      toast(m.texto, m.arte);
+      refresh();
+    };
+    const card = (m) => el('div', { className: `meta obra${m.feito ? ' feito' : ''}${m.pronto ? ' agora' : ''}`, data: { obra: m.id } }, pic(m.feito ? 'ui_check' : m.arte, 46),
+      el('div', { className: 'texto' }, el('b', { textContent: m.nome }), el('small', { textContent: m.feito ? 'Pronto! Fica na vila para sempre.' : m.desc }),
+        !m.feito && el('div', { className: 'pe' }, ...m.itens.map(({ id, tem, precisa }) => el('span', {
+          className: `ficha${tem >= precisa ? ' tem' : ''}`, title: ITEMS[id].nome, ariaLabel: `${ITEMS[id].nome}: ${Math.min(tem, precisa)} de ${precisa}`,
+        }, pic(id, 26), `${Math.min(tem, precisa)}/${precisa}`)), el('span', { className: 'conta', textContent: m.pronto ? '' : falta(m) }))),
+      m.pronto && action('Entregar', () => deliver(m)));
+    const falta = (m) => `Falta ${ITEMS[m.itens.find((i) => i.tem < i.precisa).id].nome.toLowerCase()}`; // só o primeiro que falta
+    openWindow('Melhorar a vila', 'ui_home', () => {
+      const list = ctx.systems.melhorias();
+      return [scroll(note(list.every((m) => m.feito) ? 'A vila nunca esteve tão bonita. Obrigado!' : 'Traga achados do deserto, depois do portal, e a vila fica mais bonita.'),
+        el('div', { className: 'metas' }, ...list.map(card)))];
+    }, { tipo: 'vila', extra: () => { const l = ctx.systems.melhorias(); return [chip(`${l.filter((m) => m.feito).length} de ${l.length}`)]; } });
+  }
+
   // ---------- lojas ----------
-  const KEEP = new Set(['semente', 'enfeite', 'remedio', 'isca']); // "Vender achados" não mexe nestes (nem no buquê)
-  const isFind = (id) => !KEEP.has(ITEMS[id].tipo) && id !== 'bouquet';
+  const KEEP = new Set(['semente', 'enfeite', 'remedio', 'isca']); // "Vender achados" não mexe nestes, nem no buquê, nem no que a vila usa
+  const isFind = (id) => !KEEP.has(ITEMS[id].tipo) && id !== 'bouquet' && !ITEMS[id].cidade;
 
   function shop(shopId = 'lojinha') {
     const store = SHOPS[shopId] ?? SHOPS.lojinha;
@@ -764,14 +798,20 @@ export function createUI(ctx) {
       item = keep(list, item);
       if (!item) return note('Nada para vender ainda. Que tal sacudir uma árvore ou pescar?');
       const it = ITEMS[item], n = state.inv[item];
-      const gain = list.filter(isFind).reduce((s, id) => s + ITEMS[id].venda * state.inv[id], 0);
+      const finds = list.filter(isFind), gain = finds.reduce((s, id) => s + ITEMS[id].venda * state.inv[id], 0);
+      const sellFinds = () => {
+        const before = state.coins;
+        for (const id of finds) ctx.shop.sell(id, state.inv[id]);
+        toast(`+${state.coins - before} moedas`);
+        refresh();
+      };
       return pane([scroll(grid(list.map((id) => block({
         id, label: `${ITEMS[id].nome}, ${state.inv[id]}, vale ${ITEMS[id].venda}`, tag: state.inv[id], badge: ITEMS[id].venda,
         chosen: id === item, pick: choose(id), confirm: toDetail,
       }))))], [
         about(item, it.nome, it.desc),
         buttons(price('Vender 1 por', it.venda, () => sell(item, 1)), n > 1 && price(`Vender ${n} por`, it.venda * n, () => sell(item, n))),
-        gain > 0 && buttons(price('Vender achados por', gain, () => { toast(`+${ctx.shop.sellAll()} moedas`); refresh(); }, 'suave')),
+        gain > 0 && buttons(price('Vender achados por', gain, sellFinds, 'suave')),
       ]);
     }
     openWindow(store.nome, 'ui_coin', () => [
@@ -876,12 +916,65 @@ export function createUI(ctx) {
     const n = /^(?:Digit|Numpad)([1-5])$/.exec(e.code)?.[1];
     const mode = SHOVEL.find((m) => e.code === `Key${m.tecla}`)?.id;
     if (!n && !mode) return false;
-    if (inside()) { toast('Ferramentas só lá fora.'); return true; }
+    if (inside()) { noTools(); return true; }
     play('ui_select');
     bagTool = true;
     if (n) setTool(TOOLS[n - 1].id); else setShovel(mode);
     return true;
   }
+  // ---------- deserto: corações, Bater e Defender ----------
+  /** Desenhos dos corações para `vida` metades de `max`. */
+  const hearts = (vida, max) => Array.from({ length: Math.ceil(max / 2) }, (_, i) => (vida >= i * 2 + 2 ? 'ui_heart' : vida > i * 2 ? 'ui_heart_half' : 'ui_heart_empty'));
+  let hurtLeft = 0, lastVida = null;
+  function drawHearts() {
+    const on = armed(), box = $('coracoes');
+    if (changed('armed', on)) {
+      box.hidden = !on;
+      root.classList.toggle('armado', on);
+      $('btDefender').hidden = !on;
+      lastVida = null;
+      if (!on) { defend(false); box.classList.remove('tremer'); }
+    }
+    if (!on) return;
+    const { vida, max } = ctx.combate;
+    if (vida === lastVida && box.childElementCount === Math.ceil(max / 2)) return;
+    const list = hearts(vida, max);
+    if (box.childElementCount !== list.length) box.replaceChildren(...list.map(() => el('span')));
+    list.forEach((id, i) => {
+      const s = box.children[i];
+      if (s.dataset.arte === id) return;
+      const grew = lastVida !== null && vida > lastVida;
+      s.dataset.arte = id;
+      s.innerHTML = icon(id, 30);
+      s.classList.remove('pulsa');
+      if (grew) { void s.offsetWidth; s.classList.add('pulsa'); }
+    });
+    if (lastVida !== null && vida < lastVida) {
+      box.classList.remove('tremer');
+      void box.offsetWidth; // recomeça a tremida
+      box.classList.add('tremer');
+      hurtLeft = HURT;
+    }
+    lastVida = vida;
+    box.setAttribute('aria-label', `Vida: ${String(vida / 2).replace('.', ',')} de ${max / 2} corações`);
+  }
+  events.on('vida', drawHearts);
+
+  let defending = false;
+  function defend(on) {
+    if (on === defending) return;
+    defending = on;
+    $('btDefender').classList.toggle('apertado', on);
+    ctx.combate?.defender?.(on);
+  }
+  $('btDefenderIcone').innerHTML = icon('ui_shield', 38);
+  $('btDefender').addEventListener('pointerdown', (e) => {
+    if (e.button || !armed()) return;
+    $('btDefender').setPointerCapture(e.pointerId);
+    defend(true);
+  });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) $('btDefender').addEventListener(name, () => defend(false));
+
   $('btModo').onclick = () => {
     const i = SHOVEL.findIndex((m) => m.id === state.shovel);
     setShovel(SHOVEL[(i + 1) % SHOVEL.length].id);
@@ -966,6 +1059,7 @@ export function createUI(ctx) {
   const changed = (key, value) => shown[key] !== value && ((shown[key] = value), true);
 
   function drawHud() {
+    drawHearts();
     const clock = ctx.systems.clock(), night = ctx.systems.isNight();
     if (changed('clock', clock)) $('hora').textContent = clock;
     if (changed('night', night)) {
@@ -979,9 +1073,9 @@ export function createUI(ctx) {
     const held = hold ? `${hold} ${state.inv[hold]}` : '', first = !('held' in shown);
     if (changed('held', held) && held && !first) flash(); // pegou da mochila ou plantou um
 
-    if (changed('art', `${hold}|${tool}|${shovel}|${floor}|${inside()}`)) {
+    if (changed('art', `${hold}|${tool}|${shovel}|${floor}|${inside()}|${armed()}`)) {
       const digging = tool === 'shovel' && !hold && !inside();
-      $('btUsarIcone').innerHTML = digging ? icon('tool_shovel', 42) : inHand(42)[0];
+      $('btUsarIcone').innerHTML = armed() ? icon('ui_sword', 42) : digging ? icon('tool_shovel', 42) : inHand(42)[0];
       $('btModo').hidden = !digging;
       if (digging) {
         const [art, name] = inHand(34);
@@ -990,7 +1084,7 @@ export function createUI(ctx) {
       }
     }
     // Texto curto do que "Usar" faria agora; sem nada para usar, o botão some.
-    const label = ctx.interact?.usingLabel || '';
+    const label = armed() ? 'Bater' : ctx.interact?.usingLabel || '';
     if (changed('using', label)) {
       $('btUsar').hidden = !label;
       $('btUsarTexto').textContent = label.split(' ')[0];
@@ -1043,6 +1137,11 @@ export function createUI(ctx) {
   }
   function releaseTouch() {
     releaseStick();
+    stopUse();
+    defend(false);
+  }
+  function stopUse() {
+    if (touch.use && armed()) ctx.combate.soltar?.();
     touch.use = false;
   }
   /** Zoom de dois dedos que começou na área do direcional: devolve os dedos para a tela do jogo. */
@@ -1070,13 +1169,13 @@ export function createUI(ctx) {
   zone.addEventListener('pointermove', (e) => { if (e.pointerId === stick?.id) moveStick(e); });
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     zone.addEventListener(name, (e) => { if (e.pointerId === stick?.id) releaseStick(); });
-    $('btUsar').addEventListener(name, () => { touch.use = false; });
+    $('btUsar').addEventListener(name, stopUse);
   }
   $('btUsar').addEventListener('pointerdown', (e) => {
     if (e.button) return;
     $('btUsar').setPointerCapture(e.pointerId);
     touch.use = true;
-    ctx.interact?.useTool();
+    if (armed()) ctx.combate.atacar(); else ctx.interact?.useTool();
   });
   // "Agir" usa click: se abrisse a janela no toque inicial, o mesmo dedo a fecharia ao soltar.
   $('btAgir').onclick = () => ctx.interact?.act();
@@ -1136,6 +1235,7 @@ export function createUI(ctx) {
       t.node.classList.toggle('saindo', t.left < 0.25);
       if (t.left <= 0) { t.node.remove(); toasts.splice(i, 1); }
     }
+    if (hurtLeft > 0 && (hurtLeft -= dt) <= 0) $('coracoes').classList.remove('tremer');
     if (flashLeft > 0 && (flashLeft -= dt) <= 0) $('rapido').hidden = true;
     tick -= dt;
     if (tick <= 0) { tick = 0.15; drawHud(); }
@@ -1143,7 +1243,7 @@ export function createUI(ctx) {
   layout();
 
   return {
-    toast, say, prompt, fade, shop, collection, bag, wardrobe, goals, hub, touchGoal, update, key, setTool, releaseTouch,
+    toast, say, prompt, fade, shop, collection, melhorias, bag, wardrobe, goals, hub, touchGoal, update, key, setTool, releaseTouch,
     get isOpen() { return !!(talk || win || veil.active || editing); },
     show() { root.hidden = false; layout(); drawHud(); },
     /** Some com tudo (menu principal na frente). */

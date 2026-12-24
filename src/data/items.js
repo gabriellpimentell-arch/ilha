@@ -51,6 +51,12 @@ export const ITEMS = {
   boot: { nome: 'Bota velha', tipo: 'achado', venda: 2, compra: null, desc: 'Só tem uma. Cadê o outro pé?' },
   bouquet: { nome: 'Buquê', tipo: 'achado', venda: 20, compra: 60, amizade: 12, desc: 'Um presente que todo vizinho adora.' },
 
+  // Achados do deserto: o prefeito troca por melhorias na vila (data/vila.js), por isso `cidade`: "Vender achados" não leva.
+  flor_cacto: { nome: 'Flor de cacto', tipo: 'achado', venda: 18, compra: null, cidade: true, desc: 'Presente do Espinhudo. O prefeito adora!' },
+  casca_dourada: { nome: 'Casca dourada', tipo: 'achado', venda: 24, compra: null, cidade: true, desc: 'O Cascudo trocou de casca. Brilha que só!' },
+  areia_estelar: { nome: 'Areia estelar', tipo: 'achado', venda: 30, compra: null, cidade: true, desc: 'Um punhado de céu que o Sopro guardou.' },
+  ambar: { nome: 'Âmbar', tipo: 'achado', venda: 90, compra: null, cidade: true, desc: 'Uma folhinha de muito tempo atrás dorme aí dentro.' },
+
   // Sementes
   seed_tree: { nome: 'Semente de macieira', tipo: 'semente', venda: 10, compra: 100, planta: 'tree', nasce: 'macieira', desc: 'Regue por 2 dias e ela dá maçãs para sempre.' },
   seed_orange: muda('orange', 'laranjeira', 12, 120, 'Regue por 2 dias e colha laranjas todo dia.'),

@@ -235,6 +235,18 @@ export function createMapView(ctx) {
     else if (t === 'lamp') { risco([[x, z + 0.3], [x, z - 0.3]], '#6b4a3a', 0.13); pinta(bola(x, z - 0.36, 0.19), '#ffd968', '#8a4a32', linha * 0.6); }
     else if (t === 'bench') { const v = (o.rot ?? 0) % 2; pinta(v ? caixa(x - 0.2, z - 0.42, 0.4, 0.84, 0.08) : caixa(x - 0.42, z - 0.2, 0.84, 0.4, 0.08), '#d8a56c', '#7a5230', linha * 0.6); }
     else if (t === 'parasol') { chao(x + 0.15, z + 0.2, 0.7, 0.45); for (let i = 0; i < 8; i++) { const p = new Path2D(); p.moveTo(x, z); p.arc(x, z, 0.72, (i / 8) * TAU, ((i + 1) / 8) * TAU); p.closePath(); pinta(p, i % 2 ? '#fffaf0' : '#ee6058'); } pinta(bola(x, z, 0.72), null, '#a8483f', linha * 0.7); }
+    else if (t === 'vila_canteiro') {
+      pinta(caixa(x - 0.48, z - 0.06, 0.96, 0.46, 0.12), '#d9805c', '#8a4a32', linha * 0.6);
+      for (const [i, j, r] of [[-0.24, -0.06, 0.17], [0.24, -0.04, 0.16], [0, -0.16, 0.22]]) { pinta(bola(x + i, z + j, r, r * 1.35), '#66b957', '#2f6b38', linha * 0.6); pinta(bola(x + i, z + j - r * 1.2, 0.11), '#ff7fae'); }
+    } else if (t === 'vila_varal') {
+      const v = (o.rot ?? 0) % 2, em = (i, j) => (v ? [x + j, z + i] : [x + i, z + j]), fio = Array.from({ length: 9 }, (_, i) => em((i - 4) * 0.36, 0.22 * Math.sin((i / 8) * Math.PI) - 0.3));
+      risco(fio, '#7a5230', 0.07);
+      fio.slice(1, -1).forEach(([a, c], i) => (i % 2 ? pinta(bola(a, c + 0.08, 0.1), '#ffe27a', '#b8842a', 0.04) : pinta(poli([a - 0.16, c], [a + 0.16, c], [a, c + 0.36]), ['#ee6058', '#5a9ff0', '#7fcb57', '#f88fb0'][i / 2])));
+      for (const s of [-1, 1]) { const [a, c] = em(s * 1.44, 0); risco([[a, c + 0.35], [a, c - 0.42]], '#8a5c3c', 0.13); }
+    } else if (t === 'vila_estatua') {
+      chao(x, z + 0.3, 0.55); pinta(caixa(x - 0.44, z + 0.02, 0.88, 0.36, 0.1), '#d8cdb8', '#7b7061', linha * 0.7);
+      pinta(bola(x, z - 0.2, 0.46, 0.36), '#d9a860', '#7a5230', linha * 0.8); for (const i of [-0.16, 0.04, 0.24]) risco([[x + i, z - 0.5], [x + i + 0.05, z + 0.06]], '#a8763c', 0.06); pinta(bola(x - 0.32, z - 0.04, 0.17, 0.13), '#f0c88e', '#7a5230', linha * 0.5);
+    }
     else if (t === 'shell') pinta(bola(x, z, 0.16, 0.13), '#ffb3a0', '#b8604f', linha * 0.5);
     else if (t !== 'sprout') pinta(caixa(x - 0.26, z - 0.24, 0.52, 0.48, 0.12), { mailbox: '#e8695a', sellbox: '#ffcf5a' }[t] ?? '#b98455', '#6b4526', linha * 0.6);
   }
@@ -256,8 +268,26 @@ export function createMapView(ctx) {
     pinta(bola(x, z + 0.25, r), 'rgba(60,60,50,.28)'); pinta(bola(x, z, r), '#efe6d2', '#8d8270'); pinta(bola(x, z, r * 0.76), '#55c4de', '#3b93b5', linha * 0.7);
     pinta(bola(x, z, r * 0.52), null, 'rgba(255,255,255,.7)', 0.1); pinta(bola(x, z, r * 0.32), '#efe6d2', '#8d8270', linha * 0.7); pinta(bola(x, z, r * 0.15), '#c9f2fa');
   }
+  /** Arco de pedra com a luz do deserto girando no meio. */
+  function portal(o, d) {
+    const x = o.cx + d.w / 2, pe = o.cz + d.d - 0.35, meio = o.cz + 0.35, r = d.w / 2 - 0.12, i = r - 0.52;
+    const arco = (k, base_) => { const p = new Path2D(); p.moveTo(x - k, base_); p.lineTo(x - k, meio); p.arc(x, meio, k, Math.PI, 0); p.lineTo(x + k, base_); p.closePath(); return p; };
+    pinta(bola(x + 0.2, pe + 0.1, r + 0.25, 0.42), 'rgba(55,60,40,.28)');
+    pinta(arco(r, pe), '#c9bfae', '#6f6458', Math.max(0.12, linha));
+    for (let k = 0; k < 7; k++) { const a = Math.PI + ((k + 0.5) / 7) * Math.PI, c = Math.cos(a), s = Math.sin(a); if (k !== 3) risco([[x + c * i, meio + s * i], [x + c * r, meio + s * r]], '#8f8474', 0.08); }
+    for (const s of [-1, 1]) { risco([[x + s * i, meio + 0.6], [x + s * r, meio + 0.6]], '#8f8474', 0.08); pinta(bola(x + s * (r - 0.12), meio - 0.5, 0.2, 0.14, s * 0.6), '#6cb84f'); pinta(bola(x + s * (r + 0.02), meio + 0.15, 0.17, 0.12), '#8ad35f'); }
+    const luz = arco(i, pe - 0.02);
+    pinta(luz, '#ffc65a', '#8a5a2c', linha);
+    b.save(); b.clip(luz);
+    pinta(bola(x, meio + 0.3, i * 0.85, i * 1.05), '#ffdf8e'); pinta(bola(x, meio + 0.3, i * 0.5, i * 0.65), '#fff6d8');
+    const p = new Path2D(); for (let k = 0; k <= 26; k++) { const a = k * 0.42, q = 0.06 + k * 0.034; p.lineTo(x + Math.cos(a) * q, meio + 0.3 + Math.sin(a) * q * 1.2); }
+    pinta(p, null, 'rgba(226,122,60,.75)', 0.12);
+    b.restore();
+    pinta(poli([x, meio - r - 0.22], [x + 0.26, meio - r + 0.1], [x, meio - r + 0.42], [x - 0.26, meio - r + 0.1]), '#4fc0dc', '#2f6f86', linha * 0.8);
+  }
   function predio(o, d) {
     if (o.type === 'fountain') return chafariz(o, d);
+    if (o.type === 'portal') return portal(o, d);
     const e = PREDIO[o.type] ?? { teto: '#d98a62' }, x0 = o.cx + 0.12, x1 = o.cx + d.w - 0.12, base_ = o.cz + d.d - 0.05, m = (x0 + x1) / 2;
     const borda = mistura(e.teto, '#3a2430', 0.55), px = o.cx + d.porta + 0.5;
     pinta(caixa(x0 + 0.2, o.cz + 0.6, x1 - x0 + 0.25, d.d - 0.35, 0.4), 'rgba(55,60,40,.28)');
@@ -385,7 +415,8 @@ export function createMapView(ctx) {
     for (const o of w.objects) {
       if (!isBuilding(o.type)) continue;
       const d = BUILDINGS[o.type], c = { x0: o.cx, x1: o.cx + d.w, z0: o.cz - 0.5, z1: o.cz + d.d, nome: d.nome, n: 1, peso: d.acao === 'bater' ? 2 : d.acao ? 0 : 1 };
-      if (o.type === 'house') c.peso = -1;
+      if (o.type === 'house') c.peso = -2;
+      if (o.type === 'portal') c.peso = -1; // escolhe lugar antes do hortifruti, que fica logo embaixo
       const igual = c.peso === 2 && lugares.find((l) => l.nome === c.nome && c.x0 - l.x1 < 7 && l.x0 - c.x1 < 7 && c.z0 - l.z1 < 5 && l.z0 - c.z1 < 5);
       if (igual) { igual.n++; igual.x0 = Math.min(igual.x0, c.x0); igual.x1 = Math.max(igual.x1, c.x1); igual.z0 = Math.min(igual.z0, c.z0); igual.z1 = Math.max(igual.z1, c.z1); } else lugares.push(c);
     }
@@ -478,7 +509,7 @@ export function createMapView(ctx) {
       postos.push(melhor);
       const [x, y] = melhor;
       g.beginPath(); g.roundRect(x, y + 1.5 * dpr, w, h, h / 2); g.fillStyle = 'rgba(60,40,30,.28)'; g.fill();
-      g.beginPath(); g.roundRect(x, y, w, h, h / 2); g.fillStyle = l.peso < 0 ? '#ffe9a8' : 'rgba(255,250,240,.95)'; g.fill(); g.lineWidth = dpr; g.strokeStyle = 'rgba(122,82,48,.75)'; g.stroke();
+      g.beginPath(); g.roundRect(x, y, w, h, h / 2); g.fillStyle = l.peso === -2 ? '#ffe9a8' : 'rgba(255,250,240,.95)'; g.fill(); g.lineWidth = dpr; g.strokeStyle = 'rgba(122,82,48,.75)'; g.stroke();
       g.fillStyle = TINTA; g.fillText(texto, x + w / 2, y + h * 0.54);
     }
   }

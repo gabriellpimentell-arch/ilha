@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#59c9d6">
 <title>Ilha</title>
-<meta name="claude:search" content="Jogo casual 3D de vida numa ilha com uma vila, em estilo cartoon chibi e controles de teclado e toque. O jogador conversa com nove vizinhos animais, faz compras na farmacinha, na floricultura, no hortifruti e nas barraquinhas, visita o prefeito na prefeitura, pesca com vara no mar e no lago, pega borboletas e outros bichinhos com a rede e completa uma coleção com prêmios. Dá para plantar e regar, subir e abaixar blocos com a pá, trocar os pisos, guardar tudo na mochila em bloquinhos, mudar olhos, cabelo e roupas e arrumar os móveis da casa. Tem dia e noite e objetivos.">
+<meta name="claude:search" content="Jogo casual 3D de vida numa ilha com uma vila, em estilo cartoon chibi e controles de teclado e toque. O jogador conversa com nove vizinhos animais, faz compras na farmacinha, na floricultura, no hortifruti e nas barraquinhas, visita o prefeito na prefeitura, pesca com vara no mar e no lago, pega borboletas e outros bichinhos com a rede e completa uma coleção com prêmios. Dá para plantar e regar, subir e abaixar blocos com a pá, trocar os pisos, guardar tudo na mochila em bloquinhos, mudar olhos, cabelo e roupas e arrumar os móveis da casa. Um portal na vila leva a um deserto calminho, com monstrinhos bobos que viram amigos e dão presentes para melhorar a vila. Tem dia e noite e objetivos.">
 <link rel="icon" href="data:,">
 <!--CSS-->
 </head>
@@ -18,6 +18,8 @@
 
   <!-- Na tela do jogo só fica o relógio, que também abre a janela -->
   <button id="relogio" title="Abrir a janela (Tab)"><span id="astro" aria-hidden="true"></span><b id="hora">08:00</b></button>
+  <!-- Só no deserto: os corações -->
+  <div id="coracoes" role="img" hidden></div>
   <div id="avisos" role="status" aria-live="polite"></div>
 
   <!-- Só quando serve: o que está na mão, a dica e os botões de toque -->
@@ -26,6 +28,7 @@
   <div id="acoes">
     <button id="btAgir" aria-label="Agir" hidden><span id="btAgirIcone"></span><span>Agir</span></button>
     <button id="btModo" hidden></button>
+    <button id="btDefender" aria-label="Defender (segure)" hidden><span id="btDefenderIcone"></span><span>Defender</span></button>
     <button id="btUsar" aria-label="Usar" hidden><span id="btUsarIcone"></span><span id="btUsarTexto">Usar</span></button>
   </div>
 

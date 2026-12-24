@@ -81,12 +81,27 @@ kbd {
 #astro.lua { background: linear-gradient(#2f3d78, #6e78bd); }
 #astro svg { width: 82%; height: 82%; }
 
+/* Só no deserto: corações ao lado do relógio */
+#ui > #coracoes {
+  position: absolute; top: var(--t); left: calc(var(--l) + 122 * var(--u)); display: flex; align-items: center; gap: calc(3 * var(--u)); pointer-events: none;
+  height: max(44px, calc(44 * var(--u))); padding: 0 calc(12 * var(--u)); border-radius: calc(24 * var(--u));
+  background: var(--creme); box-shadow: var(--sombra), inset 0 0 0 calc(2 * var(--u)) #fff, inset 0 0 0 calc(3.5 * var(--u)) var(--borda); animation: surgir .2s ease-out;
+}
+#coracoes span { width: calc(25 * var(--u)); height: calc(25 * var(--u)); }
+#coracoes svg { width: 100%; height: 100%; }
+#coracoes .pulsa { animation: pulsar .4s cubic-bezier(.2, 1.6, .5, 1); }
+@keyframes pulsar { 40% { transform: scale(1.35); } }
+#ui > #coracoes.tremer { animation: tremer .42s ease-out; }
+@keyframes tremer { 15% { transform: translateX(-5px) rotate(-1.5deg); } 35% { transform: translateX(5px) rotate(1.5deg); } 55% { transform: translateX(-3px); } 75% { transform: translateX(2px); } }
+
 #ui > #avisos {
   position: absolute; top: calc(var(--t) + 2px); left: 50%; transform: translateX(-50%);
   width: max-content; max-width: min(calc(430 * var(--u)), calc(100vw - 260 * var(--u)));
   display: flex; flex-direction: column; align-items: center; gap: calc(6 * var(--u)); pointer-events: none;
 }
 #ui[data-forma=pe] > #avisos { top: calc(var(--t) + 54 * var(--u)); max-width: calc(100vw - 24px); }
+/* com os corações no alto, os avisos ficam embaixo deles */
+#ui.armado > #avisos { top: calc(var(--t) + 54 * var(--u)); }
 /* com janela aberta, os avisos descem para não tapar o título */
 #ui:has(> #fundo:not([hidden])) > #avisos { top: auto; bottom: calc(var(--b) + 12 * var(--u)); max-width: calc(100vw - 24px); }
 /* no celular, o detalhe e os botões ficam embaixo: aí os avisos sobem */
@@ -143,6 +158,10 @@ kbd {
 #btModo span { display: flex; gap: 3px; margin-top: 2px; }
 #btModo i { width: 5px; height: 5px; border-radius: 50%; background: var(--borda); }
 #btModo i.ativo { background: var(--tinta); }
+#acoes #btDefender { position: absolute; right: calc(var(--usar) + 10 * var(--u)); bottom: 0; width: var(--agir); height: var(--agir); }
+#acoes #btDefender { font-size: calc(10.5 * var(--u)); }
+#btDefender svg { width: calc(34 * var(--u)); height: auto; }
+#acoes #btDefender.apertado { background: var(--ouro); transform: scale(1.06); }
 /* no toque a dica é um balãozinho ao lado do Agir */
 .toque > #dica {
   left: auto; right: calc(var(--r) + 84 * var(--u)); bottom: calc(var(--b) + 108 * var(--u)); margin: 0; max-width: min(calc(260 * var(--u)), calc(100vw - 110 * var(--u)));
@@ -157,7 +176,7 @@ kbd {
 /* Com janela, conversa ou edição os controles somem. */
 #ui:has(> #fundo:not([hidden])) > :is(#dica, #rapido, #acoes, #direcional) { display: none; }
 #ui:is(.falando, .editando, .vestindo) > :is(#dica, #rapido, #acoes, #direcional, #btEditar) { display: none; }
-#ui.editando > #relogio { display: none; }
+#ui:is(.falando, .editando, .vestindo) > #coracoes, #ui.editando > #relogio { display: none; }
 
 /* ---------- editor da casa ---------- */
 #btEditar {
@@ -215,6 +234,7 @@ kbd {
   width: min(calc(980 * var(--u)), 100%); height: min(calc(660 * var(--u)), 100%);
 }
 @keyframes subir { from { opacity: .3; transform: translateY(24px) scale(.97); } }
+#janela[data-tipo=vila] { width: min(calc(560 * var(--u)), 100%); height: auto; max-height: 100%; }
 #janela[data-tipo=loja] { width: min(calc(820 * var(--u)), 100%); height: min(calc(580 * var(--u)), 100%); }
 @media (orientation: portrait) { #janela[data-tipo=abas] { height: min(calc(860 * var(--u)), 100%); } #janela[data-tipo=loja] { height: min(calc(720 * var(--u)), 100%); } }
 
@@ -416,6 +436,12 @@ kbd {
 .premio { display: flex; align-items: center; gap: calc(2 * var(--u)) calc(7 * var(--u)); }
 .premio > span { display: inline-flex; align-items: center; gap: .2em; }
 .premio svg { width: calc(25 * var(--u)); height: auto; }
+.meta.obra > .desenho svg { width: calc(46 * var(--u)); }
+.meta.obra { flex-wrap: wrap; }
+.meta.obra .ficha { padding: .15em .7em .15em .35em; font-size: calc(14 * var(--u)); font-variant-numeric: tabular-nums; }
+.meta.obra .ficha svg { width: calc(25 * var(--u)); height: auto; }
+.meta.obra .ficha.tem { background: #dff0c4; box-shadow: inset 0 0 0 1.5px #a9d07c; }
+.meta.obra .conta { color: var(--tinta2); font-weight: 600; }
 .meta.agora { background: #fff6da; box-shadow: inset 0 0 0 3px var(--ouro); }
 .meta.feito { background: #edf6dc; box-shadow: none; padding-block: calc(7 * var(--u)); }
 .meta.feito .desenho svg { width: calc(28 * var(--u)); }
@@ -443,6 +469,8 @@ kbd {
 
 /* ---------- guarda-roupa: janela do lado, o jogo continua visível ---------- */
 #ui > #fundo.lado { place-items: center end; background: none; pointer-events: none; }
+/* entra só com um deslize: crescer ou passar do ponto jogaria a lista para fora da tela pequena */
+#fundo.lado #janela { animation: clarear .16s ease-out; }
 #fundo.lado #janela, [data-forma=deitado] #fundo.lado #janela { width: min(calc(400 * var(--u)), 56%); height: auto; max-height: 100%; pointer-events: auto; }
 @media (max-aspect-ratio: 11/10) {
   #ui > #fundo.lado { place-items: end center; }

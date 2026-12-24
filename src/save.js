@@ -1,9 +1,12 @@
 // Salvar e carregar no navegador. Dado estragado nunca derruba o jogo: volta ao início.
+// Todo save passa por `complete`: construção do mapa que falte (o portal, na 0.8) e melhoria da vila já feita são postas no lugar.
 // Saves antigos são migrados para o mapa novo: o da 0.6 (v2, 48x48) entra em OFFSET_V2 e o da 0.2 (v1, 24x24) em OLD_OFFSET.
-import { N, KINDS, idx, inMap, isGrass, toCell } from './core.js';
+import { N, KINDS, cellX, cellZ, idx, inMap, isGrass, toCell } from './core.js';
 import { ITEMS, START } from './data/items.js';
-import { isBuilding } from './data/buildings.js';
-import { MAP, OFFSET_V2, OLD_OFFSET, OLD_ROWS, V2_OBJECTS, V2_ROWS, V3_OBJECTS } from './data/map.js';
+import { BUILDINGS, isBuilding } from './data/buildings.js';
+import { MAP, OFFSET_V2, OLD_OFFSET, OLD_ROWS, V2_AGORA, V2_ROWS, V3_OBJECTS, V4_OBJECTS, V4_SAIU } from './data/map.js';
+import { MELHORIAS, isObra } from './data/vila.js';
+import { seedOf } from './systems.js';
 import { LETTERS, createWorld, validWorld } from './world.js';
 import { DEFAULT_LOOK, validLook } from './outfit.js';
 
@@ -30,7 +33,7 @@ export function newState() {
   return {
     v: SAVE_VERSION, minutes: 480, day: 1, coins: START.coins, inv: { ...START.inv },
     tool: 'hand', shovel: 'raise', floor: 2, hold: null, friendship: {}, talkedDay: {}, goals: {}, stats: {},
-    room: {}, album: {}, prizes: {}, buff: {}, visto: seen(START.inv),
+    room: {}, album: {}, prizes: {}, buff: {}, visto: seen(START.inv), deserto: { visitas: 0, vencidos: 0, guardiao: 0, bau: 0 }, vila: {},
     world: null, pos: null, muted: false, look: { ...DEFAULT_LOOK },
   };
 }
@@ -79,23 +82,85 @@ export function validState(raw) {
       if (Array.isArray(g.ids)) s.goals[id].ids = g.ids.filter((i) => typeof i === 'string');
     }
   }
-  s.world = raw.world;
+  if (isObj(raw.deserto)) for (const k in s.deserto) s.deserto[k] = Math.trunc(num(raw.deserto[k], 0, 1e6, 0));
+  if (isObj(raw.vila)) for (const { id } of MELHORIAS) if (raw.vila[id] === true) s.vila[id] = true;
   const half = N / 2;
   if (isObj(raw.pos) && Math.abs(raw.pos.x) < half && Math.abs(raw.pos.z) < half) {
     s.pos = { x: raw.pos.x, z: raw.pos.z };
+  }
+  s.world = raw.world;
+  const before = copy(s);
+  try {
+    complete(s);
+  } catch (e) {
+    console.warn('Não deu para completar a vila:', e); // sem o portal, mas com a ilha do jogador inteira
+    Object.assign(s, before);
   }
   s.muted = raw.muted === true;
   s.look = validLook(raw.look); // save sem visual (antigo) fica com o padrão
   return copy(s);
 }
 
+// ---------- o que o mapa ganhou depois do save ----------
+/** Item que devolve um objeto tirado do chão: enfeite volta inteiro; planta, como semente. */
+function refundOf(o) {
+  if (ITEMS[o.type]?.coloca || o.type === 'shell') return o.type;
+  return o.type === 'tree' || o.type?.startsWith?.('flower_') ? seedOf(o) : undefined;
+}
+const giveBack = (inv) => (o) => {
+  const id = refundOf(o);
+  if (id) inv[id] = (Number.isFinite(inv[id]) ? inv[id] : 0) + 1;
+};
+/** Enfeite que era do próprio mapa e saiu para dar lugar ao portal: some sem voltar para a mochila. */
+const retired = (o, cx, cz) => o.day === undefined && V4_SAIU.some(([type, x, z]) => o.type === type && cx === x && cz === z);
+/** Células de uma construção: a pegada e, na frente, a faixa livre da porta. */
+function lotOf({ type, cx, cz }) {
+  const { w, d, porta, acao } = BUILDINGS[type], list = [];
+  for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) list.push([cx + x, cz + z]);
+  if (acao) for (let i = -1; i <= 1; i++) list.push([cx + porta + i, cz + d]);
+  return list;
+}
+const PORTAL = MAP.objects.find((o) => o.type === 'portal'), PORTAL_LOT = new Set(lotOf(PORTAL).map(([x, z]) => idx(x, z)));
+
+/** Põe no mundo de `s` a construção do mapa que faltar e as melhorias da vila já feitas (`s.vila`). */
+function complete(s) {
+  const w = createWorld(MAP, s.world), back = giveBack(s.inv);
+  const at = cellOf(s.pos), inLot = (o) => lotOf(o).slice(0, BUILDINGS[o.type].w * BUILDINGS[o.type].d).some(([x, z]) => idx(x, z) === at);
+  const missing = MAP.objects.filter((o) => isBuilding(o.type) && !w.buildings.some(({ obj }) => obj.type === o.type && obj.cx === o.cx && obj.cz === o.cz));
+  const clear = ([cx, cz]) => {
+    const o = w.objectAt(cx, cz);
+    if (!o || isBuilding(o.type)) return;
+    if (w.remove(o.id) && !retired(o, cx, cz)) back(o);
+  };
+  for (const b of missing) {
+    for (const c of lotOf(b)) { clear(c); w.restore(...c); }
+    if (b.type === 'portal') for (const [type, cx, cz] of V4_SAIU) if (w.objectAt(cx, cz)?.type === type) clear([cx, cz]);
+    w.add({ ...b });
+    if (inLot(b)) { // o jogador estava bem ali: sai pela frente
+      const { door } = w.building(b.type);
+      s.pos = { x: cellX(door.cx), z: cellZ(door.cz) };
+    }
+  }
+  if (missing.some((o) => o.type === 'portal')) {
+    // plantas e luzes em volta, onde sobrou lugar
+    for (const o of V4_OBJECTS) if (!isBuilding(o.type) && idx(o.cx, o.cz) !== at && w.canPlace(o.cx, o.cz)) w.add({ ...o });
+    // o jogador pode ter cavado ou cercado a rua: abre a chegada
+    const { door } = w.building('portal') ?? {}, { vila } = MAP.points;
+    if (door && !w.path(vila.cx, vila.cz, door.cx, door.cz)) {
+      for (let cz = door.cz; cz <= door.cz + 1; cz++) for (let cx = door.cx - 2; cx <= vila.cx; cx++) { clear([cx, cz]); w.restore(cx, cz); }
+    }
+  }
+  // Melhorias: só as que o jogador entregou, cada peça no seu lugar.
+  const has = (o) => w.objects.some((p) => p.type === o.type && p.cx === o.cx && p.cz === o.cz);
+  for (const { id, obras } of MELHORIAS) if (s.vila[id]) for (const o of obras) if (!has(o)) w.erect(o).saiu.forEach(back);
+  const world = w.serialize();
+  world.objects = world.objects.filter((o) => !isObra(o.type) || MELHORIAS.some((m) => s.vila[m.id] && m.obras.some((p) => p.type === o.type && p.cx === o.cx && p.cz === o.cz)));
+  s.world = world;
+  s.visto = seen(s.visto, s.inv);
+}
+
 // ---------- migração dos saves antigos ----------
 const N_V1 = 24, N_V2 = 48;
-/** O que não couber no mapa novo volta para o inventário. */
-const REFUND = {
-  fence: 'fence', lamp: 'lamp', bench: 'bench', tree: 'seed_tree',
-  flower_red: 'seed_red', flower_yellow: 'seed_yellow', flower_blue: 'seed_blue',
-};
 const V1_TOOLS = {
   raise: { tool: 'shovel', shovel: 'raise' }, lower: { tool: 'shovel', shovel: 'lower' },
   path: { tool: 'shovel', shovel: 'floor' }, can: { tool: 'can' },
@@ -113,6 +178,7 @@ function validOldWorld(w, n, kinds) {
  * Põe o terreno e os objetos de um mundo antigo de n x n no mapa novo.
  * letter: terreno original daquela versão (só o que o jogador mudou é levado). taken: célula que o mapa novo reservou.
  * extras: objetos que surgiram depois, postos onde sobrou lugar. keep: célula do jogador, que fica livre.
+ * refund(objeto): recebe o que não couber no mapa novo, para voltar à mochila.
  */
 function migrateWorld(old, { n, offset, letter, taken = () => false, extras, keep = -1, refund = () => {} }) {
   const base = createWorld(MAP, null), edited = new Set();
@@ -136,10 +202,10 @@ function migrateWorld(old, { n, offset, letter, taken = () => false, extras, kee
     const ok = Number.isInteger(o.cx) && Number.isInteger(o.cz) && o.cx >= 0 && o.cz >= 0 && o.cx < n && o.cz < n;
     const { id, ...rest } = o;
     const moved = { ...rest, cx: o.cx + offset.x, cz: o.cz + offset.z };
-    if (ok && !taken(o.cx, o.cz, base) && base.heights[cell(moved)] > 0 && !used.has(cell(moved))) {
+    if (ok && !taken(o.cx, o.cz, base) && !retired(o, moved.cx, moved.cz) && base.heights[cell(moved)] > 0 && !used.has(cell(moved))) {
       used.add(cell(moved));
       objects.push(moved);
-    } else if (Object.hasOwn(REFUND, o.type)) refund(REFUND[o.type]);
+    } else if (!ok || !retired(o, moved.cx, moved.cz)) refund(o);
   }
   if (keep >= 0) used.add(keep);
   const essential = base.objects.filter((o) => (o.type === 'sellbox' || o.type === 'mailbox') && !objects.some((p) => p.type === o.type));
@@ -162,6 +228,8 @@ const cellOf = (pos) => (pos && inMap(toCell(pos.x), toCell(pos.z)) ? idx(toCell
 function standing(pos, world) {
   if (cellOf(pos) < 0) return null;
   const w = createWorld(MAP, world), cx = toCell(pos.x), cz = toCell(pos.z);
+  const { obj, door } = w.building('portal') ?? {};
+  if (obj && w.objectAt(cx, cz) === obj) return { x: cellX(door.cx), z: cellZ(door.cz) }; // estava onde nasceu o portal
   return w.h(cx, cz) === 0 || w.blocked(cx, cz) ? null : pos;
 }
 
@@ -181,8 +249,7 @@ export function migrateV1(raw) {
   const moved = migratePos(raw.pos, N_V1, OLD_OFFSET);
   const world = migrateWorld(raw.world, {
     n: N_V1, offset: OLD_OFFSET, letter: v1Letter, taken, keep: cellOf(moved),
-    extras: [...V2_OBJECTS.map((o) => ({ ...o, cx: o.cx + OFFSET_V2.x, cz: o.cz + OFFSET_V2.z })), ...V3_OBJECTS],
-    refund(id) { inv[id] = (Number.isFinite(inv[id]) ? inv[id] : 0) + 1; },
+    extras: [...V2_AGORA, ...V3_OBJECTS, ...V4_OBJECTS], refund: giveBack(inv),
   });
   const tools = V1_TOOLS[raw.tool] ?? { tool: 'hand' };
   const hold = tools.tool === 'hand' ? raw.seed : null; // segurar item e ferramenta ao mesmo tempo não dá
@@ -192,9 +259,12 @@ export function migrateV1(raw) {
 /** Save v2 (0.3 a 0.6, ilha de 48x48) -> state atual, ou null se não der para aproveitar. */
 export function migrateV2(raw) {
   if (!isObj(raw) || raw.v !== 2 || !validOldWorld(raw.world, N_V2, KINDS.length)) return null;
-  const moved = migratePos(raw.pos, N_V2, OFFSET_V2);
-  const world = migrateWorld(raw.world, { n: N_V2, offset: OFFSET_V2, letter: v2Letter, extras: V3_OBJECTS, keep: cellOf(moved) });
-  return validState({ ...raw, v: SAVE_VERSION, world, pos: standing(moved, world) });
+  const inv = isObj(raw.inv) ? { ...raw.inv } : {}, moved = migratePos(raw.pos, N_V2, OFFSET_V2);
+  const world = migrateWorld(raw.world, {
+    n: N_V2, offset: OFFSET_V2, letter: v2Letter, extras: [...V3_OBJECTS, ...V4_OBJECTS], keep: cellOf(moved), refund: giveBack(inv),
+    taken: (cx, cz) => PORTAL_LOT.has(idx(cx + OFFSET_V2.x, cz + OFFSET_V2.z)),
+  });
+  return validState({ ...raw, v: SAVE_VERSION, inv, world, pos: standing(moved, world) });
 }
 
 function storage() {
@@ -222,7 +292,7 @@ export function clearSave(store = storage()) {
 
 const CHANGES = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy',
   'talk', 'water', 'plant', 'enter', 'exit', 'day', 'hour', 'goal', 'sleep', 'friend', 'look',
-  'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit'];
+  'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'mob', 'vila'];
 
 /** Salvamento automático. `getPos()` devolve a posição do jogador do lado de fora. */
 export function createSave(ctx, getPos, store = storage()) {

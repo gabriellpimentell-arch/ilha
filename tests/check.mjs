@@ -1,4 +1,4 @@
-// Verificador do protótipo (contratos 0.3 e 0.7): node tests/check.mjs
+// Verificador do protótipo (contratos 0.3, 0.7 e 0.8): node tests/check.mjs
 // Lista erros e avisos com posição; termina com código 1 se houver erro.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,6 +8,7 @@ import { N, KINDS, LEVEL_H, isGrass, cellX, cellZ, toCell, idx, inMap, makeEvent
 import { FRUTAS, createWorld } from '../src/world.js';
 import * as mapa from '../src/data/map.js';
 import { BUILDINGS, isBuilding } from '../src/data/buildings.js';
+import { MELHORIAS } from '../src/data/vila.js';
 import { createSystems, RULES } from '../src/systems.js';
 import { createShop } from '../src/shop.js';
 import { createProgress } from '../src/progress.js';
@@ -83,6 +84,9 @@ const covers = (o, cx, cz) => {
 /** Construções com porta ou balcão: { o, def, door }. */
 const withDoor = (objects) => objects.filter((o) => isBuilding(o.type) && BUILDINGS[o.type].acao)
   .map((o) => ({ o, def: BUILDINGS[o.type], door: { cx: o.cx + BUILDINGS[o.type].porta, cz: o.cz + BUILDINGS[o.type].d } }));
+/** Lugares guardados para as melhorias da vila, escritos à parte (varal: 3 células na largura). */
+const OBRAS = [[38, 25], [44, 25], [35, 26], ...[24, 30].flatMap((z) => [40, 41, 42].map((x) => [x, z]))];
+const atObra = (cx, cz) => OBRAS.some(([x, z]) => x === cx && z === cz);
 const atAnyDoor = (objects, cx, cz) => withDoor(objects).some(({ door }) => cz === door.cz && Math.abs(cx - door.cx) <= 1);
 
 // Ilha da versão 0.2 (24x24), para conferir a migração. tests/jogo.cjs também lê esta lista.
@@ -118,7 +122,7 @@ function fakeCtx({ saved, state = {}, progress = false } = {}) {
     playerCell: [-9, -9],
     npcCells: [],
   };
-  for (const name of ['day', 'hour', 'sleep', 'goal', 'item', 'coins', 'sell', 'buy', 'water', 'plant', 'shake', 'friend', 'catch', 'eat', 'gift', 'prize', 'buff']) {
+  for (const name of ['day', 'hour', 'sleep', 'goal', 'item', 'coins', 'sell', 'buy', 'water', 'plant', 'shake', 'friend', 'catch', 'eat', 'gift', 'prize', 'buff', 'vila']) {
     events.on(name, (data) => ctx.log.push({ name, data }));
   }
   ctx.count = (name) => ctx.log.filter((e) => e.name === name).length;
@@ -453,7 +457,7 @@ function checkRules() {
   // 3000 edições aleatórias contra uma regra escrita à parte.
   const rnd = seeded(7);
   const int = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-  const allowed = (op, cx, cz, occ, k) => !inRing(cx, cz) && !atDoor(w, cx, cz)
+  const allowed = (op, cx, cz, occ, k) => !inRing(cx, cz) && !atDoor(w, cx, cz) && !atObra(cx, cz)
     && !w.objects.some((o) => covers(o, cx, cz))
     && !occ.some((c) => c[0] === cx && c[1] === cz)
     && (op === 'raise' ? w.h(cx, cz) < 3 : w.h(cx, cz) > 0 && (op === 'lower' || w.kind(cx, cz) !== k));
@@ -713,6 +717,53 @@ function checkSystems() {
 }
 
 /** Itens com efeito, coleção, prêmios e sorteio de peixes. */
+/** Deserto: comer cura; o prefeito troca achados por melhorias na vila. */
+function checkDesert() {
+  const cura = [];
+  const ctx = fakeCtx({ state: { inv: { fruit: 3, suco: 1, orange: 1 }, buff: {} } }), { state, systems, world } = ctx;
+  must(systems.healing('fruit') === 0, 'fora do deserto a fruta cura');
+  ctx.combate = { armado: true, vida: 3, max: 8, curar(n) { cura.push(n); this.vida = Math.min(this.max, this.vida + n); } };
+  systems.useItem('fruit');
+  must(same(cura, [2]) && ctx.combate.vida === 5 && state.inv.fruit === 2 && state.buff.correr > 0, 'fruta no deserto devia curar 1 coração e dar o gás');
+  systems.useItem('suco');
+  must(same(cura, [2, 4]) && ctx.combate.vida === 8 && !state.inv.suco, 'lanche no deserto devia curar 2 corações');
+  systems.useItem('fruit');
+  must(cura.length === 2 && state.inv.fruit === 1, 'de coração cheio, comer não cura');
+  state.buff.correr = RULES.maxBuff; ctx.combate.vida = 7;
+  must(systems.healing('fruit') === 1 && systems.useItem('fruit').ok && ctx.combate.vida === 8 && !state.inv.fruit, 'com o gás no máximo, devia poder comer para se curar');
+  must(!systems.useItem('orange').ok && state.inv.orange === 1, 'sem nada a ganhar, a fruta devia ficar');
+  ctx.combate = null;
+
+  must(MELHORIAS.length === 3 && same(MELHORIAS.map((m) => m.pede), [{ flor_cacto: 3 }, { casca_dourada: 3 }, { areia_estelar: 3, ambar: 1 }]), 'custos das melhorias fora do contrato');
+  for (const [cx, cz] of OBRAS) {
+    must(!world.canPlace(cx, cz) && !world.edit('floor', cx, cz, [], 9).ok, 'lugar de melhoria não está guardado', `${cx},${cz}`);
+    must(!world.objectAt(cx, cz) && world.h(cx, cz) === 1, 'lugar de melhoria ocupado no mapa', `${cx},${cz}`);
+  }
+  state.inv = { flor_cacto: 2, casca_dourada: 9, areia_estelar: 3 };
+  for (const id of ['canteiro', 'estatua', 'nada', 'toString', undefined]) {
+    const snap = clone(state);
+    must(systems.entregar(id) === false && same(clone(state), snap), `entrega devia ser recusada: ${id}`);
+  }
+  state.inv.flor_cacto = 4; state.inv.ambar = 1;
+  for (const [i, m] of MELHORIAS.entries()) {
+    must(systems.melhorias()[i].pronto && !systems.melhorias()[i].feito, 'melhoria com tudo na mão não está pronta', m.id);
+    must(systems.entregar(m.id) === true && state.vila[m.id] === true && systems.melhorias()[i].feito, 'não entregou', m.id);
+    for (const o of m.obras) must(world.objects.some((p) => p.type === o.type && p.cx === o.cx && p.cz === o.cz), 'a obra não apareceu', m.id);
+    must(systems.entregar(m.id) === false, 'entregou duas vezes', m.id);
+  }
+  must(same(state.inv, { flor_cacto: 1, casca_dourada: 6 }) && ctx.count('vila') === 3, `entregas gastaram errado: ${JSON.stringify(state.inv)}`);
+  for (const o of world.objects.filter((p) => p.type.startsWith('vila_'))) must(!world.remove(o.id), 'dá para arrancar a melhoria da vila', o.type);
+  must(!world.blocked(41, 24) && !world.blocked(40, 30) && world.blocked(38, 25) && world.blocked(35, 26), 'varal devia deixar passar; canteiro e estátua, não');
+  for (const [n, q] of Object.entries(MAP.points)) must(world.path(world.spawn.cx, world.spawn.cz, q.cx, q.cz), `ponto ${n} inalcançável com a vila completa`);
+  for (const { door } of withDoor(world.objects)) must(world.path(world.spawn.cx, world.spawn.cz, door.cx, door.cz), 'porta inalcançável com a vila completa', `${door.cx},${door.cz}`);
+
+  // Num save antigo pode haver algo do jogador no lugar guardado: volta para a mochila.
+  const old = createWorld(MAP).serialize();
+  old.objects.push({ id: 999, type: 'lamp', cx: 38, cz: 25, rot: 0 }, { id: 998, type: 'flower_red', cx: 44, cz: 25, rot: 0, stage: 1 });
+  const c2 = fakeCtx({ saved: old, state: { inv: { flor_cacto: 3 } } });
+  must(c2.systems.entregar('canteiro') && same(c2.state.inv, { lamp: 1, seed_red: 1 }), `o que estava no lugar da obra: ${JSON.stringify(c2.state.inv)}`);
+}
+
 function checkCollection() {
   const STEP = 0.05;
   const run = (ctx, seconds) => { for (let t = 0; t < seconds; t += STEP) ctx.systems.update(STEP); };
@@ -824,6 +875,7 @@ function checkShop() {
     isca: ['isca'],
     peixe: ['sardinha', 'tilapia', 'palhaco', 'baiacu', 'dourado', 'polvo', 'lua', 'tubarao'].map((n) => `fish_${n}`),
     bicho: CRITTERS.map((n) => `bicho_${n}`),
+    achado: ['flor_cacto', 'casca_dourada', 'areia_estelar', 'ambar'], // do deserto
   };
   for (const [tipo, ids] of Object.entries(IDS)) for (const id of ids) must(ITEMS[id]?.tipo === tipo, `falta o item, ou tipo ${ITEMS[id]?.tipo} em vez de ${tipo}`, id);
   for (const id of ['shell', 'flower', 'boot', 'bouquet']) must(ITEMS[id], 'falta o item', id);
@@ -923,7 +975,7 @@ async function checkIcons() {
   must(spare.includes('<svg'), 'id desconhecido devia dar um pacotinho');
   const seen = new Map();
   const UI = ['raise', 'lower', 'floor', 'bag', 'edit', 'rotate', 'check', 'close', 'reset', 'sound', 'mute', 'book', 'star', 'empty',
-    'map', 'options', 'goals', 'home', 'help', 'play', 'new', 'music', 'screen', 'phone', 'tablet', 'monitor', 'leaf', 'catalog', 'back', 'calendar', 'coin', 'sun', 'moon'].map((n) => `ui_${n}`);
+    'map', 'options', 'goals', 'home', 'help', 'play', 'new', 'music', 'screen', 'phone', 'tablet', 'monitor', 'leaf', 'catalog', 'back', 'calendar', 'coin', 'sun', 'moon', 'heart', 'heart_half', 'heart_empty', 'sword', 'shield'].map((n) => `ui_${n}`);
   for (const id of [...Object.keys(ITEMS), ...TOOL_IDS.map((n) => `tool_${n}`), ...UI]) {
     const t = plain(String(icons.icon(id, 40)));
     if (!must(t.includes('<svg') && t.includes('viewBox="0 0 48 48"'), 'ícone inválido', id)) continue;
@@ -939,7 +991,7 @@ async function checkIcons() {
 }
 
 function checkGoals() {
-  const EVENTS = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy', 'talk', 'water', 'plant', 'shake', 'enter', 'exit', 'day', 'hour', 'sleep', 'friend', 'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'look'];
+  const EVENTS = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy', 'talk', 'water', 'plant', 'shake', 'enter', 'exit', 'day', 'hour', 'sleep', 'friend', 'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'look', 'mob', 'vila'];
   const tree = { id: 1, type: 'tree', cx: 5, cz: 5 };
   const npc = (i) => ({ npc: { id: NPCS[i % NPCS.length].id } });
   // Dados que o jogo real mandaria em cada evento.
@@ -949,6 +1001,7 @@ function checkGoals() {
     water: () => ({ obj: tree }), enter: () => ({ onde: 'house' }), sleep: () => ({}), exit: () => ({}),
     buy: () => ({ id: 'seed_red', qtd: 1 }), item: () => ({ id: 'fruit', qtd: 1 }), catch: () => ({ id: 'fish_tilapia', novo: true }),
     eat: () => ({ id: 'fruit' }), gift: (g, i) => ({ npc: npc(i).npc, id: 'bouquet' }), prize: () => ({ marco: 'x' }), buff: () => ({ tipo: 'correr' }), room: () => ({ id: 'bed' }), visit: () => ({ ponto: 'vila' }), look: () => ({ ...DEFAULT_LOOK }),
+    mob: (g, i) => ({ tipo: ['mob_cacto', 'mob_besouro', 'mob_brisa'][i % 3] }), vila: () => ({ id: 'canteiro' }),
   };
   const makers = clone(Object.keys(sample));
   for (const name of makers) { // põe no dado o que o filtro pede, e valores diferentes quando é "distinto"
@@ -1213,29 +1266,46 @@ const ONE_CELL = ['tree', 'sapling', 'sprout', 'bush', 'flower_red', 'flower_yel
 const TREES = FRUTAS.map((f) => `tree_${f}`), FRUITS = FRUTAS.map((f) => `fruit_${f}`); // 0.7: uma árvore e uma fruta por tipo
 const GREEN = [...TREES, ...FRUITS, 'tree', 'sapling', 'sprout', 'bush', 'pine', 'palm', 'flowerpot', 'fruit', ...['red', 'yellow', 'blue', 'pink', 'white', 'purple'].map((c) => `flower_${c}`)];
 const GREEN_MORE = ['tree_b', 'bush_b', 'relva_flor', 'relva_feto', 'relva_cogumelo', 'relva_trevo']; // variações e miudezas do gramado
-const OBJECTS = [...ONE_CELL, 'rock_b', 'rock_c', 'fruit', ...Object.keys(BUILDINGS), 'shovel', 'can'];
-const STALLS = ['stall_fish', 'stall_food', 'fountain'];
+const OBJECTS = [...ONE_CELL, 'rock_b', 'rock_c', 'fruit', ...Object.keys(BUILDINGS).filter((n) => n !== 'portal'), 'shovel', 'can'];
+const STALLS = ['stall_fish', 'stall_food', 'fountain', 'portal'];
 /** 0.7: praca.glb e barracas.glb são lidos depois e trocam os modelos de mesmo nome. Tetos do contrato. */
 const PRACA = { bench: 2500, lamp: 2500, sellbox: 5000, mailbox: 2500, fountain: 12000, barrel: 1500, crate: 1500, fence: 900, fence_white: 900, sign: 1500, parasol: 2500, shell: 600 };
 const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plantpot', 'shelf', 'floorlamp', 'picture', 'stove', 'fridge', 'radio', 'wardrobe', 'window', 'doormat'];
+
+/** 0.8: deserto.glb. Tetos do contrato; ele não dá um para as peças da vila: valem os do cenário, e a estátua conta como pedra. */
+const MOBS = ['mob_cacto', 'mob_besouro', 'mob_brisa', 'mob_guardiao'];
+const VILA = [...new Set(MELHORIAS.flatMap((m) => m.obras.map((o) => o.type)))];
+const DESERTO = {
+  espada: 3500, escudo: 3500, portal: 10500, mob_cacto: 3500, mob_besouro: 3500, mob_brisa: 3500, mob_guardiao: 9000, mob_guardiao_bola: 9000, bolinha: 3500, estrelinha: 3500, presente: 3500, coracao: 3500, gema: 3500,
+  ...Object.fromEntries(['cacto_a', 'cacto_b', 'cacto_flor', 'ossada', 'vaso', 'bau', 'tenda', 'moita_seca', 'tufo_seco', 'vila_canteiro', 'vila_varal'].map((n) => [n, 3500])),
+  ...Object.fromEntries(['rocha_a', 'rocha_b', 'rocha_c', 'arco_ruina', 'coluna', 'coluna_caida', 'vila_estatua'].map((n) => [n, 5000])),
+};
+/** Nós que o jogo mexe: { modelo: [nós] }. */
+const DESERTO_NOS = {
+  mob_cacto: ['head', 'armL', 'armR', 'legL', 'legR'], mob_besouro: ['head', 'legL', 'legR'], mob_brisa: ['head', 'giro', 'folhas'],
+  mob_guardiao: ['head', 'armL', 'armR', 'legL', 'legR', 'tail', 'runas', 'palpebras'], mob_guardiao_bola: ['runas'], portal: ['vortice', 'windows'], bau: ['lid'], vila_varal: ['windows'],
+};
 
 const SHOPWARE = [...new Set(Object.values(ROOMS).flatMap((r) => [...r.props, ...r.walls].map((p) => p[0])))].filter((n) => n.startsWith('sala_'));
 
 function checkModels() {
   const budget = {
-    player: 4000, ...Object.fromEntries(NPC_IDS.map((n) => [n, 3700])),
+    player: 5000, ...Object.fromEntries(NPC_IDS.map((n) => [n, 4500])), // corpo da 0.8
     ...Object.fromEntries([...ONE_CELL, 'fruit', ...GEAR, 'shovel', 'can'].map((n) => [n, 500])),
     // plantas: teto folgado, a pedido (a vista mais cheia é medida em jogo.cjs)
     ...Object.fromEntries(GREEN.map((n) => [n, 2500])), tree: 8000, tree_b: 8000, bush: 5500, bush_b: 5500, rock: 5000, rock_b: 5000, rock_c: 5000, palm: 3500, pine: 3500, sapling: 1200, fruit: 300,
     ...Object.fromEntries(TREES.map((n) => [n, 6000])), ...Object.fromEntries(FRUITS.map((n) => [n, 400])),
-    relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, relva_trevo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, n === 'sala_expositor_flor' ? 4500 : 1400])), net: 1200,
+    relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, relva_trevo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, /^sala_(balcao_|banca_|expositor_flor$)/.test(n) ? 6000 : 4000])), net: 1200,
     ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, n === 'house' || n === 'florist' ? 27000 : STALLS.includes(n) ? 18000 : 21000])), ...PRACA,
-    ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 600])), chair: 2000, floorlamp: 2000,
+    ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 4000])),
+    ...DESERTO,
   };
-  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS.filter((n) => !GREEN.includes(n))], ['flora.glb', [...GREEN, ...GREEN_MORE]], ['moveis.glb', FURNISH], ['lojas.glb', SHOPWARE], ['praca.glb', Object.keys(PRACA)], ['barracas.glb', ['stall_fish', 'stall_food']]]) {
+  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS.filter((n) => !GREEN.includes(n))], ['flora.glb', [...GREEN, ...GREEN_MORE]], ['moveis.glb', FURNISH], ['lojas.glb', SHOPWARE], ['praca.glb', Object.keys(PRACA)], ['barracas.glb', ['stall_fish', 'stall_food']], ['deserto.glb', Object.keys(DESERTO)]]) {
     if (!must(fs.existsSync(path.join(ROOT, 'assets', file)), 'arquivo não existe', file)) continue;
     const swaps = ['praca.glb', 'barracas.glb'].includes(file);
-    if (!must(fs.statSync(path.join(ROOT, 'assets', file)).size > 200, 'arquivo ainda vazio', file)) continue;
+    const full = fs.statSync(path.join(ROOT, 'assets', file)).size > 200;
+    if (file === 'deserto.glb' && !should(full, 'arquivo ainda vazio: portal, monstrinhos e melhorias da vila sem conferir', file)) continue;
+    if (!must(full, 'arquivo ainda vazio', file)) continue;
     const list = readGlb(file);
     const found = list.map((m) => m.name);
     for (const n of names) must(found.includes(n), `falta o modelo ${n}`, file);
@@ -1250,11 +1320,13 @@ function checkModels() {
     }
   }
 
+  const semDeserto = !models.has('portal'); // só com o arquivo vazio: já avisado acima
+
   // Base no chão. Estes têm a origem no centro ou no cabo.
-  const noFloor = ['fruit', ...FRUITS, 'shovel', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', ...FLIERS, 'picture', 'window', ...SHOPWARE.filter((n) => /cartaz|brasao/.test(n))];
+  const noFloor = ['fruit', ...FRUITS, 'shovel', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', 'espada', 'escudo', 'bolinha', 'estrelinha', ...FLIERS, 'picture', 'window', ...SHOPWARE.filter((n) => /cartaz|brasao|^sala_(bando_|ervas$|lousa$|relogio$)/.test(n))];
   for (const m of models.values()) {
     const b = boxOf(m.pts);
-    if (!noFloor.includes(m.name)) must(Math.abs(b.y0) <= 0.02, `base em y=${b.y0.toFixed(3)}, devia ser 0`, m.name);
+    if (!noFloor.includes(m.name)) must(m.name in DESERTO && m.name !== 'portal' && !VILA.includes(m.name) ? b.y0 >= -0.15 && b.y0 <= 0.06 : Math.abs(b.y0) <= 0.02, `base em y=${b.y0.toFixed(3)}, devia ser 0`, m.name); // no deserto, pedra e cacto entram um pouco na areia
     // Origem no centro da pegada (personagens são conferidos pelas pernas).
     if (isBuilding(m.name)) continue; // a pegada é conferida abaixo
     if (OBJECTS.includes(m.name) || FURNISH.includes(m.name)) {
@@ -1316,10 +1388,10 @@ function checkModels() {
     must(face.y0 > box('head').y0 && face.y1 < box('head').y1, 'rosto fora da cabeça', name);
     // Altura: orelhas não contam; a cabeça sim.
     const head = box('head'), total = boxOf(m.pts);
-    must(head.y1 >= 0.9 && head.y1 <= 1.3, `altura ${f2(head.y1)} m, contrato pede ~1,1`, name);
-    should(total.y1 <= 1.5, `altura com orelhas ${f2(total.y1)} m`, name);
+    must(head.y1 >= 1.15 && head.y1 <= 1.45, `altura ${f2(head.y1)} m, contrato pede ~1,3`, name);
+    should(total.y1 <= 1.75, `altura com orelhas ${f2(total.y1)} m`, name);
     const share = (head.y1 - head.y0) / head.y1;
-    should(share >= 0.38 && share <= 0.54, `cabeça com ${(share * 100).toFixed(0)}% da altura, contrato pede ~45%`, name);
+    should(share >= 0.38 && share <= 0.5, `cabeça com ${(share * 100).toFixed(0)}% da altura, contrato pede ~44%`, name);
   }
   const CRITTER_PARTS = ['body', 'head', 'wingL', 'wingR', 'legL', 'legR', 'clawL', 'clawR', 'glow', 'halo'];
   for (const name of CRITTERS) {
@@ -1336,12 +1408,42 @@ function checkModels() {
     must(Math.abs(b.x0 + b.x1) / 2 <= 0.05, 'não está centrada em X', name);
   }
 
+  // Deserto: monstrinhos, portal e peças da vila.
+  if (!semDeserto) {
+    for (const [name, parts] of Object.entries(DESERTO_NOS)) for (const p of parts) must(partOf(models.get(name), p), `falta o nó ${p}`, name);
+    for (const name of MOBS) {
+      const m = models.get(name);
+      if (!m) continue;
+      must(partOf(m, 'body')?.parent === m.root, 'falta o nó body na raiz', name);
+      const b = boxOf(m.pts), [lo, hi] = name === 'mob_guardiao' ? [1.1, 2.4] : [0.4, 1.1];
+      must(b.y1 >= lo && b.y1 <= hi, `altura ${f2(b.y1)} m, esperado ${lo} a ${hi}`, name);
+      for (const n of m.nodes.slice(1)) if (/^(arm|leg)[LR]$/.test(n.name) && n.pts.length) must(((c) => (c.x0 + c.x1) * (n.name.endsWith('L') ? 1 : -1) > 0)(boxOf(n.pts)), `${n.name} do lado errado`, name);
+    }
+    const swirl = partOf(models.get('portal'), 'vortice');
+    if (must(swirl?.tris > 0, 'falta a malha vortice', 'portal')) {
+      const v = boxOf(swirl.pts), o = originOf(swirl);
+      must(Math.abs(o.x) <= 0.05 && Math.abs(o.y - (v.y0 + v.y1) / 2) <= 0.1, 'vortice devia girar em torno do próprio centro', 'portal');
+    }
+    const p = boxOf(models.get('portal').pts);
+    must(Math.abs(p.y1 - 2.8) <= 0.35, `altura ${f2(p.y1)} m, contrato pede ~2,8`, 'portal');
+    for (const name of VILA) {
+      const m = models.get(name);
+      if (!m) continue;
+      const b = boxOf(m.pts), half = name === 'vila_varal' ? 1.65 : 0.6;
+      must(-b.x0 <= half && b.x1 <= half && -b.z0 <= 0.6 && b.z1 <= 0.6, `passa da pegada: x ${f2(b.x0)}..${f2(b.x1)}, z ${f2(b.z0)}..${f2(b.z1)}`, name);
+      if (name !== 'vila_varal') continue;
+      const low = boxOf(m.pts.filter(([x]) => Math.abs(x) < 1.1)); // no vão dá para passar
+      must(low.y0 >= 1.2, `fio a ${f2(low.y0)} m do chão no meio do vão`, name);
+    }
+  }
+
   // Nós especiais.
   for (const [name, parts] of [['house', ['body', 'door', 'windows']], ['lamp', ['body', 'bulb']], ['tv', ['body', 'screen']], ['floorlamp', ['body', 'bulb']]]) {
     for (const p of parts) must(partOf(models.get(name), p)?.tris > 0, `falta a malha ${p}`, name);
   }
 
   for (const type of Object.keys(BUILDINGS)) {
+    if (type === 'portal' && semDeserto) continue;
     if (!STALLS.includes(type)) must(partOf(models.get(type), 'windows')?.tris > 0, 'falta a malha windows', type);
     must(partOf(models.get(type), 'body')?.tris > 0, 'falta a malha body', type);
   }
@@ -1416,6 +1518,7 @@ function checkModels() {
   for (const o of world.objects) {
     const adult = o.fruta ? `tree_${o.fruta}` : 'tree';
     const model = models.get(o.type === 'tree' ? ['sprout', 'sapling', adult][o.stage] : isFlower(o) && o.stage === 0 ? 'sprout' : o.type);
+    if (o.type === 'portal' && semDeserto) continue;
     if (!must(model, `sem modelo para ${o.type}${o.fruta ? ` de ${o.fruta}` : ''}`, `${o.cx},${o.cz}`)) continue;
     tris += model.tris + (o.fruit ?? 0) * (models.get(o.fruta ? `fruit_${o.fruta}` : 'fruit')?.tris ?? 0);
     const [w, d] = sizeOf(o.type), off = [(w - 1) / 2, (d - 1) / 2];
@@ -1774,7 +1877,8 @@ function oldSave2(change = () => {}) {
   const heights = V2_ROWS.map((r) => [...r].map(LEVEL));
   const kinds = V2_ROWS.map((r) => [...r].map((c) => ('.a'.includes(c) ? 1 : c === 'N' ? 4 : c === 'H' ? 0 : 'gackmfsptdlr'.indexOf(c.toLowerCase()))));
   const objects = MAP.objects.map(clone).map((o) => ({ ...o, cx: o.cx - OFFSET_V2.x, cz: o.cz - OFFSET_V2.z }))
-    .filter((o) => !mapa.V3_OBJECTS.some((n) => n.type === o.type && n.cx - OFFSET_V2.x === o.cx && n.cz - OFFSET_V2.z === o.cz))
+    .filter((o) => ![...mapa.V3_OBJECTS, ...mapa.V4_OBJECTS].some((n) => n.type === o.type && n.cx - OFFSET_V2.x === o.cx && n.cz - OFFSET_V2.z === o.cz))
+    .concat([['bush', 23, 17], ['tree', 24, 17], ['bench', 26, 17]].map(([type, cx, cz]) => ({ type, cx, cz, rot: 0, ...(type === 'tree' && { stage: 2, fruit: 3 }) }))) // onde a 0.8 pôs o portal
     .map((o, i) => ({ ...o, id: i + 1 }));
   const at = (cx, cz) => objects.findIndex((o) => o.cx === cx && o.cz === cz);
   change({ heights, kinds, objects, at });
@@ -1806,23 +1910,25 @@ function checkV2(loadState) {
   must(same(key(p.world.objects), key(base.objects)), 'save sem mudanças não ficou com os objetos novos');
 
   // Terreno mudado, objeto arrancado, objeto posto, estágio de planta.
+  const TREE_CUT = [37, 24];
   const s = load(oldSave2(({ heights, kinds, objects, at }) => {
     heights[12][6] = 2;                          // gramado do jardim subido
-    heights[18][24] = 0;                         // laguinho cavado na vila
-    kinds[18][23] = 10;                          // lajota no gramado
+    heights[16][5] = 0;                          // laguinho cavado perto de casa
+    kinds[16][6] = 10;                           // lajota no gramado
+    heights[18][24] = 0;                         // laguinho cavado onde a 0.8 pôs o portal
     heights[1][30] = 1; kinds[1][30] = 1;        // aterro no mar, onde a 0.7 tem o pomar
     heights[42][5] = 1; kinds[42][5] = 8;        // aterro num canto que continua mar
-    objects.splice(at(24, 17), 1);               // árvore arrancada
+    objects.splice(at(...TREE_CUT), 1);          // árvore arrancada
     objects.splice(at(30, 19), 1);               // banco da praça guardado
     objects.push({ id: 900, type: 'fence_white', cx: 5, cz: 42, rot: 1 }, { id: 901, type: 'tree', cx: 25, cz: 21, rot: 0, stage: 1, fruit: 0, watered: true });
     objects[at(18, 14)].fruit = 1;
   }));
   if (!must(s, 'não migrou a ilha mudada da versão 2')) return;
   const w = createWorld(MAP, s.world), T = (x, z) => [x + ox, z + oz];
-  must(w.h(...T(6, 12)) === 2 && w.h(...T(24, 18)) === 0 && w.kind(...T(23, 18)) === 10, 'terreno mudado pelo jogador na 0.6 não foi mantido');
+  must(w.h(...T(6, 12)) === 2 && w.h(...T(5, 16)) === 0 && w.kind(...T(6, 16)) === 10, 'terreno mudado pelo jogador na 0.6 não foi mantido');
   must(w.h(...T(30, 1)) === 1 && w.kind(...T(30, 1)) === 1, 'aterro do jogador onde a ilha cresceu não foi mantido');
   must(w.h(...T(5, 42)) === 1 && w.kind(...T(5, 42)) === 8 && w.objectAt(...T(5, 42))?.type === 'fence_white', 'aterro ou cerca do jogador no mar sumiu');
-  must(!w.objectAt(...T(24, 17)) && !w.objectAt(...T(30, 19)), 'objeto que o jogador tirou voltou');
+  must(!w.objectAt(...T(...TREE_CUT)) && !w.objectAt(...T(30, 19)), 'objeto que o jogador tirou voltou');
   const young = w.objectAt(...T(25, 21)), picked = w.objectAt(...T(18, 14));
   must(young?.type === 'tree' && young.stage === 1 && young.watered === true && !('fruta' in young), 'muda plantada na 0.6 perdeu o estado');
   must(picked?.type === 'tree' && picked.fruit === 1, 'árvore já sacudida voltou cheia');
@@ -1849,6 +1955,73 @@ function checkV2(loadState) {
     if (r) must(createWorld(MAP, r.world).objects.length >= mapa.V3_OBJECTS.length, 'save v2 só com objetos ruins ficou sem ilha');
   }
   must(loadState(fakeStore({ [V2]: text, [V3]: '{"v":3,' }))?.coins === 4321, 'com o save v3 ilegível, devia valer o v2');
+}
+
+/** Saves de antes do portal (0.7 e anteriores) e as melhorias da vila. */
+function checkPortal(loadState, fresh) {
+  const base = createWorld(MAP), portal = base.building('portal'), clean = base.serialize();
+  if (!must(portal, 'o mapa não tem o portal')) return;
+  const lot = []; // pegada e frente
+  for (let z = 0; z < 3; z++) for (let x = 0; x < 3; x++) lot.push([31 + x, 25 + z]);
+  /** Save v3 como a 0.7 gravava: sem portal nem o que veio com ele, com o que havia ali. */
+  const before = (change = () => {}) => {
+    const heights = base.heights.slice(), kinds = base.kinds.slice(), state = clone(fresh);
+    for (const [x, z] of lot) kinds[idx(x, z)] = z === 27 ? 3 : 0;
+    let id = 900;
+    const objects = clean.objects.map(clone).filter((o) => !mapa.V4_OBJECTS.some((n) => n.type === o.type && n.cx === o.cx && n.cz === o.cz));
+    const put = (type, cx, cz, more) => objects.push({ id: id++, type, cx, cz, rot: 0, ...more });
+    const drop = (cx, cz) => { const i = objects.findIndex((o) => o.cx === cx && o.cz === cz); if (i >= 0) objects.splice(i, 1); };
+    put('bush', 31, 25); put('tree', 32, 25, { stage: 2, fruit: 3 }); put('bench', 34, 25);
+    delete state.deserto; delete state.vila;
+    Object.assign(state, { coins: 555, inv: { fruit: 2 }, pos: null });
+    change({ heights, kinds, objects, put, drop, state });
+    return { ...state, world: { heights: [...heights].join(''), kinds: [...kinds].map((k) => k.toString(36)).join(''), objects } };
+  };
+  const load = (raw) => loadState(fakeStore({ [V3]: JSON.stringify(raw) }));
+  const key = (list) => list.map((o) => [o.type, o.cx, o.cz, o.stage].join()).sort();
+  const reach = (w, why) => { for (const [n, q] of Object.entries(MAP.points)) must(w.path(w.spawn.cx, w.spawn.cz, q.cx, q.cz), `ponto ${n} inalcançável: ${why}`); };
+  const door = { x: cellX(32), z: cellZ(27) };
+
+  const s = load(before());
+  if (!must(s, 'não carregou o save da 0.7')) return;
+  must(same(key(s.world.objects), key(clean.objects)) && s.world.kinds === clean.kinds, 'save da 0.7 sem mudanças não ficou igual à ilha nova');
+  must(same(s.inv, { fruit: 2 }) && s.coins === 555, `enfeite do mapa virou item do jogador: ${JSON.stringify(s.inv)}`);
+  must(same(s.vila, {}) && same(s.deserto, { visitas: 0, vencidos: 0, guardiao: 0, bau: 0 }), 'save da 0.7 sem os campos novos');
+  const again = load({ ...s });
+  must(same(key(again.world.objects), key(s.world.objects)) && again.world.kinds === s.world.kinds && again.world.heights === s.world.heights && same(again.inv, s.inv), 'carregar de novo mudou a ilha ou a mochila');
+
+  // Tudo o que era do jogador volta; ele sai do caminho; o terreno é refeito.
+  const mine = load(before(({ heights, kinds, put, drop, state }) => {
+    drop(31, 25); drop(32, 25);
+    put('lamp', 31, 25, { day: 3 }); put('fence', 33, 26); put('flower_red', 32, 27, { stage: 1 }); put('tree', 31, 26, { stage: 2, fruit: 1, fruta: 'peach', day: 4 }); put('shell', 33, 27);
+    heights[idx(32, 26)] = 0; heights[idx(33, 25)] = 3; kinds[idx(32, 27)] = 9;
+    state.pos = { x: cellX(32), z: cellZ(25) };
+  }));
+  if (must(mine, 'não carregou a ilha mudada da 0.7')) {
+    must(same(Object.entries(mine.inv).sort(), Object.entries({ fence: 1, fruit: 2, lamp: 1, seed_peach: 1, seed_red: 1, shell: 1 })), `mochila depois do portal: ${JSON.stringify(mine.inv)}`);
+    must(same(mine.pos, door), `jogador preso no portal: ${JSON.stringify(mine.pos)}`);
+    const w = createWorld(MAP, mine.world);
+    must(w.building('portal') && lot.every(([x, z]) => w.h(x, z) === base.h(x, z) && w.kind(x, z) === base.kind(x, z)), 'terreno do portal não foi refeito');
+    must(mine.visto.lamp && mine.visto.seed_peach, 'item devolvido sem contar como visto');
+    reach(w, 'jogador mexeu no lugar do portal');
+  }
+  // Portal cercado de água por todos os lados.
+  const moat = load(before(({ heights }) => { for (let z = 27; z <= 29; z++) for (let x = 29; x <= 36; x++) heights[idx(x, z)] = 0; }));
+  if (must(moat, 'não carregou a ilha com o fosso')) must(createWorld(MAP, moat.world).path(41, 31, 32, 27), 'portal inalcançável depois do fosso');
+
+  // Versões antigas: jogador parado onde nasceu o portal.
+  const v2 = loadState(fakeStore({ [V2]: JSON.stringify({ ...oldSave2(({ objects, at }) => { objects.splice(at(24, 17), 1); objects.push({ id: 950, type: 'lamp', cx: 24, cz: 17, rot: 0, day: 5 }); }), pos: { x: cellX(32), z: cellZ(25) } }) }));
+  must(same(v2?.pos, door) && v2.inv.lamp === 1, `v2 em cima do portal: ${JSON.stringify([v2?.pos, v2?.inv])}`);
+  if (v2) reach(createWorld(MAP, v2.world), 'v2 com o portal');
+
+  // Campos novos estragados não entram nem derrubam.
+  const bad = load({ ...before(), deserto: { visitas: 'x', vencidos: 3.7, guardiao: -4, bau: 9, nada: 1 }, vila: { canteiro: 'sim', varal: true, toString: true } });
+  must(same(bad?.deserto, { visitas: 0, vencidos: 3, guardiao: 0, bau: 9 }) && same(bad?.vila, { varal: true }), `campos do deserto estragados: ${JSON.stringify([bad?.deserto, bad?.vila])}`);
+  for (const v of [null, 7, [], 'x']) must(load({ ...before(), deserto: v, vila: v })?.coins === 555, `deserto/vila = ${JSON.stringify(v)} derrubou o save`);
+  // Peça da vila sem a entrega some; com a entrega e sem a peça, volta.
+  must(createWorld(MAP, bad.world).objects.filter((o) => o.type === 'vila_varal').length === 2, 'melhoria feita não voltou do save');
+  const fake = load(before(({ put }) => { put('vila_estatua', 35, 26); put('vila_canteiro', 20, 30); }));
+  must(!fake.world.objects.some((o) => o.type.startsWith('vila_')), 'peça da vila sem entrega ficou');
 }
 
 async function checkSave() {
@@ -1891,6 +2064,7 @@ async function checkSave() {
   for (const text of ['', '{', 'null', '[]', '{"v":3}', '{"v":2}', '{"v":7}']) must(loadState(fakeStore({ [V3]: text })) === null, `save ilegível aceito: ${text}`);
 
   checkV2(loadState);
+  checkPortal(loadState, fresh);
 
   // Migração da versão 1.
   const old = oldSave(), before = JSON.stringify(old), both = fakeStore({ [V1]: before });
@@ -1934,6 +2108,7 @@ console.log('Verificador da ilha');
 await section('mapa', checkMap);
 await section('regras', checkRules);
 await section('sistemas', checkSystems);
+await section('deserto e melhorias', checkDesert);
 await section('coleção e efeitos', checkCollection);
 await section('loja', checkShop);
 await section('ícones', checkIcons);

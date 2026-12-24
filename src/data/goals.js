@@ -171,4 +171,25 @@ export const GOALS = [
     evento: 'terrain', filtro: { op: 'floor', piso: PISOS_NOVOS }, alvo: 4,
     premio: { coins: 120, inv: { flowerpot: 2 } },
   },
+  {
+    id: 'atravessar_portal',
+    titulo: 'Atravesse o portal',
+    dica: 'O arco de pedra fica ao lado da praça da vila. Pare na frente dele e toque em Agir (E).',
+    evento: 'enter', filtro: { onde: 'portal' }, alvo: 1,
+    premio: { inv: { suco: 2 } }, // fruta e lanche devolvem corações
+  },
+  {
+    id: 'amigos_deserto',
+    titulo: 'Faça 3 amigos no deserto',
+    dica: 'Toque em Bater (Espaço) perto de um monstrinho. Ele fica tontinho, dá um presente e vira amigo!',
+    evento: 'mob', alvo: 3,
+    premio: { coins: 120, inv: { sanduiche: 1 } },
+  },
+  {
+    id: 'melhorar_vila',
+    titulo: 'Deixe a vila mais bonita',
+    dica: 'Leve os achados do deserto ao Prefeito Barnabé e escolha Melhorar a vila.',
+    evento: 'vila', alvo: 1,
+    premio: { coins: 200, inv: { bouquet: 1 } },
+  },
 ];

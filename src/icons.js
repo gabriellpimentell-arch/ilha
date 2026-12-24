@@ -162,6 +162,8 @@ const relogioSol = (n, r1, r2, w) => Array.from({ length: n }, (_, i) => { const
 const estrela = (x, y, R1, R2, n = 5) => `M${Array.from({ length: n * 2 }, (_, i) => { const a = (i / n) * Math.PI - Math.PI / 2, r = i % 2 ? R2 : R1; return `${n1(x + Math.cos(a) * r)} ${n1(y + Math.sin(a) * r)}`; }).join('L')}z`;
 const tela = (d, r = 0) => V(d, '#8edcf0', { w: 2, b: 0.6, dentro: D(46, 18 + r, 4.5, '#ffe07a') + F(`M0 ${44 + r}q14-14 26-4t38-6v34H0z`, '#7fcb57') + F(`M0 ${50 + r}q20-8 64-1v14H0z`, '#f4dda4') });
 
+const CORACAO = 'M32 57C21 50 5 39 5 24 5 14 12 8 20 8c5 0 9.5 2.5 12 7 2.5-4.5 7-7 12-7 8 0 15 6 15 16 0 15-16 26-27 33z';
+
 // ---------------------------------------------------------------- DESENHOS
 const maca = (c) => V('M32 19c-6-6-23-5-23 14 0 14 10 24 17 24 3 0 4-1.5 6-1.5S35 57 38 57c7 0 17-10 17-24 0-19-17-20-23-14z', c, { dentro: F('M22 19q10 8 20 0l-4-8H26z', sombra(c), 0.6) })
   + tubo('M32 20c0-5 1-8 4-11', COR.tronco, 3) + folha(36, 14, 6, 0.95) + B(20, 29, 5, -55);
@@ -215,6 +217,15 @@ const DESENHOS = {
     + roda(-12, 24, 41, () => R(18, 36, 11, 11, 2, '#6fb0d4', { w: 2, b: 0.5 }) + L('M17 39h3M17 44h3M27 39h3M27 44h3', '#fff', 1.5)) + L('M33 21h9M33 27h9M35 33l8-1', '#fff0d0', 2.6) + D(33, 21, 1.6, '#7a4a2a') + D(33, 27, 1.6, '#7a4a2a') + bri('M21 19v10', 3),
   bouquet: () => cabe(0.88, 0, 3.5, folha(14, 28, 200, 0.8, COR.folhaE) + folha(50, 28, -20, 0.8, COR.folhaE) + folha(30, 14, -80, 0.7) + V('M10 30l44 0L37 58H27z', '#bfe3f7', { dentro: F('M32 30L10 28 27 60z', '#dff3fd') + L('M32 32l-3 26', '#8fc3e0', 2) })
     + flor(18, 24, 7, COR.sol, '#ea6a55') + flor(46, 24, 7, COR.roxo) + flor(32, 15, 7.4, '#f0564c') + flor(32, 30, 7, '#fffaf0') + par(32, () => V('M32 47c-3-6-13-8-13-1 0 6 9 7 13 1z', COR.rosa, { w: 2.3, b: 0.6 }) + V('M31 47l-7 9 4 1 4-8z', COR.rosa, { w: 2.2, b: 0.4 })) + O(32, 47, 3.2, '#ef6a94', 3.2, { w: 2.2, b: 0.3 })),
+
+  // ---- achados do deserto
+  flor_cacto: () => V('M9 47C4 36 12 28 21 31c8 3 10 13 8 22-5 6-15 5-20-6z', COR.folhaE, { dentro: L('M14 37v5M20 35v5M17 45v5M24 43v5', '#e9f7b8', 2) }) + V('M55 47c5-11-3-19-12-16-8 3-10 13-8 22 5 6 15 5 20-6z', COR.folha, { dentro: L('M50 37v5M44 35v5M47 45v5M40 43v5', '#f4fbd0', 2) })
+    + V('M20 57c-2-11 3-19 12-19s14 8 12 19c-6 3-18 3-24 0z', '#66b957', { dentro: L('M27 46v5M37 46v5M32 51v5', '#f4fbd0', 2) }) + flor(32, 22, 11.5, '#ff7fae', COR.sol, 7) + D(28.6, 20.8, 1.1, '#e08a1e') + D(34, 19.8, 1.1, '#e08a1e') + D(32.4, 24.2, 1.1, '#e08a1e'),
+  casca_dourada: () => V('M32 7c5 0 7 2 9 4 9 5 15 15 15 27 0 13-9 20-22 20h-4C17 58 8 51 8 38c0-12 6-22 15-27 2-2 4-4 9-4z', '#ffc63a', { dentro: F('M18 5h28l-3 13q-11 6-22 0z', '#ee9f2c', 0.75) + L('M21 17q11 6 22 0', '#c77f16', 2.4) + L('M32 20v40', '#c77f16', 2.6) + L('M13 30q9 0 15 6M11 43q9-2 17 4M51 30q-9 0-15 6M53 43q-9-2-17 4', '#dd9a22', 2.4) + [[22, 27], [42, 27], [19, 38], [45, 38], [23, 50], [41, 50]].map(([x, y]) => D(x, y, 2.6, '#fff0b0', 2, 0.85)).join('') })
+    + V('M53 6l2.2 5.3L60.5 13.5 55.2 15.7 53 21l-2.2-5.3L45.5 13.5l5.3-2.2z', '#fff6c8', { w: 1.8, b: 0 }) + B(17, 26, 4, -62),
+  areia_estelar: () => clarao(32, 34, 29, '#ffe9a0') + V('M5 53c3-6 9-8 13-15 4-6 8-13 14-13s10 7 14 13c4 7 10 9 13 15-7 6-47 6-54 0z', '#f0c98a', { dentro: L('M12 50q10-6 20-2t21-1M20 40q8-4 14-1t11 0', '#d39d58', 2.2) + [[24, 46], [38, 44], [31, 53], [46, 51], [17, 52], [31, 35]].map(([x, y], i) => D(x, y, i % 2 ? 1.6 : 2.2, i % 3 ? '#fffbe0' : '#9fd9fa')).join('') })
+    + V(estrela(32, 17, 11.5, 5.6), '#ffe27a', { w: 2.4, b: 0.7 }) + V(estrela(11, 27, 5, 2.4), '#9fd9fa', { w: 1.9, b: 0 }) + V(estrela(53, 29, 5.6, 2.6), '#f9bccb', { w: 1.9, b: 0 }),
+  ambar: () => V('M32 5c6 8 20 18 20 33 0 13-9 21-20 21s-20-8-20-21C12 23 26 13 32 5z', '#ff9f2e', { dentro: D(38, 45, 15, '#ffd05a', 13, 0.65) + D(23, 48, 1.6, '#ffe9b0') + D(43, 34, 1.9, '#ffe9b0') + D(27, 25, 1.3, '#ffe9b0') + G('translate(24.5 49) scale(1.05)', F('M0 0C-3-12 4-22 17-24 19-10 13 0 0 0z', '#a85a18', 0.9) + L('M1-1C6-8 9-14 14-20M5-7v-8M5-7l8-1M9-13l5-1', '#ffc766', 1.4)) }) + B(21, 33, 5, -66),
 
   // ---- sementes
   seed_tree: () => pacoteFruta('#e2574c', 'fruit'),
@@ -295,6 +306,11 @@ const DESENHOS = {
   ui_mute: () => altoFalante() + tubo('M44 25l14 14M58 25L44 39', '#f0604f', 5),
   ui_book: () => V('M4 16c10-3 20-3 28 2 8-5 18-5 28-2v38c-10-3-20-3-28 2-8-5-18-5-28-2z', '#e2574c') + V('M8 11c9-3 17-2 24 4v36c-7-5-15-6-24-3z', '#fffaf0', { b: 0.6 }) + V('M56 11c-9-3-17-2-24 4v36c7-5 15-6 24-3z', '#fff3dd', { b: 0.6 }) + peixinho(20, 24) + L('M13 36c5-.8 9 0 13 2M13 42c5-.8 9 0 13 2', '#d5bd9a', 2) + flor(44, 25, 4.5, '#f88fb0', COR.sol, 5, 1.5) + L('M38 38c4-2 8-2.8 13-2M38 44c4-2 8-2.8 13-2', '#d5bd9a', 2),
   ui_star: () => V('M32 5c1.5 0 2.5 1 3.5 3l5.5 12 13 1.5c4 .5 5 4 2 6.5l-10 9 3 13c1 4-2 6-5.5 4L32 47.5 20.5 54c-3.5 2-6.5 0-5.5-4l3-13-10-9c-3-2.5-2-6 2-6.5L23 20l5.5-12c1-2 2-3 3.5-3z', COR.sol) + B(25, 24, 3.6, -55),
+  ui_heart: () => V(CORACAO, '#f2566a') + B(18, 22, 4.6, -45),
+  ui_heart_half: () => V(CORACAO, '#f3e2c8', { linha: '#8f3a48', dentro: F('M0 0h32v64H0z', grad('#f2566a')) + L('M32 0v64', '#8f3a48', 1.8) }) + B(18, 22, 4.6, -45),
+  ui_heart_empty: () => V(CORACAO, '#f3e2c8', { linha: '#a58476' }),
+  ui_sword: () => cabe(0.92, -1, 1, roda(45, 32, 32, () => V('M25 38V1l7-10 7 10v37z', '#f0c88e', { dentro: F('M32-12h12v52H32z', '#d39a58', 0.6) + L('M32-4v40', '#a86c38', 1.5) }) + L('M25.6 36V1.4L32-7.6l6.4 9V36', '#ffd44f', 2.6) + R(17, 37, 30, 7.5, 3.7, COR.sol, { b: 0.7 }) + R(28, 44, 8, 17, 3, '#a8623a', { b: 0.7 }) + L('M28.6 49h6.8M28.6 54h6.8', '#6f3c22', 1.8) + O(32, 65, 5.4, COR.sol, 5.4, { b: 0.5 }))),
+  ui_shield: () => O(32, 32, 26.5, '#e8ae3c') + O(32, 32, 20, COR.madeira, 20, { w: 2.2, dentro: L('M22 8v48M32 8v48M42 8v48', '#b8793e', 2) }) + folha(23, 43, -36, 1.12) + [0, 1, 2, 3, 4, 5].map((i) => D(n1(32 + Math.cos(i * 1.0472 + 0.52) * 23.3), n1(32 + Math.sin(i * 1.0472 + 0.52) * 23.3), 1.5, '#8a5a1c')).join('') + B(17, 16, 3.4, -45, false),
   ui_empty: () => `<rect x="10" y="10" width="44" height="44" rx="13" stroke="#b9a488" stroke-width="3" stroke-dasharray="6.5 6.5" opacity=".65"/>`,
   ui_map: () => V('M4 15l18-7 20 7 18-7v41l-18 7-20-7-18 7z', '#fbe7b4', { dentro: F('M0 0h64v64H0z', '#8edcf0') + F('M10 30c0-10 12-16 22-13s24 2 24 14-10 18-22 17S10 42 10 30z', '#f7e2a8') + F('M14 30c0-8 10-12 18-10s20 2 20 11-8 14-18 13-20-5-20-14z', '#86cf5a') + F('M22 0v70h20V0z', '#8a5a2c', 0.13) })
     + L('M22 8v41M42 15v41', escuro('#fbe7b4'), 1.8, 0.55) + L('M18 36c5-4 8 2 13-2s4-6 8-6', '#fff8e0', 2.6) + V('M44 32c-6-8-9-11-9-16 0-6 4-9 9-9s9 3 9 9c0 5-3 8-9 16z', '#f0503f', { w: 2.4, b: 0.7 }) + D(44, 16, 3.2, '#fff'),
@@ -365,7 +381,7 @@ const PISOS = {
 
 // ---------------------------------------------------------------- API
 /** Sombra no chão: [centro, raio]; quem voa ou é só símbolo tem uma menor. */
-const CHAO = { bicho_borboleta: 9, bicho_borboleta_azul: 9, bicho_abelha: 13, bicho_libelula: 10, bicho_vagalume: 12, ui_empty: 0, ui_sun: 11, ui_moon: 13, tool_shovel: 13, tool_net: 15, tool_rod: 15, ui_edit: 11, ui_check: 14, ui_music: 17, banana: 16, cherry: 19, ui_play: 14, parasol: 0, ui_new: 0, ui_leaf: 13, strawberry: 12, sorvete: 8, bouquet: 11 };
+const CHAO = { ui_heart: 0, ui_heart_half: 0, ui_heart_empty: 0, ui_sword: 13, bicho_borboleta: 9, bicho_borboleta_azul: 9, bicho_abelha: 13, bicho_libelula: 10, bicho_vagalume: 12, ui_empty: 0, ui_sun: 11, ui_moon: 13, tool_shovel: 13, tool_net: 15, tool_rod: 15, ui_edit: 11, ui_check: 14, ui_music: 17, banana: 16, cherry: 19, ui_play: 14, parasol: 0, ui_new: 0, ui_leaf: 13, strawberry: 12, sorvete: 8, bouquet: 11 };
 const chao = (r = 20) => (r ? D(32, 58.5, r + 4, '#5a3428', 3.6, 0.1) + D(32, 58.5, r, '#5a3428', 2.6, 0.16) : '');
 let serie = 0;
 /** Fecha o desenho num SVG; `§` vira um prefixo novo: o mesmo ícone pode aparecer muitas vezes na página. */

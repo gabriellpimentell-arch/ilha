@@ -2,6 +2,7 @@
 // Lógica pura, sem THREE nem DOM (roda em Node com um mundo falso).
 import { N, KINDS, cellX, cellZ, clamp, isGrass } from './core.js';
 import { ITEMS, PRIZES, TIPOS } from './data/items.js';
+import { MELHORIAS } from './data/vila.js';
 
 /** Todos os números das regras ficam aqui. */
 export const RULES = {
@@ -21,6 +22,7 @@ export const RULES = {
   bootChance: 0.07, // bota velha no lugar do peixe (metade com isca)
   fishPower: 1.6, // quanto maior, mais raros são os peixes raros...
   fishHelp: 0.6, // ...e quanto a isca e o tônico tiram, cada um
+  heal: { fruta: 2, lanche: 4 }, // metades de coração que comer devolve no deserto
 };
 
 const DAY = 24 * 60;
@@ -87,7 +89,7 @@ export function createSystems(ctx) {
   if (!SHOVEL.includes(state.shovel)) state.shovel = 'raise';
   if (!KINDS[state.floor]) state.floor = 2;
   if (!holdable(itemDef(state.hold)) || !(state.inv[state.hold] > 0)) state.hold = null;
-  for (const k of ['room', 'album', 'prizes', 'buff', 'talkedDay']) if (!isObj(state[k])) state[k] = {};
+  for (const k of ['room', 'album', 'prizes', 'buff', 'talkedDay', 'vila', 'deserto']) if (!isObj(state[k])) state[k] = {};
   for (const id of Object.keys(state.album)) {
     if (!inAlbum(itemDef(id)) || !(int(state.album[id]) > 0)) delete state.album[id];
   }
@@ -169,10 +171,16 @@ export function createSystems(ctx) {
   // ---------- efeitos ----------
   const buff = (tipo) => state.buff[tipo] > 0;
 
-  function addBuff(tipo, minutes) {
+  function addBuff(tipo, minutes, quiet = false) {
     state.buff[tipo] = Math.min(RULES.maxBuff, (state.buff[tipo] || 0) + minutes);
     events.emit('buff', { tipo });
-    toast(BUFFS[tipo].on);
+    if (!quiet) toast(BUFFS[tipo].on);
+  }
+
+  /** Metades de coração que este item devolveria agora (0 fora do deserto ou de coração cheio). */
+  function healing(id) {
+    const c = ctx.combate, n = RULES.heal[itemDef(id)?.tipo] ?? 0;
+    return c?.armado && n ? Math.max(0, Math.min(n, c.max - c.vida)) : 0;
   }
 
   function passBuffs(minutes) {
@@ -199,9 +207,14 @@ export function createSystems(ctx) {
     }
     if (item.efeito) {
       const [tipo, minutes] = item.efeito;
-      if (state.buff[tipo] >= RULES.maxBuff) return no('Você já tomou bastante. Guarde para depois!');
+      const heal = healing(id);
+      if (state.buff[tipo] >= RULES.maxBuff && !heal) return no('Você já tomou bastante. Guarde para depois!');
       takeItem(id, 1);
-      addBuff(tipo, minutes);
+      if (heal) {
+        ctx.combate.curar(RULES.heal[item.tipo]);
+        toast('Que delícia! O coração agradece.');
+      }
+      addBuff(tipo, minutes, heal > 0);
       events.emit('eat', { id });
     } else if (id === 'med_adubo') {
       const reason = fertilize();
@@ -214,6 +227,7 @@ export function createSystems(ctx) {
       toast(`${item.nome}: livre de novo!`);
     } else if (item.tipo === 'isca') return no('A isca vai sozinha quando você pesca.');
     else if (id === 'bouquet') return no('Chegue perto de um vizinho para dar o buquê.');
+    else if (item.cidade) return no('O Prefeito Barnabé aceita para melhorar a vila.');
     else return no(item.tipo === 'peixe' ? 'Guarde para vender em qualquer loja.' : 'É bom para vender em qualquer loja.');
     ctx.save?.mark();
     return { ok: true, reason: '' };
@@ -270,6 +284,31 @@ export function createSystems(ctx) {
     }
     if (won.length) ctx.save?.mark();
     return won;
+  }
+
+  // ---------- melhorias da vila (achados do deserto entregues ao prefeito) ----------
+  /** [{ id, nome, desc, arte, feito, texto, pronto, itens: [{ id, tem, precisa }] }], na ordem de data/vila.js. */
+  const melhorias = () => MELHORIAS.map((m) => {
+    const feito = state.vila[m.id] === true;
+    const itens = Object.entries(m.pede).map(([id, precisa]) => ({ id, precisa, tem: Math.max(0, int(state.inv[id])) }));
+    return { id: m.id, nome: m.nome, desc: m.desc, arte: m.arte, texto: m.feito, feito, itens, pronto: !feito && itens.every((i) => i.tem >= i.precisa) };
+  });
+
+  /** Entrega tudo o que a melhoria pede e faz a obra na vila; false (sem gastar nada) se faltar algo ou já estiver feita. */
+  function entregar(id) {
+    const m = MELHORIAS.find((o) => o.id === id);
+    if (!m || !melhorias().find((o) => o.id === id).pronto) return false;
+    for (const item in m.pede) takeItem(item, m.pede[item]);
+    state.vila[id] = true; // marca antes: nenhum evento em cascata entrega de novo
+    for (const obra of m.obras) {
+      for (const o of world.erect(obra).saiu) { // o que o jogador tinha posto ali volta para a mochila
+        const back = itemDef(o.type)?.coloca || o.type === 'shell' ? o.type : isPlant(o.type) ? seedOf(o) : null;
+        if (back) addItem(back, 1);
+      }
+    }
+    events.emit('vila', { id });
+    ctx.save?.mark();
+    return true;
   }
 
   /** Sorteia o que morde. `isca`: usou isca neste arremesso? (sem dizer, vale ter isca na bolsa) */
@@ -530,6 +569,6 @@ export function createSystems(ctx) {
   return {
     update, hour, clock, isNight, addFriend, water, plant, sleep,
     collect, uproot, shakeTree, addItem, takeItem, addCoins,
-    buff, useItem, addCatch, album, catalog, species, claimPrizes, pickFish,
+    buff, useItem, healing, melhorias, entregar, addCatch, album, catalog, species, claimPrizes, pickFish,
   };
 }

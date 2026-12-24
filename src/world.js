@@ -2,6 +2,7 @@
 // Lógica pura, sem THREE nem DOM (roda também nos testes em Node).
 import { N, KINDS, LEVEL_H, cellX, cellZ, toCell, idx, inMap } from './core.js';
 import { BUILDINGS, isBuilding } from './data/buildings.js';
+import { isObra, obraCells } from './data/vila.js';
 
 export const MAX_LEVEL = 3;
 const SAND = 1;
@@ -18,9 +19,9 @@ export const LETTERS = {
 };
 
 const BLOCKING = new Set([...Object.keys(BUILDINGS), 'tree', 'sapling', 'rock', 'sellbox', 'mailbox', 'lamp',
-  'fence', 'bench', 'bush', 'palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate']);
+  'fence', 'bench', 'bush', 'palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate', 'vila_canteiro', 'vila_estatua']);
 const TYPES = new Set([...BLOCKING, 'sprout', 'shell', 'flower_red', 'flower_yellow', 'flower_blue',
-  'flower_pink', 'flower_white', 'flower_purple']);
+  'flower_pink', 'flower_white', 'flower_purple', 'vila_varal']);
 
 /** Frutas possíveis no campo `fruta` de uma árvore; sem o campo, a árvore é de maçã. */
 export const FRUTAS = ['orange', 'pear', 'cherry', 'peach', 'banana'];
@@ -53,7 +54,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
   const byId = new Map();
   const grid = new Array(N * N).fill(null); // objeto que ocupa cada célula
   const buildings = [];                     // { obj, def, door:{cx,cz} }
-  const reserved = new Uint8Array(N * N);   // faixa livre em frente às portas
+  const reserved = new Uint8Array(N * N);   // 1 = faixa livre em frente às portas; 2 = guardada para uma melhoria da vila
   let nextId = 1;
 
   // ---------- consultas ----------
@@ -177,7 +178,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
 
   function remove(id) {
     const o = byId.get(id);
-    if (!o || isBuilding(o.type)) return false; // construção não sai do lugar
+    if (!o || isBuilding(o.type) || isObra(o.type)) return false; // construção e melhoria da vila não saem do lugar
     byId.delete(id);
     objects.splice(objects.indexOf(o), 1);
     for (const k of cellsOf(o)) grid[k] = null;
@@ -190,11 +191,30 @@ export function createWorld(map, saved, events = { emit() {} }) {
     if (byId.get(obj?.id) === obj) events.emit('object:change', { obj });
   }
 
+  /** Volta uma célula ao chão original do mapa; avisa se algo mudou. */
+  function restore(cx, cz) {
+    const [level, floor] = LETTERS[map.rows[cz][cx]], k = idx(cx, cz);
+    if (heights[k] === level && kinds[k] === floor) return;
+    heights[k] = level;
+    kinds[k] = floor;
+    events.emit('terrain', { op: 'obra', cx, cz });
+  }
+  /** Ergue uma peça da vila: tira o que estiver no lugar, refaz o chão e põe. Devolve { obj, saiu: [objetos retirados] }. */
+  function erect(place) {
+    const saiu = [];
+    for (const [cx, cz] of obraCells(place)) {
+      const o = objectAt(cx, cz);
+      if (o && remove(o.id)) saiu.push(o);
+      restore(cx, cz);
+    }
+    return { obj: add({ ...place }), saiu };
+  }
+
   // ---------- regras do terreno ----------
   const no = (reason) => ({ ok: false, reason });
   const YES = { ok: true, reason: '' };
   const isRing = (cx, cz) => cx <= 0 || cz <= 0 || cx >= N - 1 || cz >= N - 1;
-  const isReserved = (cx, cz) => reserved[idx(cx, cz)] === 1;
+  const isReserved = (cx, cz) => reserved[idx(cx, cz)] > 0;
 
   /** op: 'raise' | 'lower' | 'floor' (este usa `floor`, índice em KINDS). */
   function canEdit(op, cx, cz, occupied = [], floor = undefined) {
@@ -202,7 +222,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
     if (isRing(cx, cz)) return no('O mar é fundo demais aqui.');
     const o = objectAt(cx, cz);
     if (o && isBuilding(o.type)) return no(o.type === 'house' ? 'A casa está aqui.' : 'Tem uma construção aqui.');
-    if (isReserved(cx, cz)) return no('A frente da porta fica livre.');
+    if (isReserved(cx, cz)) return no(reserved[idx(cx, cz)] === 1 ? 'A frente da porta fica livre.' : 'O prefeito guardou este lugar para a vila.');
     if (o) return no('Tem algo em cima.');
     if (occupied.some((c) => c[0] === cx && c[1] === cz)) return no('Tem alguém aqui.');
     const level = h(cx, cz);
@@ -270,11 +290,13 @@ export function createWorld(map, saved, events = { emit() {} }) {
   for (const o of list) if (isOther(o) && isBuilding(o.type)) insert({ ...o });
   for (const o of list) if (isOther(o) && !isBuilding(o.type) && h(o.cx, o.cz) > 0) insert({ ...o });
 
+  for (const place of map.obras ?? []) for (const [cx, cz] of obraCells(place)) reserved[idx(cx, cz)] ||= 2;
+
   const spawn = { ...map.spawn, x: cellX(map.spawn.cx), z: cellZ(map.spawn.cz) };
 
   return {
     heights, kinds, objects, house, buildings, building, spawn, points: map.points ?? {},
     h, kind, topY, groundY, objectAt, blocked, canStep, canEdit, edit, canPlace,
-    add, remove, change, find, path, serialize,
+    add, remove, change, find, path, serialize, restore, erect,
   };
 }

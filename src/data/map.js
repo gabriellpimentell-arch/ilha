@@ -13,6 +13,8 @@
 // x cascalho | o seixos | z mosaico | w rodelas de tronco | y taco | i pisantes | e folhas secas | b areia rosa
 // nível 3: H grama, N grama da mata
 
+import { MELHORIAS } from './vila.js';
+
 const rows = [
   '................................................................', // 0
   '................................................................', // 1
@@ -39,9 +41,9 @@ const rows = [
   '.........aafffggggggggGHHGGgpppppppptttllllltttppppppooaa.......', // 22
   '.........affffggggggggGGCGGgppppppppplllllllllpppppppoaaa.......', // 23
   '.........agfffgggggggggGCGggcckkkkkktllllllllltkkkkkooaaaa......', // 24
-  '.........aggggggggcgggggcgggcckkkkkktllzzzzzlltkkkkkooaaaa..dd..', // 25
-  '.........aggggggggcgggggcccccckkkkkktllzzzzzlltkkkkkooaaaa..dd..', // 26
-  '.........aggggggggccccccccccccpppppptllzzzzzlltppppppppaaddddd..', // 27
+  '.........aggggggggcgggggcgggcckpppkktllzzzzzlltkkkkkooaaaa..dd..', // 25
+  '.........aggggggggcgggggcccccckpppkktllzzzzzlltkkkkkooaaaa..dd..', // 26
+  '.........aggggggggccccccccccccpzzzpptllzzzzzlltppppppppaaddddd..', // 27
   '........agggiiiiiccccgggggggccpppppptllzzzzzlltppppppppaaddddd..', // 28
   '........aagigggggccccgggggggcckkkkkktllzzzzzlltkkkkkkkaaaaa.dd..', // 29
   '.........aiiiggggccccgg..gggcckkkkkktttttttttttkkkkkkkaaaaa.dd..', // 30
@@ -303,9 +305,24 @@ export const V3_OBJECTS = [
 
 const shift = (list, by) => list.map((o) => ({ ...o, cx: o.cx + by.x, cz: o.cz + by.z }));
 
+/** O que a 0.8 somou: a pracinha do portal, entre a farmacinha e o hortifruti, à vista do chafariz. */
+export const V4_OBJECTS = [
+  ...many('portal', [[31, 25]]),
+  ...many('lamp', [[34, 25]]), // faz par com o poste que já ficava em 30,25
+  ...many('bush', [[30, 26, 1], [34, 26]]),
+  ...many('flower_purple', [[31, 24], [33, 24, 2]], OPEN),
+  ...many('flower_white', [[32, 24, 1]], OPEN),
+];
+/** O que havia ali na 0.7 e saiu: tipo e célula. */
+export const V4_SAIU = [['bush', 31, 25], ['tree', 32, 25], ['bench', 34, 25]];
+const fica = (o) => !V4_SAIU.some(([type, cx, cz]) => o.type === type && o.cx === cx && o.cz === cz);
+/** Os objetos da 0.3 nas células atuais, sem os que deram lugar ao portal. */
+export const V2_AGORA = shift(V2_OBJECTS, OFFSET_V2).filter(fica);
+
 export const MAP = {
   rows,
-  objects: [...shift(OLD_OBJECTS, OLD_OFFSET), ...shift(V2_OBJECTS, OFFSET_V2), ...V3_OBJECTS],
+  objects: [...shift(OLD_OBJECTS, OLD_OFFSET), ...V2_AGORA, ...V3_OBJECTS, ...V4_OBJECTS],
+  obras: MELHORIAS.flatMap((m) => m.obras), // lugares guardados para as melhorias da vila
   spawn: { cx: 18, cz: 26 },
   points: {
     // Ilha antiga
@@ -340,5 +357,7 @@ export const MAP = {
     praiaLeste: { cx: 55, cz: 34 },
     pierLeste: { cx: 59, cz: 28 },
     praiaRosa: { cx: 11, cz: 36 },
+    // Ao lado do portal do deserto (0.8), sem tapar a frente
+    portal: { cx: 34, cz: 27 },
   },
 };
