@@ -8,7 +8,7 @@ import { MAP, MUDOU_V5, OFFSET_V2, OLD_OFFSET, OLD_ROWS, PLACA, V2_AGORA, V2_ROW
 import { MELHORIAS, obraCells } from './data/vila.js';
 import { seedOf } from './systems.js';
 import { novoTempo, validTempo } from './tempo.js';
-import { LETTERS, createWorld, validWorld } from './world.js';
+import { LETTERS, WILD, createWorld, validWorld } from './world.js';
 import { DEFAULT_LOOK, validLook } from './outfit.js';
 
 export const SAVE_VERSION = 3; // mude junto com o formato do state
@@ -110,7 +110,7 @@ export function validState(raw) {
 /** Item que devolve um objeto tirado do chão: enfeite volta inteiro; planta, como semente. */
 function refundOf(o) {
   if (ITEMS[o.type]?.coloca || o.type === 'shell') return o.type;
-  return o.type === 'tree' || o.type?.startsWith?.('flower_') ? seedOf(o) : undefined;
+  return o.type === 'tree' || WILD.has(o.type) || o.type?.startsWith?.('flower_') ? seedOf(o) : undefined;
 }
 const giveBack = (inv) => (o) => {
   const id = refundOf(o);
