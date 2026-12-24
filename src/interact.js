@@ -187,7 +187,7 @@ export function createInteract(ctx) {
   /** Dá um quarto de volta no enfeite do chão. */
   function turn(o) {
     if (!ctx.systems.girar(o)) return false;
-    ctx.audio.play('ui_select');
+    ctx.audio.play('girar');
     return true;
   }
 
@@ -393,7 +393,7 @@ export function createInteract(ctx) {
     if (!what) return false;
     if (what !== 'mao') return turn(what);
     rot = (rot + 1) % 4;
-    ctx.audio.play('ui_select');
+    ctx.audio.play('girar');
     return true;
   }
 
