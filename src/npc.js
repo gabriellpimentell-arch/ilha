@@ -164,7 +164,7 @@ export function createNpcs(ctx) {
     else if (def.alvo === 'mar') olhaMar(n);
     else if (def.alvo === 'gente') n.quer = 0; // de frente para a câmera
     segura(n, def.item ?? (def.anim ? null : n.plano.naMao), !!def.item);
-    if (def.anim) n.rig.play(def.anim);
+    if (def.anim) n.rig.play(def.anim, { chao: true }); // sem cadeira por perto: senta no chão
   }
 
   function olhaPara(n, x, z) {
