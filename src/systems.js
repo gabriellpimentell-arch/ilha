@@ -24,7 +24,7 @@ export const RULES = {
 };
 
 const DAY = 24 * 60;
-const KIND_SAND = 1;
+const isSand = (k) => KINDS[k]?.som === 'areia' && KINDS[k].id.startsWith('areia'); // areia e areia rosa
 const STATS = ['frutas', 'conchas', 'plantadas', 'regadas', 'terraUp', 'terraDown', 'conversas', 'peixes', 'bichos', 'presentes'];
 const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod'];
 const SHOVEL = ['raise', 'lower', 'floor'];
@@ -439,7 +439,7 @@ export function createSystems(ctx) {
     };
     for (let cz = 0; cz < N; cz++) {
       for (let cx = 0; cx < N; cx++) {
-        if (world.h(cx, cz) === 1 && world.kind(cx, cz) === KIND_SAND && nearSea(cx, cz)
+        if (world.h(cx, cz) === 1 && isSand(world.kind(cx, cz)) && nearSea(cx, cz)
           && world.canPlace(cx, cz) && !occupied(cx, cz)) free.push([cx, cz]);
       }
     }
