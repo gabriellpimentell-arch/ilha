@@ -43,7 +43,7 @@ export const NPCS = [
     surpresas: ['acenar', 'sentar', 'cheirar'],
     agenda: [
       { h: 6, ponto: 'jardim', fazer: ['regar', 'regar', 'cheirar', 'passear'] },
-      { h: 9, ponto: 'praca', fazer: ['conversar', 'acenar', 'passear'], ou: { ponto: 'jardim', fazer: ['regar', 'cheirar'] } },
+      { h: 9, ponto: 'praca', fazer: ['conversar', 'acenar', 'passear'], ou: { ponto: 'pomar', fazer: ['cheirar', 'passear', 'acenar'] } },
       { h: 11, ponto: 'jardim', fazer: ['regar', 'cheirar', 'passear'] },
       { h: 13, ponto: 'praia', fazer: ['passear', 'olharMar', 'acenar'], ou: { ponto: 'mirante', fazer: ['olharMar', 'sentar'] } },
       { h: 15, ponto: 'vila', fazer: ['conversar', 'conversar', 'acenar', 'passear'], ou: { ponto: 'praca', fazer: ['conversar', 'acenar', 'passear'] } },
@@ -63,7 +63,7 @@ export const NPCS = [
     surpresas: ['sentar', 'cheirar', 'acenar'],
     agenda: [
       { h: 9, ponto: 'mirante', fazer: ['olharMar', 'sentar', 'passear'], ou: { ponto: 'praia', fazer: ['olharMar', 'sentar'] } },
-      { h: 11, ponto: 'praia', fazer: ['olharMar', 'olharMar', 'sentar', 'passear'] },
+      { h: 11, ponto: 'praia', fazer: ['olharMar', 'olharMar', 'sentar', 'passear'], ou: { ponto: 'praiaRosa', fazer: ['olharMar', 'sentar', 'passear'] } },
       { h: 14, ponto: 'casaRaposa', fazer: ['dormir'] }, // soneca da tarde
       { h: 15, ponto: 'praca', fazer: ['conversar', 'sentar', 'passear'], ou: { ponto: 'vila', fazer: ['conversar', 'sentar'] } },
       { h: 17, ponto: 'praia', fazer: ['olharMar', 'sentar', 'passear'], ou: { ponto: 'pier', fazer: ['olharMar', 'sentar', 'conversar'] } },
@@ -100,7 +100,7 @@ export const NPCS = [
     agenda: [
       { h: 5, ponto: 'pier', naMao: 'rod', fazer: ['pescar', 'pescar', 'pescar', 'olharMar'] },
       { h: 7.5, ponto: 'pesca', posto: true, naMao: 'rod', fazer: ['pescar', 'pescar', 'atender', 'acenar'] }, // pesca se o posto fica na beira
-      { h: 18, ponto: 'pier', pontual: true, naMao: 'rod', fazer: ['pescar', 'pescar', 'pescar', 'olharMar'] },
+      { h: 18, ponto: 'pier', pontual: true, naMao: 'rod', fazer: ['pescar', 'pescar', 'pescar', 'olharMar'], ou: { ponto: 'pierLeste', naMao: 'rod', fazer: ['pescar', 'pescar', 'pescar', 'olharMar'] } },
       { h: 21.5, ponto: 'casaGato', fazer: ['dormir'] },
     ],
   },
@@ -152,7 +152,7 @@ export const NPCS = [
     agenda: [
       { h: 5.5, ponto: 'casaPorco', fazer: ['passear', 'acenar', 'regar'] },
       { h: 7.5, ponto: 'hortifruti', sala: 'grocer', posto: true, fazer: ['atender', 'atender', 'acenar'] },
-      { h: 18, ponto: 'vila', pontual: true, fazer: ['conversar', 'conversar', 'sentar', 'passear'] },
+      { h: 18, ponto: 'vila', pontual: true, fazer: ['conversar', 'conversar', 'sentar', 'passear'], ou: { ponto: 'pomar', fazer: ['cheirar', 'passear', 'sentar'] } },
       { h: 20, ponto: 'casaPorco', fazer: ['sentar', 'passear'] },
       { h: 21, ponto: 'casaPorco', fazer: ['dormir'] },
     ],
@@ -191,7 +191,8 @@ export const NPCS = [
       { h: 11, ponto: 'vila', fazer: ['correr', 'correr', 'conversar', 'acenar'] },
       { h: 13, ponto: 'casaCachorra', fazer: ['dormir'] }, // apaga depois do almoço
       { h: 14, ponto: 'vila', fazer: ['correr', 'correr', 'conversar', 'cheirar'] },
-      { h: 17, ponto: 'praca', fazer: ['correr', 'conversar', 'acenar'], ou: { ponto: 'lago', fazer: ['correr', 'olharMar'] } },
+      { h: 16, ponto: 'praiaLeste', fazer: ['correr', 'correr', 'olharMar', 'acenar'] },
+      { h: 17.5, ponto: 'praca', fazer: ['correr', 'conversar', 'acenar'], ou: { ponto: 'lago', fazer: ['correr', 'olharMar'] } },
       { h: 19, ponto: 'vila', fazer: ['correr', 'conversar', 'sentar'] },
       { h: 20.5, ponto: 'casaCachorra', fazer: ['dormir'] },
     ],

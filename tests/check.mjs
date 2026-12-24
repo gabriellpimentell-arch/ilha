@@ -1,11 +1,11 @@
-// Verificador do protótipo (contrato 0.3): node tests/check.mjs
+// Verificador do protótipo (contratos 0.3 e 0.7): node tests/check.mjs
 // Lista erros e avisos com posição; termina com código 1 se houver erro.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { N, KINDS, LEVEL_H, isGrass, cellX, cellZ, toCell, idx, inMap, makeEvents } from '../src/core.js';
-import { createWorld } from '../src/world.js';
+import { FRUTAS, createWorld } from '../src/world.js';
 import * as mapa from '../src/data/map.js';
 import { BUILDINGS, isBuilding } from '../src/data/buildings.js';
 import { createSystems, RULES } from '../src/systems.js';
@@ -18,7 +18,7 @@ import { NPCS, ATIVIDADES } from '../src/data/npcs.js';
 import { ROOMS, QUARTER } from '../src/data/rooms.js';
 import { LOOK, LOOK_SLOTS, DEFAULT_LOOK, validLook } from '../src/outfit.js';
 
-const { MAP, OLD_OFFSET } = mapa;
+const { MAP, OFFSET_V2, OLD_OFFSET, V2_ROWS } = mapa;
 const { ITEMS, START } = itens;
 const SHOPS = itens.SHOPS ?? {};
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -111,8 +111,8 @@ function fakeCtx({ saved, state = {}, progress = false } = {}) {
     events,
     mode: 'fora',
     state: {
-      v: 2, minutes: 480, day: 1, coins: START.coins, inv: { ...START.inv }, tool: 'hand', shovel: 'raise', floor: 2, hold: null,
-      friendship: {}, talkedDay: {}, goals: {}, stats: {}, room: {}, album: {}, prizes: {}, buff: {}, ...state,
+      v: 3, minutes: 480, day: 1, coins: START.coins, inv: { ...START.inv }, tool: 'hand', shovel: 'raise', floor: 2, hold: null,
+      friendship: {}, talkedDay: {}, goals: {}, stats: {}, room: {}, album: {}, prizes: {}, buff: {}, visto: {}, ...state,
     },
     log: [],
     playerCell: [-9, -9],
@@ -150,6 +150,7 @@ function seaCells(world) {
 }
 
 function checkMap() {
+  must(N === 64, `N = ${N}, contrato pede 64`);
   if (!must(MAP.rows.length === N, `tem ${MAP.rows.length} linhas, devia ter ${N}`)) return;
   let land = 0;
   MAP.rows.forEach((row, cz) => {
@@ -176,7 +177,8 @@ function checkMap() {
   must(world.objects.length === MAP.objects.length, `world aceitou ${world.objects.length} de ${MAP.objects.length} objetos`);
 
   for (const h of world.heights) if (h > 0) land++;
-  must(land >= 900 && land <= 1200, `${land} células de terra, contrato pede 900 a 1200`);
+  // A 0.6 tinha 1199; a 0.7 pede perto de +35%.
+  must(land >= 1550 && land <= 1800, `${land} células de terra, esperado 1550 a 1800`);
   for (let i = 0; i < N * N; i++) {
     must(world.heights[i] <= 3 && KINDS[world.kinds[i]], `célula inválida: nível ${world.heights[i]}, piso ${world.kinds[i]}`, `${i % N},${(i - i % N) / N}`);
   }
@@ -229,10 +231,20 @@ function checkMap() {
     should(moved === 0, `${moved} células da ilha antiga mudaram de nível`);
   }
 
+  // A ilha da 0.6 está inteira em OFFSET_V2: nada virou água nem mudou de nível.
+  if (must(Number.isInteger(OFFSET_V2?.x / 4) && Number.isInteger(OFFSET_V2?.z / 4), 'OFFSET_V2 devia ser múltiplo de 4')) {
+    V2_ROWS.forEach((row, cz) => [...row].forEach((c, cx) => {
+      if (c === '.') return;
+      const x = cx + OFFSET_V2.x, z = cz + OFFSET_V2.z, was = 'GCKMFP'.includes(c) ? 2 : 'HN'.includes(c) ? 3 : 1;
+      must(world.h(x, z) === was, `terra da 0.6 no nível ${world.h(x, z)}, era ${was}`, `${x},${z}`);
+    }));
+  }
+
   // Início e pontos.
   must(world.h(spawn.cx, spawn.cz) > 0 && !world.blocked(spawn.cx, spawn.cz), 'início em lugar inválido', `${spawn.cx},${spawn.cz}`);
   for (const name of ['praia', 'jardim', 'praca', 'mirante', 'casaCoelho', 'casaRaposa', 'vila', 'prefeitura', 'farmacia', 'floricultura',
-    'hortifruti', 'pesca', 'lanches', 'pier', 'bosque', 'lago', 'casaCapivara', 'casaGato', 'casaCoruja', 'casaOvelha', 'casaPorco', 'casaUrso', 'casaCachorra']) must(MAP.points[name], `falta o ponto ${name}`);
+    'hortifruti', 'pesca', 'lanches', 'pier', 'bosque', 'lago', 'casaCapivara', 'casaGato', 'casaCoruja', 'casaOvelha', 'casaPorco', 'casaUrso', 'casaCachorra',
+    'pomar', 'praiaLeste', 'pierLeste', 'praiaRosa']) must(MAP.points[name], `falta o ponto ${name}`);
   const spots = new Map();
   for (const [name, p] of Object.entries(MAP.points)) {
     must(!spots.has(`${p.cx},${p.cz}`), `ponto ${name} na mesma célula de ${spots.get(`${p.cx},${p.cz}`)}`, `${p.cx},${p.cz}`);
@@ -272,6 +284,13 @@ function checkMap() {
       if (def.acao !== 'loja' && def.acao !== 'prefeitura') continue;
       should([[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([dx, dz]) => seen.has(idx(door.cx + dx, door.cz + dz))), 'sem caminho de 2 células desde a praça da vila', `${o.type} ${door.cx},${door.cz}`);
     }
+    for (const name of ['pomar', 'praiaLeste', 'pierLeste', 'praiaRosa', 'praia', 'pier']) {
+      const p = MAP.points[name];
+      must(p && [[0, 0], [-1, 0], [0, -1], [-1, -1]].some(([dx, dz]) => seen.has(idx(p.cx + dx, p.cz + dz))), 'sem caminho de 2 células desde a praça da vila', name);
+    }
+    // A volta pelo norte: a ponte liga o bosque ao pomar sem passar pela vila.
+    const loop = world.path(MAP.points.bosque.cx, MAP.points.bosque.cz, MAP.points.pomar.cx, MAP.points.pomar.cz);
+    must(loop?.length <= 45, `do bosque ao pomar são ${loop?.length} células`);
   }
 
   // Lago de água doce e píer de madeira com mar ao alcance da vara.
@@ -300,13 +319,19 @@ function checkMap() {
       should(reach(o.cx + dx, o.cz + dz), `frente de ${o.type} bloqueada`, pos);
     }
     if (isFlower(o) || o.type === 'tree') should(isGrass(world.kind(o.cx, o.cz)), `${o.type} fora da grama`, pos);
-    if (o.type === 'shell') should(world.kind(o.cx, o.cz) === 1, 'concha fora da areia', pos);
+    if (o.type === 'shell') should([1, 19].includes(world.kind(o.cx, o.cz)), 'concha fora da areia', pos);
   }
 
   // Contagens do contrato.
   const trees = amount((o) => ['tree', 'palm', 'pine'].includes(o.type)), flowers = amount(isFlower), shells = amount((o) => o.type === 'shell');
-  must(trees >= 8 && trees <= 26, `${trees} árvores, contrato pede até 26`);
-  must(flowers >= 12 && flowers <= 45, `${flowers} flores, contrato pede até 45`);
+  // Limites da 0.3 (26 e 45) na medida do mapa novo, mais o pomar.
+  must(trees >= 8 && trees <= 55, `${trees} árvores, limite 55`);
+  must(flowers >= 12 && flowers <= 62, `${flowers} flores, limite 62`);
+  must(same([...FRUTAS].sort(), ['banana', 'cherry', 'orange', 'peach', 'pear']), `frutas: ${FRUTAS}`);
+  for (const f of [undefined, ...FRUTAS]) {
+    const n = amount((o) => o.type === 'tree' && o.fruta === f && o.stage === 2 && o.fruit > 0);
+    must(n >= 2, `${n} árvore(s) adulta(s) de ${f ?? 'maçã'}, contrato pede 2`);
+  }
   must(shells <= RULES.maxShells, `${shells} conchas, limite ${RULES.maxShells}`);
   for (const type of ['sellbox', 'mailbox']) must(amount((o) => o.type === type) === 1, `devia ter 1 ${type}`);
   should(new Set(world.kinds.filter((k, i) => world.heights[i] > 0)).size >= 6, 'o mapa usa menos de 6 pisos diferentes');
@@ -318,6 +343,15 @@ function checkMap() {
     const o = lab.add({ type, cx: c[0], cz: c[1], rot: 0 });
     if (must(o, `world.add recusou o tipo ${type}`)) must(lab.blocked(...c) === HARD.includes(type), `${type} ${HARD.includes(type) ? 'devia' : 'não devia'} bloquear`);
   }
+
+  // Fruta da árvore: só as conhecidas, só em árvore, e volta do save.
+  const spot = () => findCell((x, z) => lab.canPlace(x, z));
+  for (const fruta of [...FRUTAS, 'fruit', 'uva', 7, null, undefined]) {
+    const [cx, cz] = spot(), good = FRUTAS.includes(fruta), o = lab.add({ type: 'tree', cx, cz, stage: 2, fruit: 1, fruta });
+    must(o && (good ? o.fruta === fruta : !('fruta' in o)), `árvore com fruta ${fruta} ficou com ${o?.fruta}`);
+    must(createWorld(MAP, clone(lab.serialize())).objectAt(cx, cz)?.fruta === (good ? fruta : undefined), `fruta ${fruta} não voltou do save`);
+  }
+  must(!('fruta' in (lab.add({ type: 'bush', cx: spot()[0], cz: spot()[1], fruta: 'pear' }) ?? { fruta: 1 })), 'arbusto com fruta');
 
   // Vizinhos: os 9 do contrato; agenda aponta para lugares e atividades que existem.
   must(same([...NPCS.map((n) => n.id)].sort(), [...NPC_IDS].sort()), `vizinhos: ${NPCS.map((n) => n.id)}`);
@@ -587,6 +621,19 @@ function checkSystems() {
     s.sleep();
     must(tree.stage === 1, 'árvore não cresceu depois que o jogador saiu', g.join());
   }
+  // Árvores de fruta, catálogo e economia: cada semente dá a árvore, a fruta e a semente de volta.
+  for (const seed of Object.keys(ITEMS).filter((id) => ITEMS[id].planta === 'tree')) {
+    const ctx = fakeCtx({ state: { inv: {} } }), s = ctx.systems, f = ITEMS[seed].fruta ?? 'fruit', o = plantOne(ctx, seed);
+    must((o.fruta ?? 'fruit') === f, `plantou ${o.fruta}`, seed);
+    for (let i = 0; i < 3; i++) { s.water(o); s.sleep(); }
+    must(s.shakeTree(o) === 3 && ctx.state.inv[f] === 3, `sacudir não deu 3 ${f}`, seed);
+    must(s.uproot(o) && ctx.state.inv[seed] === 1 && ctx.state.visto?.[f], 'arrancar não devolveu a semente certa', seed);
+    must(ITEMS[seed].compra >= 4 * 3 * ITEMS[f].venda, 'semente se paga rápido demais', seed);
+    if (!must(typeof s.catalog === 'function', 'sistemas sem catalog()', seed)) continue;
+    const cat = s.catalog();
+    must(cat.length === Object.keys(ITEMS).length && cat.find((x) => x.id === f).visto, 'catálogo incompleto', seed);
+  }
+
   { // Colher, guardar e sacudir.
     const ctx = fakeCtx({ state: { inv: {} } }), { systems: s, world: w } = ctx;
     const flower = plantOne(ctx, 'seed_red');
@@ -612,7 +659,7 @@ function checkSystems() {
     must(ctx.bagged.some(([id]) => id === 'flower') && ctx.bagged.some(([id]) => id === 'shell'), `a bolsa não foi chamada ao colher: ${JSON.stringify(ctx.bagged)}`);
     must(s.collect(null) === false && s.collect({ id: 9999, type: 'shell' }) === false, 'collect aceitou objeto inexistente');
 
-    const adult = w.objects.find((o) => o.type === 'tree' && o.stage === 2 && o.fruit === 3);
+    const adult = w.objects.find((o) => o.type === 'tree' && !o.fruta && o.stage === 2 && o.fruit === 3);
     must(s.shakeTree(adult) === 3 && s.shakeTree(adult) === 0 && ctx.state.inv.fruit === 3, 'sacudir duas vezes deu frutas a mais');
     must(ctx.count('shake') === 1, 'evento shake sem fruta caindo');
     must(ctx.bagged.some(([id]) => id === 'fruit'), 'a bolsa não foi chamada ao sacudir');
@@ -629,7 +676,7 @@ function checkSystems() {
       ctx.systems.sleep();
       const shells = w.objects.filter((o) => o.type === 'shell');
       must(shells.length === RULES.maxShells, `${shells.length} conchas no dia novo, esperado ${RULES.maxShells}`);
-      for (const o of shells) must(w.h(o.cx, o.cz) === 1 && w.kind(o.cx, o.cz) === 1, 'concha fora da praia', `${o.cx},${o.cz}`);
+      for (const o of shells) must(w.h(o.cx, o.cz) === 1 && [1, 19].includes(w.kind(o.cx, o.cz)), 'concha fora da praia', `${o.cx},${o.cz}`);
     }
     const saved = clone(createWorld(MAP).serialize());
     saved.kinds = '0'.repeat(N * N);
@@ -769,10 +816,10 @@ function checkCollection() {
 function checkShop() {
   const TYPES = ['tree', 'flower_red', 'flower_yellow', 'flower_blue', ...SOFT];
   const IDS = {
-    fruta: ['fruit', 'orange', 'pear', 'grape', 'banana', 'watermelon', 'strawberry'],
+    fruta: ['fruit', 'orange', 'pear', 'grape', 'banana', 'watermelon', 'strawberry', 'cherry', 'peach'],
     lanche: ['suco', 'sanduiche', 'sorvete'],
     remedio: ['med_vitamina', 'med_cha', 'med_tonico', 'med_adubo'],
-    semente: ['seed_tree', 'seed_red', 'seed_yellow', 'seed_blue', 'seed_pink', 'seed_white', 'seed_purple'],
+    semente: ['seed_tree', 'seed_red', 'seed_yellow', 'seed_blue', 'seed_pink', 'seed_white', 'seed_purple', ...FRUTAS.map((f) => `seed_${f}`)],
     enfeite: ['fence', 'fence_white', 'lamp', 'bench', 'flowerpot', 'parasol'],
     isca: ['isca'],
     peixe: ['sardinha', 'tilapia', 'palhaco', 'baiacu', 'dourado', 'polvo', 'lua', 'tubarao'].map((n) => `fish_${n}`),
@@ -780,6 +827,7 @@ function checkShop() {
   };
   for (const [tipo, ids] of Object.entries(IDS)) for (const id of ids) must(ITEMS[id]?.tipo === tipo, `falta o item, ou tipo ${ITEMS[id]?.tipo} em vez de ${tipo}`, id);
   for (const id of ['shell', 'flower', 'boot', 'bouquet']) must(ITEMS[id], 'falta o item', id);
+  for (const f of FRUTAS) must(ITEMS[`seed_${f}`]?.planta === 'tree' && ITEMS[`seed_${f}`]?.fruta === f, `semente não planta árvore de ${f}`, `seed_${f}`);
   const known = new Set([...Object.values(IDS).flat(), 'shell', 'flower', 'boot', 'bouquet']);
   const sold = new Set(Object.values(SHOPS).flatMap((v) => v.itens));
   for (const [id, it] of Object.entries(ITEMS)) {
@@ -869,21 +917,24 @@ function checkShop() {
 
 async function checkIcons() {
   const icons = await import('../src/icons.js');
-  const spare = icons.icon('isto_nao_existe', 40);
+  // Os ids internos do SVG mudam a cada chamada: tira o número para comparar desenhos.
+  const plain = (t) => t.replace(/(id="|url\(#|href="#)i[0-9a-z]+_/g, '$1'), spare = plain(icons.icon('isto_nao_existe', 40));
+  const own = (id, t) => (icons.ICON_IDS ? icons.ICON_IDS.includes(id) : t !== spare);
   must(spare.includes('<svg'), 'id desconhecido devia dar um pacotinho');
   const seen = new Map();
-  const UI = ['raise', 'lower', 'floor', 'bag', 'edit', 'rotate', 'check', 'close', 'reset', 'sound', 'mute', 'book', 'star', 'empty'].map((n) => `ui_${n}`);
+  const UI = ['raise', 'lower', 'floor', 'bag', 'edit', 'rotate', 'check', 'close', 'reset', 'sound', 'mute', 'book', 'star', 'empty',
+    'map', 'options', 'goals', 'home', 'help', 'play', 'new', 'music', 'screen', 'phone', 'tablet', 'monitor', 'leaf', 'catalog', 'back', 'calendar', 'coin', 'sun', 'moon'].map((n) => `ui_${n}`);
   for (const id of [...Object.keys(ITEMS), ...TOOL_IDS.map((n) => `tool_${n}`), ...UI]) {
-    const t = icons.icon(id, 40);
-    if (!must(typeof t === 'string' && t.includes('<svg') && t.includes('viewBox="0 0 48 48"'), 'ícone inválido', id)) continue;
-    must(t !== spare, 'sem ícone próprio (caiu no de reserva)', id);
+    const t = plain(String(icons.icon(id, 40)));
+    if (!must(t.includes('<svg') && t.includes('viewBox="0 0 48 48"'), 'ícone inválido', id)) continue;
+    must(own(id, t), 'sem ícone próprio (caiu no de reserva)', id);
     must(!/NaN|undefined|\[object/.test(t), 'SVG quebrado', id);
     must((t.match(/<(\w+)[^>]*[^/]>/g) ?? []).length === (t.match(/<\/\w+>/g) ?? []).length, 'SVG com tag aberta', id);
     must(!seen.has(t), `mesmo desenho de ${seen.get(t)}`, id);
     seen.set(t, id);
     must(/^data:image\/svg\+xml/.test(icons.iconURL(id)) && /width/.test(decodeURIComponent(icons.iconURL(id))), 'iconURL inválido', id);
   }
-  const swatches = KINDS.map((_, k) => String(icons.kindIcon(k)));
+  const swatches = KINDS.map((_, k) => plain(String(icons.kindIcon(k))));
   must(new Set(swatches).size === KINDS.length && swatches.every((t) => t.includes('<svg')), 'kindIcon repetido ou inválido');
 }
 
@@ -1159,10 +1210,13 @@ const PEOPLE = ['player', ...NPC_IDS];
 const FLIERS = ['borboleta', 'borboleta_azul', 'libelula', 'vagalume', 'abelha', 'joaninha', 'besouro']; // podem ter a origem no corpo
 const GEAR = ['net', 'rod', 'bobber', 'bag'];
 const ONE_CELL = ['tree', 'sapling', 'sprout', 'bush', 'flower_red', 'flower_yellow', 'flower_blue', 'rock', 'shell', 'sellbox', 'mailbox', 'lamp', 'fence', 'bench', ...HARD, ...SOFT];
-const GREEN = ['tree', 'sapling', 'sprout', 'bush', 'pine', 'palm', 'flowerpot', 'fruit', ...['red', 'yellow', 'blue', 'pink', 'white', 'purple'].map((c) => `flower_${c}`)];
-const GREEN_MORE = ['tree_b', 'bush_b', 'relva_flor', 'relva_feto', 'relva_cogumelo']; // variações e miudezas do gramado
+const TREES = FRUTAS.map((f) => `tree_${f}`), FRUITS = FRUTAS.map((f) => `fruit_${f}`); // 0.7: uma árvore e uma fruta por tipo
+const GREEN = [...TREES, ...FRUITS, 'tree', 'sapling', 'sprout', 'bush', 'pine', 'palm', 'flowerpot', 'fruit', ...['red', 'yellow', 'blue', 'pink', 'white', 'purple'].map((c) => `flower_${c}`)];
+const GREEN_MORE = ['tree_b', 'bush_b', 'relva_flor', 'relva_feto', 'relva_cogumelo', 'relva_trevo']; // variações e miudezas do gramado
 const OBJECTS = [...ONE_CELL, 'rock_b', 'rock_c', 'fruit', ...Object.keys(BUILDINGS), 'shovel', 'can'];
 const STALLS = ['stall_fish', 'stall_food', 'fountain'];
+/** 0.7: praca.glb e barracas.glb são lidos depois e trocam os modelos de mesmo nome. Tetos do contrato. */
+const PRACA = { bench: 2500, lamp: 2500, sellbox: 5000, mailbox: 2500, fountain: 12000, barrel: 1500, crate: 1500, fence: 900, fence_white: 900, sign: 1500, parasol: 2500, shell: 600 };
 const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plantpot', 'shelf', 'floorlamp', 'picture', 'stove', 'fridge', 'radio', 'wardrobe', 'window', 'doormat'];
 
 const SHOPWARE = [...new Set(Object.values(ROOMS).flatMap((r) => [...r.props, ...r.walls].map((p) => p[0])))].filter((n) => n.startsWith('sala_'));
@@ -1173,18 +1227,22 @@ function checkModels() {
     ...Object.fromEntries([...ONE_CELL, 'fruit', ...GEAR, 'shovel', 'can'].map((n) => [n, 500])),
     // plantas: teto folgado, a pedido (a vista mais cheia é medida em jogo.cjs)
     ...Object.fromEntries(GREEN.map((n) => [n, 2500])), tree: 8000, tree_b: 8000, bush: 5500, bush_b: 5500, rock: 5000, rock_b: 5000, rock_c: 5000, palm: 3500, pine: 3500, sapling: 1200, fruit: 300,
-    relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, n === 'sala_expositor_flor' ? 4500 : 1400])), net: 1200,
-    ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, n === 'house' || n === 'florist' ? 27000 : STALLS.includes(n) ? 2500 : 21000])),
-    ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 600])),
+    ...Object.fromEntries(TREES.map((n) => [n, 6000])), ...Object.fromEntries(FRUITS.map((n) => [n, 400])),
+    relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, relva_trevo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, n === 'sala_expositor_flor' ? 4500 : 1400])), net: 1200,
+    ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, n === 'house' || n === 'florist' ? 27000 : STALLS.includes(n) ? 18000 : 21000])), ...PRACA,
+    ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 600])), chair: 2000, floorlamp: 2000,
   };
-  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS.filter((n) => !GREEN.includes(n))], ['flora.glb', [...GREEN, ...GREEN_MORE]], ['moveis.glb', FURNISH], ['lojas.glb', SHOPWARE]]) {
+  for (const [file, names] of [['personagens.glb', PEOPLE], ['bichos.glb', [...CRITTERS, ...GEAR]], ['objetos.glb', OBJECTS.filter((n) => !GREEN.includes(n))], ['flora.glb', [...GREEN, ...GREEN_MORE]], ['moveis.glb', FURNISH], ['lojas.glb', SHOPWARE], ['praca.glb', Object.keys(PRACA)], ['barracas.glb', ['stall_fish', 'stall_food']]]) {
+    if (!must(fs.existsSync(path.join(ROOT, 'assets', file)), 'arquivo não existe', file)) continue;
+    const swaps = ['praca.glb', 'barracas.glb'].includes(file);
+    if (!must(fs.statSync(path.join(ROOT, 'assets', file)).size > 200, 'arquivo ainda vazio', file)) continue;
     const list = readGlb(file);
     const found = list.map((m) => m.name);
     for (const n of names) must(found.includes(n), `falta o modelo ${n}`, file);
     for (const n of found) should(names.includes(n) || n === 'brush', `modelo fora do contrato: ${n}`, file);
     must(new Set(found).size === found.length, 'modelos com nome repetido', file);
     for (const m of list) {
-      must(!models.has(m.name), 'modelo em dois arquivos GLB', m.name);
+      must(!models.has(m.name) || swaps, 'modelo em dois arquivos GLB', m.name);
       models.set(m.name, m);
       must(m.tris > 0, 'modelo vazio', m.name);
       const max = budget[m.name];
@@ -1193,7 +1251,7 @@ function checkModels() {
   }
 
   // Base no chão. Estes têm a origem no centro ou no cabo.
-  const noFloor = ['fruit', 'shovel', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', ...FLIERS, 'picture', 'window', ...SHOPWARE.filter((n) => /cartaz|brasao/.test(n))];
+  const noFloor = ['fruit', ...FRUITS, 'shovel', 'can', 'brush', 'net', 'rod', 'bobber', 'bag', ...FLIERS, 'picture', 'window', ...SHOPWARE.filter((n) => /cartaz|brasao/.test(n))];
   for (const m of models.values()) {
     const b = boxOf(m.pts);
     if (!noFloor.includes(m.name)) must(Math.abs(b.y0) <= 0.02, `base em y=${b.y0.toFixed(3)}, devia ser 0`, m.name);
@@ -1316,11 +1374,12 @@ function checkModels() {
     }
   }
   // Pegada de 1 célula para o que fica abaixo de 0,8 m (a copa pode passar).
-  for (const name of [...ONE_CELL, 'tree_b', 'bush_b', 'rock_b', 'rock_c']) {
+  for (const name of [...ONE_CELL, ...TREES, 'tree_b', 'bush_b', 'rock_b', 'rock_c']) {
     if (!models.has(name)) continue;
     const b = boxOf(models.get(name).pts, { maxY: 0.8 });
     const far = Math.max(-b.x0, b.x1, -b.z0, b.z1);
     if (name === 'pine') should(far <= 0.75, `galhos baixos passam ${f2(far - 0.5)} m da célula`, name); // copa em cone
+    else if (TREES.includes(name)) must(far <= 0.75, `folhas baixas passam ${f2(far - 0.5)} m da célula`, name); // folha caída não atrapalha: quem bloqueia é a célula
     else must(far <= 0.55, `passa ${f2(far - 0.5)} m da própria célula`, name);
   }
   const purse = models.get('bag');
@@ -1336,6 +1395,11 @@ function checkModels() {
     const b = boxOf(models.get(name).pts);
     must(b.y0 < -0.3 && b.y1 < 0.25, 'ferramenta não pende para baixo a partir do cabo', name);
   }
+  for (const [name, y0, y1] of [['sellbox', 0.6, 1.15], ['fountain', 1, 2.3], ['lamp', 1.6, 2.4]]) {
+    if (!models.has(name)) continue;
+    const { y1: top } = boxOf(models.get(name).pts);
+    must(top >= y0 && top <= y1, `altura ${f2(top)} m, esperado ${y0} a ${y1}`, name);
+  }
   for (const name of ['picture', 'window']) {
     if (!models.has(name)) continue;
     const b = boxOf(models.get(name).pts);
@@ -1350,9 +1414,10 @@ function checkModels() {
   const placed = [];
   let tris = 0;
   for (const o of world.objects) {
-    const model = models.get(o.type === 'tree' ? ['sprout', 'sapling', 'tree'][o.stage] : isFlower(o) && o.stage === 0 ? 'sprout' : o.type);
-    if (!must(model, `sem modelo para ${o.type}`, `${o.cx},${o.cz}`)) continue;
-    tris += model.tris + (o.fruit ?? 0) * (models.get('fruit')?.tris ?? 0);
+    const adult = o.fruta ? `tree_${o.fruta}` : 'tree';
+    const model = models.get(o.type === 'tree' ? ['sprout', 'sapling', adult][o.stage] : isFlower(o) && o.stage === 0 ? 'sprout' : o.type);
+    if (!must(model, `sem modelo para ${o.type}${o.fruta ? ` de ${o.fruta}` : ''}`, `${o.cx},${o.cz}`)) continue;
+    tris += model.tris + (o.fruit ?? 0) * (models.get(o.fruta ? `fruit_${o.fruta}` : 'fruit')?.tris ?? 0);
     const [w, d] = sizeOf(o.type), off = [(w - 1) / 2, (d - 1) / 2];
     placed.push({ o, box: boxOf(model.pts, { rot: o.rot * Math.PI / 2, x: cellX(o.cx) + off[0], y: world.topY(o.cx, o.cz), z: cellZ(o.cz) + off[1] }) });
   }
@@ -1363,8 +1428,9 @@ function checkModels() {
   for (const n of PEOPLE) tris += models.get(n)?.tris ?? 0;
   tris += 18 * 350; // criaturas no limite
   // O mapa todo; a vista mais cheia é medida em tests/jogo.cjs (com sombra, terreno e gramado).
-  must(tris <= 620000, `${tris} triângulos só de objetos e bonecos, limite 620000`);
-  should(tris <= 600000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
+  // Era 620 mil na 0.6; a terra cresceu 1,45 vez.
+  must(tris <= 900000, `${tris} triângulos só de objetos e bonecos, limite 900000`);
+  should(tris <= 870000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
   console.log(`  triângulos: ${[...models.values()].map((m) => `${m.name} ${m.tris}`).join(', ')}`);
   console.log(`  cena externa (objetos, bonecos e criaturas, sem terreno): ${tris}`);
 }
@@ -1680,7 +1746,7 @@ function checkLook() {
 }
 
 // ==================== 9. SAVE ====================
-const V1 = 'ilha-prototipo-v1', V2 = 'ilha-prototipo-v2';
+const V1 = 'ilha-prototipo-v1', V2 = 'ilha-prototipo-v2', V3 = 'ilha-prototipo-v3';
 const fakeStore = (data = {}) => ({
   data, getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = String(v); }, removeItem: (k) => { delete data[k]; },
 });
@@ -1702,52 +1768,140 @@ function oldSave() {
   };
 }
 
+/** Save da 0.6 (48x48) com mudanças do jogador, nas coordenadas da 0.6. */
+function oldSave2(change = () => {}) {
+  const LEVEL = (c) => (c === '.' ? 0 : 'GCKMFP'.includes(c) ? 2 : 'HN'.includes(c) ? 3 : 1);
+  const heights = V2_ROWS.map((r) => [...r].map(LEVEL));
+  const kinds = V2_ROWS.map((r) => [...r].map((c) => ('.a'.includes(c) ? 1 : c === 'N' ? 4 : c === 'H' ? 0 : 'gackmfsptdlr'.indexOf(c.toLowerCase()))));
+  const objects = MAP.objects.map(clone).map((o) => ({ ...o, cx: o.cx - OFFSET_V2.x, cz: o.cz - OFFSET_V2.z }))
+    .filter((o) => !mapa.V3_OBJECTS.some((n) => n.type === o.type && n.cx - OFFSET_V2.x === o.cx && n.cz - OFFSET_V2.z === o.cz))
+    .map((o, i) => ({ ...o, id: i + 1 }));
+  const at = (cx, cz) => objects.findIndex((o) => o.cx === cx && o.cz === cz);
+  change({ heights, kinds, objects, at });
+  return {
+    v: 2, minutes: 900, day: 12, coins: 4321, inv: { fruit: 5, isca: 2, seed_pink: 1 }, tool: 'hand', shovel: 'floor', floor: 8, hold: 'seed_pink',
+    friendship: { coelho: 61, urso: 12 }, talkedDay: { gato: 11 }, goals: { oi_vizinho: { v: 1, ok: true } }, stats: { frutas: 40, peixes: 9 },
+    room: { bed: { x: 1.5, z: -1, rot: 1 } }, album: { fish_dourado: 2, bicho_sapo: 1 }, prizes: { peixes_4: true }, buff: { correr: 30 },
+    world: { heights: heights.flat().join(''), kinds: kinds.flat().map((k) => k.toString(36)).join(''), objects }, pos: { x: 7.5, z: -2.5 }, muted: true,
+    look: validLook({ hair: 'coque', eyes: 'gatinho' }),
+  };
+}
+
+function checkV2(loadState) {
+  const { x: ox, z: oz } = OFFSET_V2, base = createWorld(MAP), load = (raw) => loadState(fakeStore({ [V2]: JSON.stringify(raw) }));
+  const plain = oldSave2(), text = JSON.stringify(plain), store = fakeStore({ [V2]: text }), p = loadState(store);
+  must(store.data[V2] === text, 'a migração apagou ou mudou o save da versão 2');
+  if (!must(p?.v === 3, 'não migrou o save da versão 2')) return;
+  for (const k of ['minutes', 'day', 'coins', 'inv', 'tool', 'shovel', 'floor', 'hold', 'friendship', 'talkedDay', 'goals', 'room', 'album', 'prizes', 'buff', 'muted', 'look']) {
+    must(same(p[k], plain[k]), `migração da versão 2 perdeu ${k}: ${JSON.stringify(p[k])}`);
+  }
+  must(p.stats.frutas === 40 && p.stats.peixes === 9, 'migração da versão 2 perdeu os contadores');
+  must(same(p.visto, { fruit: true, isca: true, seed_pink: true, fish_dourado: true, bicho_sapo: true }), `visto migrado: ${JSON.stringify(p.visto)}`);
+  // mesma célula: as duas grades são centradas na origem
+  const step = (N - 48) / 2;
+  must(same(p.pos, { x: 7.5 + ox - step, z: -2.5 + oz - step }), `posição migrada da versão 2: ${JSON.stringify(p.pos)}`);
+  // Quem não mexeu em nada recebe exatamente a ilha nova.
+  const key = (list) => list.map((o) => [o.type, o.cx, o.cz, o.rot, o.stage, o.fruit, o.fruta].join()).sort();
+  must(p.world.heights === base.serialize().heights && p.world.kinds === base.serialize().kinds, 'save sem mudanças não ficou com o terreno novo');
+  must(same(key(p.world.objects), key(base.objects)), 'save sem mudanças não ficou com os objetos novos');
+
+  // Terreno mudado, objeto arrancado, objeto posto, estágio de planta.
+  const s = load(oldSave2(({ heights, kinds, objects, at }) => {
+    heights[12][6] = 2;                          // gramado do jardim subido
+    heights[18][24] = 0;                         // laguinho cavado na vila
+    kinds[18][23] = 10;                          // lajota no gramado
+    heights[1][30] = 1; kinds[1][30] = 1;        // aterro no mar, onde a 0.7 tem o pomar
+    heights[42][5] = 1; kinds[42][5] = 8;        // aterro num canto que continua mar
+    objects.splice(at(24, 17), 1);               // árvore arrancada
+    objects.splice(at(30, 19), 1);               // banco da praça guardado
+    objects.push({ id: 900, type: 'fence_white', cx: 5, cz: 42, rot: 1 }, { id: 901, type: 'tree', cx: 25, cz: 21, rot: 0, stage: 1, fruit: 0, watered: true });
+    objects[at(18, 14)].fruit = 1;
+  }));
+  if (!must(s, 'não migrou a ilha mudada da versão 2')) return;
+  const w = createWorld(MAP, s.world), T = (x, z) => [x + ox, z + oz];
+  must(w.h(...T(6, 12)) === 2 && w.h(...T(24, 18)) === 0 && w.kind(...T(23, 18)) === 10, 'terreno mudado pelo jogador na 0.6 não foi mantido');
+  must(w.h(...T(30, 1)) === 1 && w.kind(...T(30, 1)) === 1, 'aterro do jogador onde a ilha cresceu não foi mantido');
+  must(w.h(...T(5, 42)) === 1 && w.kind(...T(5, 42)) === 8 && w.objectAt(...T(5, 42))?.type === 'fence_white', 'aterro ou cerca do jogador no mar sumiu');
+  must(!w.objectAt(...T(24, 17)) && !w.objectAt(...T(30, 19)), 'objeto que o jogador tirou voltou');
+  const young = w.objectAt(...T(25, 21)), picked = w.objectAt(...T(18, 14));
+  must(young?.type === 'tree' && young.stage === 1 && young.watered === true && !('fruta' in young), 'muda plantada na 0.6 perdeu o estado');
+  must(picked?.type === 'tree' && picked.fruit === 1, 'árvore já sacudida voltou cheia');
+  must(w.objects.length === base.objects.length, `${w.objects.length} objetos depois da migração, esperado ${base.objects.length}`);
+  must(new Set(w.objects.map((o) => o.id)).size === w.objects.length, 'ids repetidos depois da migração');
+  for (const [name, q] of Object.entries(MAP.points)) must(w.path(w.spawn.cx, w.spawn.cz, q.cx, q.cz), `ponto ${name} inalcançável depois da migração da versão 2`);
+
+  // O jogador parado onde nasce um objeto novo continua no lugar.
+  const born = mapa.V3_OBJECTS.find((o) => o.type !== 'bench' && V2_ROWS[o.cz - oz]?.[o.cx - ox] && V2_ROWS[o.cz - oz][o.cx - ox] !== '.' && base.blocked(o.cx, o.cz));
+  if (born) {
+    const pos = { x: cellX(born.cx), z: cellZ(born.cz) }, there = load({ ...oldSave2(), pos: { x: pos.x - ox + step, z: pos.z - oz + step } });
+    must(same(there?.pos, pos), `objeto novo tomou o lugar do jogador: ${JSON.stringify(there?.pos)}`, `${born.cx},${born.cz}`);
+  }
+  const lost = load({ ...oldSave2(), pos: { x: 900, z: 'a' } });
+  must(lost && lost.pos === null, 'posição estragada da versão 2 devia voltar ao início');
+
+  // Estragado: nunca derruba a carga.
+  const old = oldSave2();
+  for (const world of [null, 7, {}, { heights: '1', kinds: '0', objects: [] }, { ...old.world, kinds: old.world.kinds.replace('0', 'z') }, { ...old.world, objects: null },
+    { ...old.world, objects: [null, 3, { type: 'x' }, { type: 'tree' }, { type: 'house', cx: 1, cz: 1 }, { type: 'tree', cx: 9, cz: 9, stage: 99, fruta: {} }] }]) {
+    let r;
+    try { r = load({ ...old, world }); } catch (e) { r = e; }
+    must(!(r instanceof Error) && (r === null || r.v === 3), `save v2 estragado derrubou a carga: ${r}`);
+    if (r) must(createWorld(MAP, r.world).objects.length >= mapa.V3_OBJECTS.length, 'save v2 só com objetos ruins ficou sem ilha');
+  }
+  must(loadState(fakeStore({ [V2]: text, [V3]: '{"v":3,' }))?.coins === 4321, 'com o save v3 ilegível, devia valer o v2');
+}
+
 async function checkSave() {
   const { newState, loadState, createSave, clearSave } = await import('../src/save.js');
   const fresh = newState();
-  must(fresh.v === 2, `versão ${fresh.v}, esperado 2`);
+  must(fresh.v === 3, `versão ${fresh.v}, esperado 3`);
   for (const [k, v] of Object.entries({ tool: 'hand', shovel: 'raise', floor: 2, hold: null, room: {}, album: {}, prizes: {}, buff: {} })) must(same(fresh[k], v), `estado novo: ${k} = ${JSON.stringify(fresh[k])}`);
+  must(same(Object.keys(fresh.visto).sort(), Object.keys(START.inv).sort()), `estado novo: visto = ${JSON.stringify(fresh.visto)}`);
   must(fresh.look.eyes === 'redondo', 'estado novo sem olhos');
   must(loadState(fakeStore()) === null, 'sem save devia dar null');
 
-  // Ida e volta da versão 2.
+  // Ida e volta da versão 3.
   const store = fakeStore(), ctx = fakeCtx();
   Object.assign(ctx.state, clone(fresh), {
     coins: 321, tool: 'hand', shovel: 'floor', floor: 9, hold: 'fence', inv: { isca: 3, bicho_sapo: 1, fence: 1 }, room: { bed: { x: 1, z: 1, rot: 1 } },
-    album: { fish_dourado: 2 }, prizes: { x: true }, buff: { correr: 60 }, look: validLook({ eyes: 'gatinho' }),
+    album: { fish_dourado: 2 }, prizes: { x: true }, buff: { correr: 60 }, look: validLook({ eyes: 'gatinho' }), visto: { orange: true, isca: true },
   });
   const c = findCell((x, z) => ctx.world.canPlace(x, z) && !inRing(x, z) && ctx.world.kind(x, z) === 0);
   ctx.world.edit('floor', ...c, [], 11);
   const want = clone(ctx.state);
-  must(createSave(ctx, () => ({ x: 3, z: -4 }), store).saveNow() !== false && store.data[V2], 'não gravou na chave v2');
+  must(createSave(ctx, () => ({ x: 3, z: -4 }), store).saveNow() !== false && store.data[V3], 'não gravou na chave v3');
   const back = loadState(store);
-  if (must(back?.v === 2, 'não carregou o próprio save')) {
+  if (must(back?.v === 3, 'não carregou o próprio save')) {
     for (const k of ['coins', 'tool', 'shovel', 'floor', 'hold', 'inv', 'room', 'album', 'prizes', 'buff', 'look', 'friendship']) must(same(back[k], want[k]), `perdeu ${k}: ${JSON.stringify(back[k])}`);
+    must(same(back.visto, { orange: true, isca: true, bicho_sapo: true, fence: true, fish_dourado: true }), `visto: ${JSON.stringify(back.visto)}`);
     must(same(back.pos, { x: 3, z: -4 }), `posição: ${JSON.stringify(back.pos)}`);
     must(createWorld(MAP, back.world).kind(...c) === 11, 'piso novo não voltou do save', c.join());
   }
-  for (const tool of TOOL_IDS) must(loadState(fakeStore({ [V2]: JSON.stringify({ ...JSON.parse(store.data[V2]), tool, hold: null }) }))?.tool === tool, `perdeu a ferramenta ${tool}`);
+  for (const tool of TOOL_IDS) must(loadState(fakeStore({ [V3]: JSON.stringify({ ...JSON.parse(store.data[V3]), tool, hold: null }) }))?.tool === tool, `perdeu a ferramenta ${tool}`);
   // Dado estragado não derruba nem entra (os avisos no console são esperados).
   console.warn = () => {};
-  const bad = { ...JSON.parse(store.data[V2]), tool: 'raise', shovel: 'x', floor: 99, hold: 'toString', room: { bed: { x: 'a' }, nada: 3 }, album: 'x', prizes: [], buff: { correr: 'x' }, pos: { x: 900, z: 0 } };
-  const fixed = loadState(fakeStore({ [V2]: JSON.stringify(bad) }));
+  const bad = { ...JSON.parse(store.data[V3]), tool: 'raise', shovel: 'x', floor: 99, hold: 'toString', room: { bed: { x: 'a' }, nada: 3 }, album: 'x', visto: { nada: true, pear: 'x', peach: true, toString: true }, prizes: [], buff: { correr: 'x' }, pos: { x: 900, z: 0 } };
+  const fixed = loadState(fakeStore({ [V3]: JSON.stringify(bad) }));
   if (must(fixed, 'campos estragados descartaram o save inteiro')) {
     must(TOOL_IDS.includes(fixed.tool) && ['raise', 'lower', 'floor'].includes(fixed.shovel) && KINDS[fixed.floor] && fixed.hold === null, `campos estragados: ${JSON.stringify([fixed.tool, fixed.shovel, fixed.floor, fixed.hold])}`);
     must(!Object.values(fixed.room).some((m) => !Number.isFinite(m?.x)), `room estragado: ${JSON.stringify(fixed.room)}`);
+    must(fixed.visto.peach && !fixed.visto.nada && !fixed.visto.pear && !Object.hasOwn(fixed.visto, 'toString'), `visto estragado: ${JSON.stringify(fixed.visto)}`);
     must(same(fixed.album, {}) && !fixed.buff.correr && fixed.pos === null, 'album, buff ou pos estragados entraram');
   }
-  for (const text of ['', '{', 'null', '[]', '{"v":2}', '{"v":7}']) must(loadState(fakeStore({ [V2]: text })) === null, `save ilegível aceito: ${text}`);
+  for (const text of ['', '{', 'null', '[]', '{"v":3}', '{"v":2}', '{"v":7}']) must(loadState(fakeStore({ [V3]: text })) === null, `save ilegível aceito: ${text}`);
+
+  checkV2(loadState);
 
   // Migração da versão 1.
   const old = oldSave(), before = JSON.stringify(old), both = fakeStore({ [V1]: before });
   const s = loadState(both);
   must(both.data[V1] === before, 'a migração apagou ou mudou o save antigo');
-  if (must(s?.v === 2, 'não migrou o save da versão 1') && OLD_OFFSET) {
+  if (must(s?.v === 3, 'não migrou o save da versão 1') && OLD_OFFSET) {
     for (const k of ['minutes', 'day', 'coins', 'inv', 'friendship', 'talkedDay', 'goals', 'muted']) must(same(s[k], old[k]), `migração perdeu ${k}: ${JSON.stringify(s[k])}`);
     must(s.stats.frutas === 12, 'migração perdeu os contadores');
     must(Object.entries(old.look).every(([k, v]) => s.look[k] === v) && s.look.eyes === 'redondo', `visual migrado: ${JSON.stringify(s.look)}`);
     must(TOOL_IDS.includes(s.tool), `ferramenta antiga ficou: ${s.tool}`);
-    const dx = OLD_OFFSET.x - 12, dz = OLD_OFFSET.z - 12;
+    const dx = OLD_OFFSET.x - (N - 24) / 2, dz = OLD_OFFSET.z - (N - 24) / 2;
     must(s.pos && Math.abs(s.pos.x - 0.5 - dx) < 1e-6 && Math.abs(s.pos.z - 1.5 - dz) < 1e-6, `posição migrada ${JSON.stringify(s.pos)}, esperado ${0.5 + dx},${1.5 + dz}`);
     const w = createWorld(MAP, s.world), at = (x, z) => [x + OLD_OFFSET.x, z + OLD_OFFSET.z];
     must(w.h(...at(6, 12)) === 2, `chão subido pelo jogador voltou ao nível ${w.h(...at(6, 12))}`, at(6, 12).join());
@@ -1759,16 +1913,20 @@ async function checkSave() {
     for (const o of MAP.objects) if (isBuilding(o.type)) must(w.objectAt(o.cx, o.cz)?.type === o.type, `migração perdeu ${o.type}`);
     must(w.objects.filter((o) => o.type === 'sellbox').length === 1 && w.objects.filter((o) => o.type === 'mailbox').length === 1, 'migração duplicou ou perdeu a caixa');
     must(w.h(toCell(s.pos.x), toCell(s.pos.z)) > 0, 'jogador migrado caiu na água');
+    must(!w.objectAt(...at(18, 15)), 'árvore da 0.2 que não estava no save apareceu');
+    for (const f of FRUTAS) must(w.objects.filter((o) => o.fruta === f).length >= 2, `save da versão 1 sem o pomar (${f})`);
+    for (const id of ['fruit', 'lamp']) must(s.visto[id] === true, `visto sem ${id} depois da migração`);
     for (const [name, p] of Object.entries(MAP.points)) must(w.path(w.spawn.cx, w.spawn.cz, p.cx, p.cz), `ponto ${name} inalcançável depois da migração`);
-    must(loadState(fakeStore({ [V1]: before, [V2]: store.data[V2] }))?.coins === 321, 'com os dois saves, devia valer o v2');
+    must(loadState(fakeStore({ [V1]: before, [V3]: store.data[V3] }))?.coins === 321, 'com os dois saves, devia valer o v3');
   }
   for (const world of [null, {}, { heights: '1', kinds: '0', objects: [] }]) {
     let r;
     try { r = loadState(fakeStore({ [V1]: JSON.stringify({ ...old, world }) })); } catch (e) { r = e; }
-    must(!(r instanceof Error) && (r === null || r.v === 2), `save v1 sem mundo derrubou a carga: ${r}`);
+    must(!(r instanceof Error) && (r === null || r.v === 3), `save v1 sem mundo derrubou a carga: ${r}`);
   }
-  clearSave(both);
-  must(!both.data[V1] && !both.data[V2] && loadState(both) === null, 'recomeçar do zero devia apagar as duas chaves');
+  const all = fakeStore({ [V1]: before, [V2]: JSON.stringify(oldSave2()), [V3]: store.data[V3] });
+  clearSave(all);
+  must(!all.data[V1] && !all.data[V2] && !all.data[V3] && loadState(all) === null, 'recomeçar do zero devia apagar as três chaves');
 }
 
 // ==================== execução ====================

@@ -8,7 +8,8 @@ const LONGE = 18; // m: além disso a criatura fica invisível e parada
 const LIMITE = N / 2 - 2.5; // voadores não passam daqui
 const PATO_Y = WATER_Y - 0.075; // boia com a barriga na água
 const MAX_EXTRAS = 8; // soltas pelo jogador além da população normal
-const AREIA = KINDS.findIndex((k) => k.id === 'areia');
+const AREIAS = new Set(['areia', 'areia_rosa'].map((id) => KINDS.findIndex((k) => k.id === id)));
+const FOLHAS = KINDS.findIndex((k) => k.id === 'folhas'); // chão de bosque, como a grama
 const DIRS = [[0, 1], [1, 0], [-1, 0], [0, -1]];
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -17,13 +18,13 @@ const rand = (a, b) => a + Math.random() * (b - a);
 // quando: 'dia' ou 'noite' (sem o campo: sempre).
 const ESPECIES = {
   pato: { n: 2, jeito: 'nada', area: 'lago' },
-  caranguejo: { n: 2, jeito: 'anda', area: 'areia', vel: 0.7, fuga: 2.8, pausa: [1, 4], arco: 0 },
+  caranguejo: { n: 3, jeito: 'anda', area: 'areia', vel: 0.7, fuga: 2.8, pausa: [1, 4], arco: 0 },
   sapo: { n: 1, jeito: 'anda', area: 'margem', vel: 1.8, fuga: 2.8, pausa: [1.5, 5], arco: 0.35 },
   besouro: { n: 1, jeito: 'anda', area: 'bosque', vel: 0.35, fuga: 0.9, pausa: [1, 4], arco: 0, plano: true },
   caracol: { n: 1, jeito: 'anda', area: 'bosque', vel: 0.11, fuga: 0, pausa: [2, 6], arco: 0, plano: true },
   joaninha: { n: 1, jeito: 'anda', area: 'floral', vel: 0.3, fuga: 2.6, pausa: [1, 4], arco: 0, plano: true, quando: 'dia' },
-  passarinho: { n: 2, jeito: 'ave', area: 'livre', quando: 'dia' },
-  borboleta: { n: 2, jeito: 'voa', area: 'floral', vel: 0.9, fuga: 2.4, alto: 0.9, onda: 0.5, bate: 20, asa: 0.9, quando: 'dia' },
+  passarinho: { n: 3, jeito: 'ave', area: 'livre', quando: 'dia' },
+  borboleta: { n: 3, jeito: 'voa', area: 'floral', vel: 0.9, fuga: 2.4, alto: 0.9, onda: 0.5, bate: 20, asa: 0.9, quando: 'dia' },
   borboleta_azul: { n: 1, jeito: 'voa', area: 'floral', vel: 1.1, fuga: 2.7, alto: 1.05, onda: 0.6, bate: 16, asa: 1, quando: 'dia' },
   abelha: { n: 1, jeito: 'voa', area: 'floral', vel: 1.2, fuga: 2.3, alto: 0.8, onda: 0.3, bate: 70, asa: 0.45, quando: 'dia' },
   libelula: { n: 1, jeito: 'voa', area: 'agua', vel: 2, fuga: 3, alto: 0.75, onda: 0, bate: 55, asa: 0.3 },
@@ -158,8 +159,8 @@ export function createCritters(ctx) {
         if (world.h(x, z) > 0) {
           if (!chao(x, z)) continue;
           const piso = world.kind(x, z);
-          if (piso === AREIA) poeNaArea(areas.areia, k);
-          else if (isGrass(piso)) {
+          if (AREIAS.has(piso)) poeNaArea(areas.areia, k);
+          else if (isGrass(piso) || piso === FOLHAS) {
             if (!world.objectAt(x, z)) poeNaArea(areas.livre, k);
             if (arvores[k] >= 3) poeNaArea(areas.bosque, k);
           }

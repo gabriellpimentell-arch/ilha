@@ -12,6 +12,7 @@ export const LETTERS = {
   '.': [0, 1],
   a: [1, 1], g: [1, 0], c: [1, 2], k: [1, 3], m: [1, 4], f: [1, 5], s: [1, 6],
   p: [1, 7], t: [1, 8], d: [1, 9], l: [1, 10], r: [1, 11],
+  x: [1, 12], o: [1, 13], z: [1, 14], w: [1, 15], y: [1, 16], i: [1, 17], e: [1, 18], b: [1, 19],
   G: [2, 0], C: [2, 2], K: [2, 3], M: [2, 4], F: [2, 5], P: [2, 7],
   H: [3, 0], N: [3, 4],
 };
@@ -20,6 +21,9 @@ const BLOCKING = new Set([...Object.keys(BUILDINGS), 'tree', 'sapling', 'rock', 
   'fence', 'bench', 'bush', 'palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate']);
 const TYPES = new Set([...BLOCKING, 'sprout', 'shell', 'flower_red', 'flower_yellow', 'flower_blue',
   'flower_pink', 'flower_white', 'flower_purple']);
+
+/** Frutas possíveis no campo `fruta` de uma árvore; sem o campo, a árvore é de maçã. */
+export const FRUTAS = ['orange', 'pear', 'cherry', 'peach', 'banana'];
 
 const isInt = Number.isInteger;
 
@@ -133,6 +137,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
     const cells = cellsOf(data);
     if (cells.some((k) => grid[k])) return null;
 
+    if (data.type !== 'tree' || !FRUTAS.includes(data.fruta)) delete data.fruta;
     data.rot = isInt(data.rot) ? ((data.rot % 4) + 4) % 4 : 0;
     if (data.type === 'tree') {
       data.stage = isInt(data.stage) ? Math.min(2, Math.max(0, data.stage)) : 2;

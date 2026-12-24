@@ -1,17 +1,92 @@
-// Mapa inicial 48x48 (linha = cz, coluna = cx; o sul, embaixo, é o lado da câmera).
+// Mapa inicial 64x64 (linha = cz, coluna = cx; o sul, embaixo, é o lado da câmera).
 //
-//   bosque | lago | campo florido     A ilha antiga (oeste) está inteira em OLD_OFFSET. Da pracinha sai a
-//   -------+------+--------------     estrada que passa pela norte-sul (cx 20-21) e entra na praça da vila,
-//   sua    |  vila (prefeitura,       bem na linha do chafariz. Os becos dos lados da prefeitura levam ao
-//   casa   |  lojas e praça)          lago e ao campo florido; a avenida (cx 33-34) desce até a praia do sul.
-//   -------+---------------------     O píer sai da praia de casa e chega a uma ilhota.
-//   píer   |  bairro e praia
+//   bosque =ponte=  pomar             A ilha da 0.6 (48x48) está inteira em OFFSET_V2, com as mesmas construções
+//   -------+ lago +----------+        e caminhos; a da 0.2, em OLD_OFFSET. Em volta, a terra da 0.7: o pomar ao
+//   jardim | vila (prefeitura, | orla norte (alameda de cascalho), a orla leste (trilha de seixos, praia e píer),
+//   e casa | lojas e praça)    | leste a praia do sul mais larga e o jardim do oeste, que desce pelos pisantes
+//   -------+-------------------+      até a praia rosa. Dá para dar a volta: vila, pomar, ponte, bosque e casa.
+//   praia  | bairro e
+//   rosa   | praia do sul
 //
 // Letras (nível 1 minúscula, 2 maiúscula): . água | a areia | g/G grama | c/C terra batida | k/K grama clara
 // m/M grama da mata | f/F florida | s dourada | p/P pedra | t tijolinho | d deque | l lajota | r terra fofa
+// x cascalho | o seixos | z mosaico | w rodelas de tronco | y taco | i pisantes | e folhas secas | b areia rosa
 // nível 3: H grama, N grama da mata
 
 const rows = [
+  '................................................................', // 0
+  '................................................................', // 1
+  '............................................aaa.................', // 2
+  '....................................aaaaaaaaaaaaaaa.............', // 3
+  '..................................aaagggggggggggkkg.............', // 4
+  '.................................aaagfffggggggggggggg...........', // 5
+  '.................................aggfffffgggggggggggga..........', // 6
+  '.................................agggffxxxxxxxxxxxxxxg..........', // 7
+  '................................aggxxxxxxxxxxxxxxxxxxx..........', // 8
+  '...................aaaaaa...addddxxxxxxxxgggfxxffffxxoo.........', // 9
+  '.............a..aaaammmeaaaawddddxxxxgggggggfxxffffgxooa........', // 10
+  '...........aamaaaaaammeeeemmww....ggmmmmmmmmmxxffffkkoooa.......', // 11
+  '...........ammaeeeeemmmeemmmww....mm.........xxkfffkkkooa.......', // 12
+  '..........aaeeMNMMmmmmmmmmmmww...mdddd.......xxfFFFFkkooaa......', // 13
+  '..........aeeeNNNMMmeemmmmmmww..mkkkk.......kxxfFFFFfkoofa......', // 14
+  '..........aeeeMMMMMmeeemmmmmwwcccccccckkkkkkkxxffFFFfkoofa......', // 15
+  '..........aeeeMMMMmmffmmmmmmwwcccccccckkkkkkkccfffffkkoofa......', // 16
+  '..........aeeammmmmfffcccmccccckkkkkppkkkkkkkppfffffkoooaa......', // 17
+  '...........aaaammmmfffccccccccckkkkkppkkkkkkkppkffkkkooo........', // 18
+  '..............ammmmmmmmmccckkcckkkkkppkkkkkkkppkkkkkkooa........', // 19
+  '..........aaaaagggggggGGGGkkkcckkkkkppkkkkkkkppkkkkkkooa........', // 20
+  '..........agggggggggggGHHGGkkcckkkkkppkkkkkkkppkkkkkoooa........', // 21
+  '.........aafffggggggggGHHGGgpppppppptttllllltttppppppooaa.......', // 22
+  '.........affffggggggggGGCGGgppppppppplllllllllpppppppoaaa.......', // 23
+  '.........agfffgggggggggGCGggcckkkkkktllllllllltkkkkkooaaaa......', // 24
+  '.........aggggggggcgggggcgggcckkkkkktllzzzzzlltkkkkkooaaaa..dd..', // 25
+  '.........aggggggggcgggggcccccckkkkkktllzzzzzlltkkkkkooaaaa..dd..', // 26
+  '.........aggggggggccccccccccccpppppptllzzzzzlltppppppppaaddddd..', // 27
+  '........agggiiiiiccccgggggggccpppppptllzzzzzlltppppppppaaddddd..', // 28
+  '........aagigggggccccgggggggcckkkkkktllzzzzzlltkkkkkkkaaaaa.dd..', // 29
+  '.........aiiiggggccccgg..gggcckkkkkktttttttttttkkkkkkkaaaaa.dd..', // 30
+  '.........aiiggggggccggg..gggcckkkkkkrrrrppppgkkkkkkkkkyyyaa.....', // 31
+  '.........aiiggagggccgggggggacckkkkkkssssppppgggppppkkkyyya......', // 32
+  '.........aiiaaaaaaccaaaaaaa.cckkkkkkrrrrppppgggppppkkkyyya......', // 33
+  '.........biibaaaaaaaaaaaaa..pppppppppppppppppppppppppkkaaa......', // 34
+  '........bbbbbbbaaaaaaaa.....pppppppppppppppppppppppppkkkaa......', // 35
+  '.......bbbbbbbb...dd........ccggggggffffgccgggssssggkkkkaaa.....', // 36
+  '........bbbbbb....dd........ccggggggfffffccggssssssgkkkkaaa.....', // 37
+  '........bbbbbb....dd........ccggggggffffgccggssssssskaaaaa......', // 38
+  '.........bbbbb..dddddd......ccggggggffffgccggssssssskaaaaa......', // 39
+  '..........bbb...dddddd......ccggccgggcccgccggsssssskkaaaa.......', // 40
+  '..................dd........cccccccccccccccccccccakkka..........', // 41
+  '..................dd........aaaccccccccccccccccccakkaa..........', // 42
+  '..................dd...........aaaaagggaaccaaaaaaakga...........', // 43
+  '................aaddaa..........aaaaKKKKaccaassaaaaa............', // 44
+  '...............aaaaaaaa.........aaaaKKKKaaaaassaa...............', // 45
+  '...............aaaaaaaaa.........aaaaaaaaaaaaaaaa...............', // 46
+  '................aaaaaaa..........aaaaaaaaaaaaaaaa...............', // 47
+  '.................aaaaa.............aaaaaaaaaaaaa................', // 48
+  '.....................................aaaaaaaaa..................', // 49
+  '.......................................aaaa.....................', // 50
+  '................................................................', // 51
+  '................................................................', // 52
+  '................................................................', // 53
+  '................................................................', // 54
+  '................................................................', // 55
+  '................................................................', // 56
+  '................................................................', // 57
+  '................................................................', // 58
+  '................................................................', // 59
+  '................................................................', // 60
+  '................................................................', // 61
+  '................................................................', // 62
+  '................................................................', // 63
+];
+
+/** Onde a ilha da 0.6 (48x48) caiu na grade nova. */
+export const OFFSET_V2 = { x: 8, z: 8 };
+/** Onde a grade 24x24 (versão 0.2) caiu na nova: ela estava em {0, 8} dentro da 0.6. */
+export const OLD_OFFSET = { x: 8, z: 16 };
+
+/** Terreno original da versão 0.6: a migração do save compara com ele para achar o que o jogador mudou. */
+export const V2_ROWS = [
   '................................................', // 0
   '................................................', // 1
   '................................................', // 2
@@ -62,10 +137,7 @@ const rows = [
   '................................................', // 47
 ];
 
-/** Onde a grade antiga 24x24 (versão 0.2) caiu na nova. */
-export const OLD_OFFSET = { x: 0, z: 8 };
-
-/** Terreno original da versão 0.2: a migração do save compara com ele para achar o que o jogador mudou. */
+/** O mesmo para a versão 0.2. */
 export const OLD_ROWS = [
   '........................', // 0
   '........................', // 1
@@ -97,7 +169,7 @@ export const OLD_ROWS = [
 const many = (type, cells, extra) => cells.map(([cx, cz, rot = 0]) => ({ type, cx, cz, rot, ...extra }));
 const GROWN = { stage: 2, fruit: 3 }, OPEN = { stage: 1 };
 
-/** Objetos da ilha antiga, nas coordenadas ANTIGAS. */
+/** Objetos da ilha da 0.2, nas coordenadas dela (24x24). */
 export const OLD_OBJECTS = [
   ...many('house', [[8, 5]]),
   ...many('mailbox', [[8, 9]]),
@@ -117,8 +189,8 @@ export const OLD_OBJECTS = [
   ...many('shell', [[5, 17], [8, 19, 1], [13, 18, 2], [16, 17, 3]]),
 ];
 
-/** Objetos das áreas novas. */
-export const NEW_OBJECTS = [
+/** O que a versão 0.3 somou, nas coordenadas da 0.6 (48x48). */
+export const V2_OBJECTS = [
   // Vila: prefeitura ao norte, chafariz no centro, lojas em volta, todas de frente para o sul
   ...many('townhall', [[30, 9]]),
   ...many('fountain', [[32, 18]]),
@@ -172,40 +244,101 @@ export const NEW_OBJECTS = [
   ...many('flower_red', [[43, 9, 3], [31, 8, 1]], OPEN),
 ];
 
+/** O que a versão 0.7 somou, nas coordenadas atuais. */
+export const V3_OBJECTS = [
+  // Pomar: a alameda de cascalho passa no meio; banco entre as árvores, de frente para o cruzamento
+  ...many('tree', [[35, 6, 1], [37, 4, 2]], { ...GROWN, fruta: 'banana' }),
+  ...many('tree', [[39, 6], [41, 4, 3]], { ...GROWN, fruta: 'orange' }),
+  ...many('tree', [[43, 5, 1]], GROWN),
+  ...many('tree', [[47, 4, 2], [48, 10, 1], [51, 10]], { ...GROWN, fruta: 'cherry' }),
+  ...many('tree', [[49, 5], [51, 5, 3]], { ...GROWN, fruta: 'pear' }),
+  ...many('tree', [[39, 10, 2], [42, 10]], { ...GROWN, fruta: 'peach' }),
+  ...many('fence_white', [[36, 11], [38, 11], [43, 11], [44, 11]]),
+  ...many('bench', [[45, 6]]),
+  ...many('lamp', [[33, 7], [44, 9], [53, 6]]),
+  ...many('crate', [[46, 6], [37, 10]]),
+  ...many('barrel', [[47, 6]]),
+  ...many('sign', [[47, 12]]),
+  ...many('flower_white', [[37, 6, 1], [49, 12, 2]], OPEN),
+  ...many('flower_yellow', [[45, 4], [41, 6, 3]], OPEN),
+  ...many('flower_pink', [[52, 13]], OPEN),
+
+  // Orla leste: trilha de seixos, praia, mesinha de taco e píer
+  ...many('palm', [[56, 11, 1], [55, 22, 2], [57, 31], [55, 36, 3], [53, 41, 1]]),
+  ...many('parasol', [[56, 25], [55, 32], [55, 39]]),
+  ...many('bench', [[56, 15, 1], [54, 31], [60, 30, 1]]),
+  ...many('lamp', [[52, 17], [54, 26], [60, 25], [53, 33]]),
+  ...many('rock', [[55, 19, 1], [56, 36, 2]]),
+  ...many('barrel', [[61, 25]]),
+  ...many('crate', [[56, 33]]),
+  ...many('bush', [[52, 29], [51, 37]]),
+  ...many('flower_white', [[52, 32, 1], [53, 37]], OPEN),
+  ...many('flower_red', [[52, 15, 1], [51, 30, 2]], OPEN),
+  ...many('flower_pink', [[53, 31, 2], [51, 42]], OPEN),
+
+  // Praia do sul: mais larga
+  ...many('palm', [[35, 48, 2], [46, 47]]),
+  ...many('parasol', [[42, 47]]),
+  ...many('barrel', [[38, 47]]),
+  ...many('rock', [[41, 49]]),
+
+  // Jardim do oeste e praia rosa
+  ...many('tree', [[12, 25, 1]], { ...GROWN, fruta: 'cherry' }),
+  ...many('bench', [[10, 26, 3], [13, 35]]),
+  ...many('lamp', [[9, 30]]),
+  ...many('bush', [[12, 21, 1]]),
+  ...many('rock', [[9, 38, 1]]),
+  ...many('palm', [[8, 36, 1], [13, 38, 2]]),
+  ...many('parasol', [[11, 38]]),
+  ...many('flower_pink', [[11, 23], [12, 32, 2]], OPEN),
+  ...many('flower_white', [[10, 24, 1], [13, 23]], OPEN),
+
+  // Bosque: a clareira de folhas secas e a ponte para o pomar
+  ...many('pine', [[13, 12, 1], [21, 10, 2], [12, 17]]),
+  ...many('bench', [[12, 15, 3]]),
+  ...many('lamp', [[27, 10], [34, 11]]),
+  ...many('bush', [[27, 13, 1]]),
+  ...many('flower_red', [[18, 13], [17, 16, 1]], OPEN),
+];
+
+const shift = (list, by) => list.map((o) => ({ ...o, cx: o.cx + by.x, cz: o.cz + by.z }));
+
 export const MAP = {
   rows,
-  objects: [
-    ...OLD_OBJECTS.map((o) => ({ ...o, cx: o.cx + OLD_OFFSET.x, cz: o.cz + OLD_OFFSET.z })),
-    ...NEW_OBJECTS,
-  ],
-  spawn: { cx: 10, cz: 18 },
+  objects: [...shift(OLD_OBJECTS, OLD_OFFSET), ...shift(V2_OBJECTS, OFFSET_V2), ...V3_OBJECTS],
+  spawn: { cx: 18, cz: 26 },
   points: {
     // Ilha antiga
-    praia: { cx: 10, cz: 26 },
-    jardim: { cx: 7, cz: 20 },
-    praca: { cx: 11, cz: 21 },
-    mirante: { cx: 16, cz: 14 },
-    casaCoelho: { cx: 6, cz: 16 },
-    casaRaposa: { cx: 18, cz: 18 },
+    praia: { cx: 18, cz: 34 },
+    jardim: { cx: 15, cz: 28 },
+    praca: { cx: 19, cz: 29 },
+    mirante: { cx: 24, cz: 22 },
+    casaCoelho: { cx: 14, cz: 24 },
+    casaRaposa: { cx: 26, cz: 26 },
     // Vila (nas lojas: ao lado da célula de uso, para não tapar)
-    vila: { cx: 31, cz: 21 },
-    prefeitura: { cx: 34, cz: 14 },
-    farmacia: { cx: 26, cz: 14 },
-    floricultura: { cx: 42, cz: 14 },
-    hortifruti: { cx: 25, cz: 26 },
-    pesca: { cx: 42, cz: 24 },
-    lanches: { cx: 42, cz: 19 },
+    vila: { cx: 39, cz: 29 },
+    prefeitura: { cx: 42, cz: 22 },
+    farmacia: { cx: 34, cz: 22 },
+    floricultura: { cx: 50, cz: 22 },
+    hortifruti: { cx: 33, cz: 34 },
+    pesca: { cx: 50, cz: 32 },
+    lanches: { cx: 50, cz: 27 },
     // Passeios
-    pier: { cx: 12, cz: 32 },
-    bosque: { cx: 12, cz: 8 },
-    lago: { cx: 28, cz: 5 },
+    pier: { cx: 20, cz: 40 },
+    bosque: { cx: 20, cz: 16 },
+    lago: { cx: 36, cz: 13 },
     // Cantinho de cada vizinho
-    casaCapivara: { cx: 32, cz: 33 },
-    casaGato: { cx: 12, cz: 26 },
-    casaCoruja: { cx: 17, cz: 9 },
-    casaOvelha: { cx: 39, cz: 8 },
-    casaPorco: { cx: 29, cz: 24 },
-    casaUrso: { cx: 39, cz: 34 },
-    casaCachorra: { cx: 26, cz: 34 },
+    casaCapivara: { cx: 40, cz: 41 },
+    casaGato: { cx: 20, cz: 34 },
+    casaCoruja: { cx: 25, cz: 17 },
+    casaOvelha: { cx: 47, cz: 16 },
+    casaPorco: { cx: 37, cz: 32 },
+    casaUrso: { cx: 47, cz: 42 },
+    casaCachorra: { cx: 34, cz: 42 },
+    // Terra da 0.7
+    pomar: { cx: 45, cz: 8 },
+    praiaLeste: { cx: 55, cz: 34 },
+    pierLeste: { cx: 59, cz: 28 },
+    praiaRosa: { cx: 11, cz: 36 },
   },
 };
