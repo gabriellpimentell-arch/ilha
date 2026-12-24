@@ -1,5 +1,6 @@
 // Progresso dos objetivos: ouve os eventos, conta, premia e grava em state.goals.
 // state.goals = { [id]: { v: contagem, ok: feito, ids?: [valores distintos já vistos] } }
+import { KINDS } from './core.js';
 import { GOALS } from './data/goals.js';
 
 /** Lê 'a.b' de um objeto sem quebrar se faltar algo no caminho. */
@@ -77,6 +78,8 @@ export function createProgress(ctx) {
   for (const evento of new Set(GOALS.map((g) => g.evento))) {
     const doEvento = GOALS.filter((g) => g.evento === evento);
     ctx.events.on(evento, (dados) => {
+      // O aviso do terreno não diz qual piso ficou: olha no mundo.
+      if (evento === 'terrain') dados = { piso: KINDS[ctx.world?.kind?.(dados.cx, dados.cz)]?.id, ...dados };
       for (const goal of doEvento) contar(goal, dados);
       premiar();
     });

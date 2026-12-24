@@ -1,7 +1,7 @@
 // Regras do jogo: tempo, plantas, coleta, inventário, moedas, amizade, efeitos, álbum e sorteio de peixes.
 // Lógica pura, sem THREE nem DOM (roda em Node com um mundo falso).
 import { N, KINDS, cellX, cellZ, clamp, isGrass } from './core.js';
-import { ITEMS, PRIZES } from './data/items.js';
+import { ITEMS, PRIZES, TIPOS } from './data/items.js';
 
 /** Todos os números das regras ficam aqui. */
 export const RULES = {
@@ -47,6 +47,20 @@ const isAdult = (obj) => stageOf(obj) >= adultStage(obj.type);
 const holdable = (item) => !!(item?.planta || item?.coloca);
 const inAlbum = (item) => item?.tipo === 'peixe' || item?.tipo === 'bicho';
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+
+// Árvore de fruta: item que ela dá -> semente. Árvore sem `fruta`, ou com uma que não existe, é macieira.
+const TREE_SEEDS = new Map(Object.keys(ITEMS).filter((id) => ITEMS[id].planta === 'tree').map((id) => [ITEMS[id].fruta ?? 'fruit', id]));
+/** Item que a árvore dá. */
+export const fruitOf = (obj) => (TREE_SEEDS.has(obj?.fruta) ? obj.fruta : 'fruit');
+/** Semente que faz nascer esta planta, ou undefined. */
+export const seedOf = (obj) => (obj.type === 'tree' ? TREE_SEEDS.get(fruitOf(obj)) : Object.keys(ITEMS).find((id) => ITEMS[id].planta === obj.type));
+/** Nome da planta: 'laranjeira', 'flor vermelha'. */
+export const plantName = (obj) => ITEMS[seedOf(obj)]?.nasce ?? 'planta';
+/** '1 laranja', '3 laranjas' (n = 0 dá só o plural). */
+export function fruitText(id, n) {
+  const nome = ITEMS[id].nome.toLowerCase();
+  return n === 1 ? `1 ${nome}` : `${n ? `${n} ` : ''}${nome}s`;
+}
 /** A hora h está em [ini, fim)? O intervalo pode virar a meia-noite. */
 const inHours = (range, h) => !range || (range[0] <= range[1] ? h >= range[0] && h < range[1] : h >= range[0] || h < range[1]);
 const itemDef = (id) => (Object.hasOwn(ITEMS, id) ? ITEMS[id] : null);
@@ -82,6 +96,11 @@ export function createSystems(ctx) {
     else state.buff[k] = Math.min(state.buff[k], RULES.maxBuff);
   }
 
+  // O que já passou pela mochila (save antigo começa com o que há nela e no álbum).
+  if (!isObj(state.visto)) state.visto = {};
+  for (const id of Object.keys(state.visto)) if (!itemDef(id) || state.visto[id] !== true) delete state.visto[id];
+  for (const id of [...Object.keys(state.inv), ...Object.keys(state.album)]) if (itemDef(id)) state.visto[id] = true;
+
   // ---------- contadores ----------
   const count = (key, n = 1) => { state.stats[key] = int(state.stats[key]) + n; };
   events.on('plant', ({ obj }) => { if (isPlant(obj?.type)) count('plantadas'); });
@@ -94,11 +113,12 @@ export function createSystems(ctx) {
   events.on('gift', () => count('presentes'));
 
   // ---------- inventário, moedas e amizade ----------
-  /** Dá n itens; devolve quantos entraram. */
+  /** Dá n itens; devolve quantos entraram. Todo item entra por aqui: é o que preenche o catálogo. */
   function addItem(id, n = 1) {
     const qtd = int(n);
     if (qtd <= 0 || !itemDef(id)) return 0;
     state.inv[id] = Math.max(0, int(state.inv[id])) + qtd;
+    (state.visto ??= {})[id] = true;
     events.emit('item', { id, qtd });
     return qtd;
   }
@@ -232,6 +252,9 @@ export function createSystems(ctx) {
   }
 
   const album = () => Object.keys(ITEMS).filter((id) => inAlbum(ITEMS[id])).map((id) => ({ id, vezes: int(state.album[id]) }));
+  /** Todos os itens do jogo, em ordem de tipo: [{ id, visto }]. */
+  const catalog = () => TIPOS.flatMap((tipo) => Object.keys(ITEMS).filter((id) => ITEMS[id].tipo === tipo))
+    .map((id) => ({ id, visto: state.visto?.[id] === true }));
   /** Quantas espécies diferentes já foram pegas. */
   const species = () => Object.keys(state.album).length;
 
@@ -287,7 +310,11 @@ export function createSystems(ctx) {
 
     const data = { type, cx, cz, rot: 0, day: state.day };
     if (grows) Object.assign(data, { stage: 0, watered: false });
-    if (type === 'tree') data.fruit = 0;
+    if (type === 'tree') {
+      data.fruit = 0;
+      const fruta = fruitOf(item);
+      if (fruta !== 'fruit') data.fruta = fruta; // macieira fica sem o campo, como sempre
+    }
     const obj = world.add(data) ?? data;
     events.emit('plant', { obj });
     return { ok: true, reason: '', obj };
@@ -314,17 +341,18 @@ export function createSystems(ctx) {
       toast('Ainda está crescendo.');
       return 0;
     }
+    const fruta = fruitOf(obj);
     const n = clamp(int(obj.fruit), 0, RULES.maxFruit);
     if (n === 0) {
-      toast('Sem frutas hoje.');
+      toast(`Sem ${fruitText(fruta, 0)} hoje.`);
       return 0;
     }
     obj.fruit = 0;
     world.change(obj);
-    events.emit('shake', { obj });
-    gather('fruit', n, obj.cx, obj.cz, 1.1);
+    events.emit('shake', { obj, fruta });
+    gather(fruta, n, obj.cx, obj.cz, 1.1);
     count('frutas', n);
-    toast(n === 1 ? '+1 fruta' : `+${n} frutas`);
+    toast(`+${fruitText(fruta, n)}`);
     return n;
   }
 
@@ -347,7 +375,7 @@ export function createSystems(ctx) {
     if (isFlower(obj.type)) {
       world.remove(obj.id);
       gather('flower', 1, obj.cx, obj.cz);
-      const seed = Object.keys(ITEMS).find((id) => ITEMS[id].planta === obj.type);
+      const seed = seedOf(obj);
       const gotSeed = seed && Math.random() < RULES.seedChance && gather(seed, 1, obj.cx, obj.cz) > 0;
       toast(gotSeed ? '+1 flor e +1 semente' : '+1 flor');
       return true;
@@ -367,15 +395,15 @@ export function createSystems(ctx) {
     if (!obj) return false;
     if (isFlower(obj.type) && isAdult(obj)) return collect(obj);
     if (!isPlant(obj.type) && !UPROOT.includes(obj.type)) return false;
-    const seed = Object.keys(ITEMS).find((id) => ITEMS[id].planta === obj.type);
+    const seed = isPlant(obj.type) ? seedOf(obj) : null, fruta = fruitOf(obj);
     const fruit = obj.type === 'tree' && isAdult(obj) ? clamp(int(obj.fruit), 0, RULES.maxFruit) : 0;
     world.remove(obj.id);
     if (fruit) {
-      gather('fruit', fruit, obj.cx, obj.cz, 1.1);
+      gather(fruta, fruit, obj.cx, obj.cz, 1.1);
       count('frutas', fruit);
     }
     if (seed) gather(seed, 1, obj.cx, obj.cz);
-    toast(seed ? 'Arrancou e guardou a semente' : 'Espaço livre!');
+    toast(seed ? `Guardou ${fruit ? `${fruitText(fruta, fruit)} e ` : ''}1 semente de ${plantName(obj)}` : 'Espaço livre!');
     return true;
   }
 
@@ -502,6 +530,6 @@ export function createSystems(ctx) {
   return {
     update, hour, clock, isNight, addFriend, water, plant, sleep,
     collect, uproot, shakeTree, addItem, takeItem, addCoins,
-    buff, useItem, addCatch, album, species, claimPrizes, pickFish,
+    buff, useItem, addCatch, album, catalog, species, claimPrizes, pickFish,
   };
 }

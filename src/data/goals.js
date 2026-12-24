@@ -2,8 +2,11 @@
 // filtro: { caminho: valor } ou { caminho: [valores aceitos] }; o caminho pode ter ponto ('obj.type').
 // distinto (opcional): caminho do campo que não pode repetir (ex.: vizinhos diferentes).
 // dica: cita o botão da tela e a tecla entre parênteses, para servir no celular e no computador.
+// Dados dos eventos: 'shake' traz `fruta` (o item que caiu); 'terrain' ganha `piso` (id em KINDS) no progress.js.
 // Os ids ficam nos saves: não mude nem reaproveite.
 const PLANTAS = ['tree', 'flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
+const FRUTAS_NOVAS = ['orange', 'pear', 'cherry', 'peach', 'banana'];
+const PISOS_NOVOS = ['cascalho', 'seixos', 'mosaico', 'rodelas', 'parquet', 'pisantes', 'folhas', 'areia_rosa'];
 const LOJAS_VILA = ['farmacia', 'floricultura', 'hortifruti', 'pesca', 'lanches'];
 
 export const GOALS = [
@@ -146,5 +149,26 @@ export const GOALS = [
     dica: 'Valem peixes e bichinhos. Veja a coleção (B) e busque os prêmios na prefeitura.',
     evento: 'catch', filtro: { tipo: ['peixe', 'bicho'] }, distinto: 'id', alvo: 5,
     premio: { coins: 150, inv: { bouquet: 1 } },
+  },
+  {
+    id: 'tres_frutas',
+    titulo: 'Colha 3 tipos de fruta',
+    dica: 'Passeie pelo pomar. De frente para árvores diferentes, toque em Agir (E).',
+    evento: 'shake', distinto: 'fruta', alvo: 3,
+    premio: { inv: { seed_cherry: 1 } }, // semente para o próximo objetivo
+  },
+  {
+    id: 'plantar_pomar',
+    titulo: 'Comece o seu pomar',
+    dica: 'Plante uma cerejeira, laranjeira ou outra fruta nova na grama. O hortifruti vende as sementes.',
+    evento: 'plant', filtro: { 'obj.type': 'tree', 'obj.fruta': FRUTAS_NOVAS }, alvo: 1,
+    premio: { coins: 80, inv: { med_adubo: 2 } },
+  },
+  {
+    id: 'piso_novo',
+    titulo: 'Faça um caminho caprichado',
+    dica: 'Com a pá (2), escolha Piso (C) e use Seixos, Mosaico ou Rodelas de tronco em 4 lugares.',
+    evento: 'terrain', filtro: { op: 'floor', piso: PISOS_NOVOS }, alvo: 4,
+    premio: { coins: 120, inv: { flowerpot: 2 } },
   },
 ];

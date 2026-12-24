@@ -5,6 +5,7 @@ import { cellX, cellZ, isGrass, pick, toCell, WATER_Y } from './core.js';
 import { curve } from './material.js';
 import { ITEMS, SHOPS } from './data/items.js';
 import { isBuilding } from './data/buildings.js';
+import { plantName } from './systems.js';
 import { getDialogue } from './data/dialogues.js';
 
 const NPC_REACH = 1.7;     // m
@@ -89,7 +90,7 @@ export function createInteract(ctx) {
     const x = cellX(o.cx), z = cellZ(o.cz);
     if (Math.abs(world.topY(o.cx, o.cz) - player.pos.y) > 0.8) return;
     const add = (label, run) => consider(x, z, OBJ_REACH, label, run);
-    if (o.type === 'tree') { if (o.stage === 2) add('Sacudir', () => shakeTree(o)); }
+    if (o.type === 'tree') { if (o.stage === 2) add(`Sacudir ${plantName(o)}`, () => shakeTree(o)); }
     else if (isFlower(o)) { if (o.stage !== 0) add('Colher', () => collect(o)); }
     else if (o.type === 'shell') add('Pegar concha', () => collect(o));
     else if (o.type === 'fence' || o.type === 'fence_white') add('Guardar cerca', () => collect(o));
@@ -415,7 +416,7 @@ export function createInteract(ctx) {
     if (state.tool === 'net') return 'Capturar';
     if (state.tool === 'rod') return 'Pescar';
     const id = held();
-    if (id) return ITEMS[id].planta ? 'Plantar' : 'Colocar';
+    if (id) return ITEMS[id].planta ? `Plantar ${ITEMS[id].nasce}` : `Colocar ${ITEMS[id].nome.toLowerCase()}`;
     return plan()?.label ?? '';
   }
 
