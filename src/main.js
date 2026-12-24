@@ -1,7 +1,8 @@
 // Início do jogo: monta o ctx, liga teclado/tela e roda o laço principal.
 // Com ?teste na URL: pula o menu (a não ser com &menu), painel de FPS, window.__jogo (ctx) e window.__passo(segundos).
 import * as THREE from 'three';
-import { cellX, cellZ, makeEvents } from './core.js';
+import { cellX, cellZ, clamp, makeEvents } from './core.js';
+import { frontOf, yawOf } from './data/buildings.js';
 import { curveUniform } from './material.js';
 import { loadAssets } from './assets.js';
 import { MAP } from './data/map.js';
@@ -48,6 +49,10 @@ const MOVE = {
   KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0],
 };
 
+const GIRA = { KeyQ: -1, KeyE: 1 }, GIRA_VEL = 2.3, FOLGA = 8; // girar a câmera: rad/s das teclas; px até o arrasto valer (abaixo disso é toque)
+/** rad por px arrastado: quase a largura da tela dá meia volta. */
+const porPx = () => Math.PI / clamp(ctx.device.w * 0.9, 340, 1000);
+
 const $ = (id) => document.getElementById(id);
 let ctx = null;
 let running = false;
@@ -55,6 +60,7 @@ let manual = false; // __passo está no comando
 let stage = 'jogo'; // 'menu' (ilha viva, tempo parado), 'chegando' (a câmera desce até o jogador) ou 'jogo'
 let graphics = null;
 let menu = null;
+let moradores = []; // jogador, vizinhos, bichos e efeitos deles na cena de fora
 
 // ---------- erros ----------
 function showError(e) {
@@ -131,7 +137,7 @@ async function start() {
   ctx = {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(35, 1, 0.5, 150), renderer, assets,
     state, events: makeEvents(), mode: 'fora', input: { x: 0, z: 0, run: false, use: false },
-    switching: false, enterHouse, enterRoom, leaveHouse, goHome, toMenu, newGame, save: null,
+    switching: false, enterHouse, enterRoom, leaveHouse, goHome, toMenu, newGame, pertoDaPlaca, save: null,
   };
   ctx.options = createOptions(ctx);
   ctx.device = createDevice(ctx);
@@ -151,6 +157,7 @@ async function start() {
   ctx.systems = createSystems(ctx);
   ctx.audio = createAudio(ctx);
   ctx.ui = createUI(ctx);
+  const fixos = new Set(ctx.scene.children); // o que vem depois disto é gente e bicho: some no modo edição
   ctx.player = createPlayer(ctx);
   if (!ctx.player.group.parent) ctx.scene.add(ctx.player.group);
   ctx.cam = createCam(ctx);
@@ -164,6 +171,7 @@ async function start() {
   ctx.interior = ctx.home; // a sala em que o jogador está (ou esteve por último)
   ctx.bag = createBag(ctx);
   ctx.fishing = createFishing(ctx);
+  moradores = ctx.scene.children.filter((o) => !fixos.has(o) && !o.isLight);
   ctx.deserto = createDesert(ctx); // sala aberta do outro lado do portal
   ctx.combate = createCombate(ctx);
   ctx.interact = createInteract(ctx);
@@ -178,6 +186,7 @@ async function start() {
   let tipo = ctx.device.tipo;
   ctx.device.on((d) => { if (d.tipo !== tipo) { tipo = d.tipo; graphics.set(ctx.options.get('graficos')); } });
   addCullMargin(ctx.scene);
+  for (const n of ['terrain', 'object:add', 'object:remove', 'object:change']) ctx.events.on(n, mudou);
   bindInput();
   hasGame = !!saved;
   menu = createMenu(ctx, { temJogo: () => hasGame, continuar: play, novo: newGame });
@@ -231,10 +240,11 @@ function hideUI() {
 
 /** Salva e volta ao menu principal. */
 async function toMenu() {
-  if (stage !== 'jogo' || ctx.switching) return;
+  if (stage !== 'jogo' || ctx.switching || ctx.editor.ativo) return;
   await transition(() => {
-    const p = savedPos(), inside = ctx.mode === 'dentro';
-    setMode('fora', p.x, p.z, inside ? 0 : ctx.player.rot); // também levanta do banco e recolhe a vara
+    const inside = ctx.mode === 'dentro';
+    if (inside) sai();
+    else setMode('fora', ctx.player.pos.x, ctx.player.pos.z, ctx.player.rot); // também levanta do banco e recolhe a vara
     if (inside) ctx.events.emit('exit');
     ctx.save.saveNow();
     keys.clear();
@@ -264,11 +274,34 @@ function takeFlag() {
   } catch { return false; }
 }
 
-/** Posição guardada no save: sempre do lado de fora. */
+/** Lugar livre ao lado da plaquinha do modo edição (de preferência na frente dela); sem placa, o ponto inicial. */
+function pertoDaPlaca() {
+  const { world } = ctx, o = world.objects.find((a) => a.type === 'placa_ilha');
+  if (o) {
+    const [dx, dz] = frontOf(o), base = world.h(o.cx, o.cz);
+    const livre = ([x, z]) => world.h(x, z) > 0 && !world.blocked(x, z) && Math.abs(world.h(x, z) - base) <= 1;
+    const lados = [[dx, dz], [dz, dx], [-dz, -dx], [-dx, -dz], [1, 1], [-1, 1], [1, -1], [-1, -1]].map(([a, b]) => [o.cx + a, o.cz + b]);
+    const c = lados.find(livre);
+    if (c) return { x: cellX(c[0]), z: cellZ(c[1]) };
+  }
+  const c = world.blocked(world.spawn.cx, world.spawn.cz) || !world.h(world.spawn.cx, world.spawn.cz) ? world.house.door : world.spawn;
+  return { x: cellX(c.cx), z: cellZ(c.cz) };
+}
+
+/** Construção de onde a sala atual sai (null se não houver). */
+const predio = () => ctx.world.building(ctx.interior.id);
+/** Posição guardada no save: sempre do lado de fora, em chão livre (a ilha pode ter mudado no modo edição). */
 function savedPos() {
-  if (ctx.mode === 'fora') return { x: ctx.player.pos.x, z: ctx.player.pos.z };
-  const { cx, cz } = ctx.world.building(ctx.interior.id)?.door ?? ctx.world.spawn;
+  if (ctx.mode === 'fora') return ctx.editor.ativo ? pertoDaPlaca() : { x: ctx.player.pos.x, z: ctx.player.pos.z };
+  const { cx, cz } = predio()?.door ?? ctx.world.spawn;
   return { x: cellX(cx), z: cellZ(cz) };
+}
+/** Põe o jogador na calçada da sala de onde saiu, de costas para a porta, com a câmera do lado que vê a fachada. */
+function sai() {
+  const p = savedPos(), b = predio(), rot = b ? yawOf(b.obj) : 0;
+  const torto = Math.abs(Math.atan2(Math.sin(rot - ctx.cam.yawFora), Math.cos(rot - ctx.cam.yawFora)));
+  if (torto > 1.6) ctx.cam.setYaw(rot, true); // só vira se a construção fosse ficar na frente
+  setMode('fora', p.x, p.z, rot);
 }
 
 // ---------- entrar, sair, voltar para casa ----------
@@ -308,6 +341,7 @@ async function enter(room) {
   await transition(() => {
     const s = room.spawn;
     ctx.interior = room;
+    if (room.aberto) ctx.cam.setYaw(0, true); // chega olhando para a trilha
     setMode('dentro', s.x, s.z, s.rot);
     if (home) ctx.props.openDoor(false);
     ctx.events.emit('enter', { onde: room.id });
@@ -321,8 +355,7 @@ async function leaveHouse({ desmaio = false } = {}) {
   if (!desmaio) ctx.audio.play(aberto ? 'portal' : 'door');
   await transition(() => {
     if (home) ctx.props.openDoor(true);
-    const p = savedPos();
-    setMode('fora', p.x, p.z, 0);
+    sai();
     ctx.events.emit('exit', { onde: id });
   });
   if (home) ctx.props.openDoor(false);
@@ -331,15 +364,16 @@ async function leaveHouse({ desmaio = false } = {}) {
 
 /** Botão "Voltar para casa": tira o jogador de qualquer aperto. */
 async function goHome() {
-  if (ctx.ui.isOpen || ctx.switching) return;
+  if (ctx.ui.isOpen || ctx.switching || ctx.editor.ativo) return;
   if (ctx.player.rig.playing === 'sleep') return; // já vai acordar sozinho
   const inside = ctx.mode === 'dentro';
   if (inside && ctx.interior === ctx.home) { await leaveHouse(); return; }
   await transition(() => {
-    const { spawn, house: { door } } = ctx.world;
+    const { spawn, house } = ctx.world, { door } = house, rot = yawOf(house);
     // O ponto inicial só serve se ainda estiver ligado à porta; a frente da porta não pode ser cavada.
     const c = ctx.world.path(door.cx, door.cz, spawn.cx, spawn.cz) ? spawn : door;
-    setMode('fora', cellX(c.cx), cellZ(c.cz), 0);
+    ctx.cam.setYaw(rot, true);
+    setMode('fora', cellX(c.cx), cellZ(c.cz), rot);
     if (inside) ctx.events.emit('exit'); // estava numa loja
   });
 }
@@ -349,6 +383,11 @@ const keys = new Set();
 const mouse = new Set();             // botões apertados sobre o jogo: valem só no deserto
 const DEFENDE = ['KeyF', 'KeyK'];
 const noDeserto = () => running && stage === 'jogo' && ctx.combate.armado;
+const giro = new Set();              // Q e E apertados para girar a câmera
+/** A câmera pode girar agora? (lá fora ou no deserto, sem janela na frente) */
+const podeGirar = () => running && stage === 'jogo' && !ctx.ui.isOpen && (ctx.mode === 'fora' || ctx.interior.aberto);
+/** E também é "interagir": só gira quando não há nada por perto para usar. */
+const temAlvo = () => !$('dica').hidden || ctx.fishing.active;
 const defesa = () => ctx.combate?.defender(noDeserto() && (mouse.has(2) || DEFENDE.some((k) => keys.has(k))));
 
 function bindInput() {
@@ -357,7 +396,10 @@ function bindInput() {
     ctx.audio.unlock();
     if (running && stage === 'menu') { menu.key(e); return; }
     if (MOVE[e.code]) keys.add(e.code); // vale mesmo apertada com a tela escurecendo; readInput ignora com UI aberta
-    if (!running || stage !== 'jogo' || ctx.ui.key(e)) return;
+    if (!running || stage !== 'jogo') return;
+    if (ctx.editor.ativo) { keyEdicao(e); return; }
+    if (GIRA[e.code] && podeGirar() && (e.code === 'KeyQ' || (!e.repeat && !temAlvo()))) { giro.add(e.code); return; } // R troca de ferramenta
+    if (ctx.ui.key(e)) return;
     if (MOVE[e.code] || e.code === 'Space') e.preventDefault(); // não rola a página
     if (e.repeat) return;
     keys.add(e.code);
@@ -372,10 +414,11 @@ function bindInput() {
     else if (e.button === 2) defesa();
   });
   window.addEventListener('pointerup', (e) => { if (mouse.delete(e.button) && e.button === 2) defesa(); });
-  $('tela').addEventListener('contextmenu', (e) => { if (noDeserto()) e.preventDefault(); });
-  bindPinch();
-  window.addEventListener('keyup', (e) => { if (keys.delete(e.code) && DEFENDE.includes(e.code)) defesa(); });
-  const release = () => { keys.clear(); mouse.clear(); ctx.combate?.defender(false); ctx.ui.releaseTouch(); };
+  $('tela').addEventListener('contextmenu', (e) => e.preventDefault());
+  bindGiro();
+  bindDedos();
+  window.addEventListener('keyup', (e) => { giro.delete(e.code); if (keys.delete(e.code) && DEFENDE.includes(e.code)) defesa(); });
+  const release = () => { keys.clear(); giro.clear(); mouse.clear(); ctx.combate?.defender(false); ctx.ui.releaseTouch(); };
   window.addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   // O som só pode ligar depois de um gesto (em alguns celulares, só ao soltar o dedo).
@@ -385,30 +428,90 @@ function bindInput() {
     e.preventDefault();
     if (stage !== 'jogo') return;
     const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-    ctx.cam.zoom(Math.max(-1, Math.min(1, d / 100)));
+    aproxima(clamp(d / 100, -1, 1), e.clientX, e.clientY);
   }, { passive: false });
 }
 
-/** Zoom com dois dedos. */
-function bindPinch() {
-  const pts = new Map();
-  let gap = 0;
-  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-  const canvas = $('tela');
+/** Zoom da roda ou das teclas, na vista em que se está. Positivo afasta. */
+function aproxima(d, x, y) {
+  if (ctx.editor.ativo) ctx.cam.zoomEdicao(1.12 ** d, x, y);
+  else ctx.cam.zoom(d);
+}
+
+/** Teclas no modo edição: Q e E giram, setas e WASD andam pela ilha, + e - aproximam; o resto é do editor. */
+function keyEdicao(e) {
+  if (GIRA[e.code]) giro.add(e.code);
+  else if (e.code === 'Equal' || e.code === 'NumpadAdd') aproxima(-1);
+  else if (e.code === 'Minus' || e.code === 'NumpadSubtract') aproxima(1);
+  else ctx.editor.key?.(e);
+  if (MOVE[e.code] || e.code === 'Tab') e.preventDefault();
+}
+
+/** Girar com o botão direito do mouse (no deserto ele é o escudo). */
+function bindGiro() {
+  let id = null, x = 0;
+  $('tela').addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button !== 2 || noDeserto() || !podeGirar()) return;
+    id = e.pointerId;
+    x = e.clientX;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    if (!(e.buttons & 2) || !podeGirar()) { id = null; return; }
+    ctx.cam.gira((x - e.clientX) * porPx());
+    x = e.clientX;
+  });
+  window.addEventListener('pointerup', (e) => { if (e.pointerId === id && e.button === 2) id = null; });
+}
+
+/**
+ * Dedos na tela livre: um arrasta e gira a câmera (no modo edição, um dedo é do editor); dois dão zoom, giram ao torcer e,
+ * na edição, também arrastam a ilha. O direcional e os botões ficam por cima da tela e nunca chegam aqui.
+ */
+function bindDedos() {
+  const pts = new Map(), canvas = $('tela');
+  let gap = 0, rumo = 0, meio = [0, 0], torceu = 0, andou = 0;
+  const dois = () => {
+    const [a, b] = [...pts.values()];
+    return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), g: Math.atan2(b[1] - a[1], b[0] - a[0]), m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType !== 'touch') return;
     pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pts.size === 2) gap = dist();
+    andou = 0;
+    if (pts.size !== 2) return;
+    ({ d: gap, g: rumo, m: meio } = dois());
+    torceu = 0;
   });
   window.addEventListener('pointermove', (e) => {
-    if (!pts.has(e.pointerId)) return;
-    pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pts.size !== 2 || stage !== 'jogo') return;
-    const d = dist();
-    ctx.cam.zoom(Math.max(-1, Math.min(1, (gap - d) / 40)));
+    const p = pts.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p[0];
+    p[0] = e.clientX;
+    p[1] = e.clientY;
+    if (stage !== 'jogo') return;
+    const edita = ctx.editor.ativo;
+    if (pts.size === 1) {
+      if (edita || !podeGirar()) return;
+      andou += dx;
+      if (Math.abs(andou) > FOLGA) ctx.cam.gira(-dx * porPx());
+      return;
+    }
+    if (pts.size !== 2 || ctx.ui.isOpen) return;
+    const { d, g, m } = dois(), vira = Math.atan2(Math.sin(g - rumo), Math.cos(g - rumo));
+    if (edita) {
+      ctx.cam.zoomEdicao(clamp(gap / d, 0.8, 1.25), ...m);
+      ctx.cam.arrastaEdicao(m[0] - meio[0], m[1] - meio[1]);
+    } else ctx.cam.zoom(clamp((gap - d) / 40, -1, 1));
+    torceu += vira;
+    if (Math.abs(torceu) > 0.14 && podeGirar()) ctx.cam.gira(vira); // a cena acompanha os dedos
     gap = d;
+    rumo = g;
+    meio = m;
   });
-  for (const n of ['pointerup', 'pointercancel']) window.addEventListener(n, (e) => pts.delete(e.pointerId));
+  for (const n of ['pointerup', 'pointercancel']) {
+    window.addEventListener(n, (e) => { if (pts.delete(e.pointerId)) andou = -Infinity; }); // o dedo que sobra da pinça não gira
+  }
 }
 
 function readInput() {
@@ -428,13 +531,26 @@ function readInput() {
     }
     input.use = keys.has('Space') || mouse.has(0) || touch.use;
   }
-  input.x = x;
-  input.z = z;
+  // cima na tela = para longe da câmera, em qualquer giro
+  const yaw = ctx.cam.yaw, s = Math.sin(yaw), c = Math.cos(yaw);
+  input.x = x * c + z * s;
+  input.z = z * c - x * s;
+}
+/** Q e E seguradas giram a câmera sem parar. */
+function giraTeclas(dt) {
+  if (!giro.size || !podeGirar()) return;
+  let g = 0;
+  for (const k of giro) g += GIRA[k];
+  ctx.cam.gira(g * GIRA_VEL * dt);
 }
 
 // ---------- laço ----------
 function tick(dt) {
   if (stage !== 'jogo') { tickMenu(dt); return; }
+  if (ctx.editor.ativo !== editando) trocaEdicao();
+  if (editando || (ctx.cam.emEdicao > 0 && ctx.mode === 'fora')) { tickEdicao(dt); return; }
+  if (graphics.sombra !== null) desceu(); // a câmera cortou direto para o jogador, sem a viagem de volta
+  giraTeclas(dt);
   readInput();
   ctx.tempo.update(dt);
   const aberto = ctx.mode === 'dentro' && ctx.interior.aberto;
@@ -445,7 +561,7 @@ function tick(dt) {
     ctx.critters.update(dt);
     ctx.fazenda.update(dt);
     ctx.terrain.update(dt);
-    updateProps(dt);
+    ctx.props.update(dt);
     ctx.pontes.update(dt);
     ctx.clima.update(dt);
     ctx.grass.update(dt);
@@ -463,24 +579,107 @@ function tick(dt) {
   ctx.ui.update(dt);
 }
 
+// ---------- modo edição ----------
+let editando = false, parados = []; // [objeto, estava visível]
+let sombraNova = 0; // s em que a sombra guardada da ilha ainda é refeita (algo mudou)
+const mudou = () => { sombraNova = 0.8; };
+/** Entra ou sai da edição: gente e bichos somem da cena e a câmera sobe (ou volta). */
+function trocaEdicao() {
+  editando = ctx.editor.ativo;
+  keys.clear();
+  giro.clear();
+  ctx.ui.releaseTouch();
+  ctx.cam.edicao(editando);
+  if (editando) {
+    mudou();
+    if (parados.length) return; // voltou a editar antes de a câmera descer
+    const todos = new Set([...moradores, ctx.player.group, ...ctx.npcs.list.map((n) => n.group)]);
+    parados = [...todos].filter((o) => o.parent === ctx.scene).map((o) => [o, o.visible]);
+    for (const [o] of parados) o.visible = false;
+  }
+}
+function voltaGente() {
+  for (const [o, v] of parados) o.visible = v;
+  parados = [];
+}
+/** Relógio, jogador, vizinhos, bichos, fazenda e pesca parados: só o cenário e o editor andam. */
+function tickEdicao(dt) {
+  const { cam, input } = ctx;
+  input.x = input.z = 0;
+  input.run = input.use = false;
+  if (editando) {
+    giraTeclas(dt);
+    let x = 0, z = 0;
+    for (const code in MOVE) if (keys.has(code)) { x += MOVE[code][0]; z += MOVE[code][1]; }
+    const v = 14 * dt * Math.max(0.5, cam.solta ? ctx.camera.position.y / 30 : 1); // de longe anda mais depressa
+    if (x || z) cam.panEdicao(Math.sign(x) * v, Math.sign(z) * v);
+  }
+  cenario(dt);
+  ctx.editor.update(dt);
+  ctx.audio.update(dt);
+  ctx.ui.update(dt);
+  if (!editando && cam.emEdicao < 0.35 && parados.length) voltaGente(); // já dá para ver quem está embaixo
+}
+/** Fim da vista do alto: devolve gente, sombra e gramado. */
+function desceu() {
+  if (parados.length) voltaGente();
+  sombraDaIlha(false);
+  graphics.sombra = null;
+  ctx.grass.group.visible = true;
+}
+/** O que se vê da ilha com a câmera solta do jogador (menu e edição): céu, sombra e corte seguem o ponto olhado. */
+function cenario(dt) {
+  const at = ctx.cam.solta;
+  if (at) from(at.x, at.y, at.z, () => ctx.sky.update(dt));
+  else ctx.sky.update(dt);
+  ctx.cam.update(dt); // depois do céu: na vista de edição, quem afasta a névoa é a câmera
+  const alto = ctx.cam.emEdicao;
+  ctx.terrain.update(dt);
+  ctx.props.update(dt);
+  ctx.pontes.update(dt);
+  ctx.clima.update(dt);
+  if (alto < 0.3) ctx.grass.update(dt); // do alto, os tufos não se veem e pesariam na ilha inteira
+  if (alto > 0) {
+    ctx.grass.group.visible = alto < 0.3;
+    sombraDaIlha(true);
+    sombraNova = Math.max(0, sombraNova - dt);
+    graphics.sombra = sombraNova > 0;
+  } else if (graphics.sombra !== null) desceu();
+}
+
+/** Do alto, a sombra cobre a ilha inteira (sky.js só cobre 20 m em volta do ponto olhado). */
+let sol = null, caixa = null; // luz com sombra e o quadro normal dela
+const dirSol = new THREE.Vector3();
+function sombraDaIlha(on) {
+  sol ??= ctx.scene.children.find((o) => o.isDirectionalLight && o.castShadow) ?? null;
+  if (!sol || (!on && !caixa)) return;
+  const c = sol.shadow.camera, { left, right, top, bottom, near, far } = c;
+  if (!on) {
+    Object.assign(c, caixa);
+    caixa = null;
+    c.updateProjectionMatrix();
+    return;
+  }
+  if (!caixa) { caixa = { left, right, top, bottom, near, far }; mudou(); }
+  const r = 36;
+  dirSol.copy(sol.position).sub(sol.target.position).normalize();
+  sol.target.position.set(0, 0, 0);
+  sol.position.copy(dirSol).multiplyScalar(70);
+  if (c.right === r) return;
+  Object.assign(c, { left: -r, right: r, top: r, bottom: -r, near: 20, far: 120 });
+  c.updateProjectionMatrix();
+}
+
 /** Menu e chegada: a ilha vive, mas o relógio e o jogador ficam parados (systems e interact não rodam). */
 function tickMenu(dt) {
   readInput(); // zera a direção
   ctx.player.update(dt);
   ctx.npcs.update(dt);
   ctx.critters.update(dt);
-  ctx.terrain.update(dt);
-  ctx.cam.update(dt);
-  const at = ctx.cam.solta;
-  // Prédios, árvores e sombra seguem o jogador: durante o passeio, seguem o ponto olhado.
-  // Nos props o ponto vai para debaixo da terra, senão as copas abririam um buraco em volta dele.
-  if (at) from(at.x, -50, at.z, () => updateProps(dt));
-  else updateProps(dt);
-  ctx.grass.update(dt);
+  ctx.fazenda.update(dt);
+  cenario(dt);
   ctx.bag.update(dt);
   ctx.fishing.update(dt);
-  if (at) from(at.x, at.y, at.z, () => ctx.sky.update(dt));
-  else ctx.sky.update(dt);
   ctx.audio.update(dt);
   ctx.ui.update(dt); // o véu das transições mora aqui
 }
@@ -490,13 +689,6 @@ function from(x, y, z, fn) {
   const { pos } = ctx.player, px = pos.x, py = pos.y, pz = pos.z;
   pos.set(x, y, z);
   try { fn(); } finally { pos.set(px, py, pz); }
-}
-
-/** props.js corta o que não aparece supondo a lente padrão: recebe uma equivalente (ver camera.js). */
-function updateProps(dt) {
-  const cam = ctx.camera;
-  ctx.camera = ctx.cam.lente();
-  try { ctx.props.update(dt); } finally { ctx.camera = cam; }
 }
 
 const render = () => graphics.render(ctx.mode === 'dentro' ? ctx.interior.scene : ctx.scene);
