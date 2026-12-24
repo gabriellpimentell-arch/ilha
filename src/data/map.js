@@ -365,14 +365,14 @@ export const V5_OBJECTS = [
   ...many('feno', [[34, 51], [45, 51, 1], [45, 52]]),
   ...many('sign', [[40, 48]]),
   ...many('lamp', [[37, 51], [46, 54]]),
-  ...many('tree', [[33, 58, 1], [42, 57]], GROWN),
+  ...many('tree', [[37, 57, 1]], GROWN), // fora da frente do cercado e da horta
   ...many('tree', [[44, 58, 2]], { ...GROWN, fruta: 'orange' }),
   ...many('palm', [[27, 52, 1], [47, 57, 2], [31, 47]]),
   ...many('bush', [[38, 49], [39, 57, 1]]),
   ...many('bench', [[37, 55, 1]]),
   ...many('barrel', [[40, 52]]),
   ...many('flower_yellow', [[37, 54], [46, 56, 1], [32, 57, 2]], OPEN),
-  ...many('flower_white', [[36, 57], [45, 57, 1]], OPEN),
+  ...many('flower_white', [[34, 57], [45, 57, 1]], OPEN),
   ...many('flower_red', [[37, 52, 1]], OPEN),
 ];
 

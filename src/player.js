@@ -22,6 +22,7 @@ const RECOVER = 1.5; // m/s para se afastar de uma borda que acabou de virar só
 // maos: segura com as duas mãos, presa ao tronco (empunha.js). carry: ao andar, vai com a ponta para cima e para fora, longe do chão e da cabeça.
 const TOOLS = {
   shovel: { actions: ['dig', 'build'], scale: 0.86, y: 0, maos: DUAS_MAOS.shovel },
+  hoe: { actions: ['hoe'], scale: 0.86, y: 0, maos: DUAS_MAOS.hoe },
   can: { actions: ['water'], scale: 0.85, y: 0 },
   net: { actions: ['net'], alto: 0.78, y: 0, maos: DUAS_MAOS.net },
   rod: { actions: ['cast', 'fishing', 'reel'], alto: 1.15, y: 0.04, carry: true },
@@ -95,6 +96,13 @@ export function createPlayer(ctx) {
           if (n.sala) continue; // está dentro de um prédio: a posição dele é a da sala
           const dx = p2.x - n.pos.x, dz = p2.z - n.pos.z, d = Math.hypot(dx, dz);
           if (d < NPC_GAP && d > 1e-4) { p2.x = n.pos.x + dx / d * NPC_GAP; p2.z = n.pos.z + dz / d * NPC_GAP; }
+        }
+        // Bichos do cercado: cápsulas compridas como o corpo deles.
+        for (const b of ctx.fazenda?.list ?? []) {
+          if (b.cede || Math.abs(p2.x - b.pos.x) + Math.abs(p2.z - b.pos.z) > 2) continue; // cede: ficou apertado, deixa passar
+          const s = Math.sin(b.rot), c = Math.cos(b.rot), k = clamp((p2.x - b.pos.x) * s + (p2.z - b.pos.z) * c, -b.meio, b.meio);
+          const dx = p2.x - b.pos.x - s * k, dz = p2.z - b.pos.z - c * k, d = Math.hypot(dx, dz), r = b.raio + R * 0.7;
+          if (d < r && d > 1e-4) { p2.x += dx / d * (r - d); p2.z += dz / d * (r - d); }
         }
         for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) {
           if ((x !== cx || z !== cz) && !passable(cx, cz, x, z)) {

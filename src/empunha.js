@@ -1,4 +1,4 @@
-// Ferramentas de duas mãos (pá e rede): onde o cabo fica e para onde aponta. As mãos vão atrás dele (rig.hold em anim.js).
+// Ferramentas de duas mãos (pá, enxada e rede): onde o cabo fica e para onde aponta. As mãos vão atrás dele (rig.hold em anim.js).
 // Medidas no espaço do tronco (nó `body`): quadril em y = 0, chão em y = -0,37, ombros em (±0,09; 0,287; 0). +Z = frente.
 // Pose = [mx,my,mz, ax,ay,az]: ponta do cabo (mão esquerda) e direção dela até a lâmina ou o aro. Só importa a direção de a.
 // A frente do modelo (+Z dele: face que cava, boca da rede) olha sempre para a frente do corpo, ou para baixo no golpe.
@@ -23,8 +23,20 @@ export const DUAS_MAOS = {
       ],
     },
   },
+  hoe: {
+    pega: 0.21, minimo: 0.06, baixo: true, // a lâmina olha para a frente; com o cabo apontado para a frente, morde o chão
+    parado: [0.062, 0.2, 0.135, -0.42, -0.86, 0.26],
+    correndo: [0.085, 0.215, 0.135, -0.8, -0.56, 0.2],
+    acoes: {
+      // ergue ao lado da cabeça, desce no chão à frente, morde e puxa a terra para si
+      hoe: [
+        [0.18, 0.07, 0.19, 0.15, -0.66, 0.74, -0.04], [0.29, 0.05, 0.17, 0.15, -0.16, -0.42, 0.89], [0.35, 0.05, 0.165, 0.145, -0.16, -0.45, 0.87],
+        [0.52, 0.05, 0.125, 0.09, -0.2, -0.78, 0.5],
+      ],
+    },
+  },
   net: {
-    pega: 0.17, minimo: 0.06,
+    pega: 0.17, baixo: true, minimo: 0.06,
     parado: [0.05, 0.07, 0.15, -0.66, 0.74, 0.13],
     correndo: [0.06, 0.09, 0.15, -0.76, 0.62, 0.16],
     acoes: {
@@ -70,7 +82,7 @@ export function createGrip() {
       // -Y do modelo = direção do cabo; +Z = o mais à frente possível (e para baixo quando o cabo aponta para a frente)
       const a = eixoY.set(agora[3], agora[4], agora[5]).normalize();
       g.pos.set(agora[0], agora[1], agora[2]);
-      eixoZ.set(0, def.acoes.net ? -Math.max(0, a.z) : Math.max(0, a.z), 1 - Math.max(0, a.z) * 0.9);
+      eixoZ.set(0, def.baixo ? -Math.max(0, a.z) : Math.max(0, a.z), 1 - Math.max(0, a.z) * 0.9);
       eixoZ.addScaledVector(a, -eixoZ.dot(a)).normalize();
       eixoY.negate();
       eixoX.crossVectors(eixoY, eixoZ);
