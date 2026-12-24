@@ -159,7 +159,6 @@ def boneco(x, y):
                            ball('#f7d0ae', .25, (x, y, .85))])
 
 
-# As plantas soltas ficam em flora.py.
 
 # ---------- natureza ----------
 def pedras():
@@ -224,7 +223,7 @@ def janela(x, y, z, w, h, lado, corpo, vidro, cortina='#fff3e0', venezianas=None
         cor, topo = venezianas
         for s in (-1, 1):
             cx, lv = s * (w / 2 + .17), .19
-            p.append(box(cor, (lv, .05, h + .12), (cx, -.03, 0), bevel=.012, top=topo))
+            p.append(box(cor, (lv, .05, h + .12), (cx, -.03, 0), top=topo))
             n = round(h / .1)
             for i in range(n):
                 p.append(box(topo, (lv - .06, .022, .055), (cx, -.06, (i - (n - 1) / 2) * h / n), (28, 0, 0), top=cor))
@@ -233,7 +232,7 @@ def janela(x, y, z, w, h, lado, corpo, vidro, cortina='#fff3e0', venezianas=None
         a, b = w / 2, h / 2
         q = [(a, -b), (a, b - .07), (a * .86, b - .012), (a * .22, b + .03), (a * .4, b * .35), (a * .66, -b * .1), (a * .7, -b)]
         v.append(prisma(tom_hex(cortina, .93), q if s > 0 else [(-i, j) for i, j in reversed(q)], -.03, 0, top=cortina, fundo=False))
-    g = {'s': 0, 'l': 90, 'o': -90}[lado]
+    g = {'s': 0, 'l': 90, 'o': -90, 'n': 180}[lado]
     corpo += [mover(o, (x, y, z), g) for o in p]
     vidro += [mover(o, (x, y, z), g) for o in v]
 
@@ -307,7 +306,28 @@ def casa():
         c.extend(moita([(x, -1.94, .24, .13, .12, .09)], 40, .1, .036, 5))
         for dx, dz in ((-.06, .33), (.06, .35), (0, .39)):
             ramo(c, x + dx, -1.96, dz, cor, r=.065)
+    lado(c, vidro, 180, casa_fundos)
+    for g in (90, -90):
+        lado(c, vidro, g, lambda a, b: jardineira(a, 0, -2.35, .5, 1.0, ('#fffaf0', '#ff9ec2', '#fffaf0')))
     modelo('house', c, door=d, windows=(vidro, (0, 0, 0)))
+
+
+def casa_fundos(c, v):
+    """Fundos da casa: duas janelas, olho do sotao, lenha e barril de chuva."""
+    yf = -1.8
+    canto(c, 2.3, yf, 1.78)
+    c.append(box(TRONCO, (4.36, .1, .12), (0, yf - .01, 1.79), bevel=.02, top='#b8845a'))
+    for s in (-1, 1):
+        c.append(box(TRONCO, (.1, .09, .42), (s * 2.05, yf - .03, 1.6), (0, s * 45, 0), bevel=.015, top='#b8845a'))
+        janela(s * 1.25, yf, 1.1, .7, .62, 's', c, v, '#ffe1d8', ('#5a9c94', '#8cc9bf'))
+    olho(c, v, 0, yf, 2.24, .25)
+    m = Malha(9)
+    for x, z, li in ((.05, 1.3, (2, 3, 2)), (-1.1, 2.12, (1, 2)), (1.15, 2.2, (2, 2, 1))):
+        tijolos(m, (x, yf, z), (1, 0, 0), (0, -1, 0), linhas=li)
+    c.append(m.obj())
+    lenha(c, 0, yf - .05, 1.05, 4)
+    tina(c, 1.95, yf - .165)
+    prateleira_vasos(c, -1.25, yf, .56, .86, ('#ff9ec2', None, '#ffd75e'))
 
 
 def olho(c, v, x, y, z, r):
@@ -340,9 +360,9 @@ def enxuga(nome):
     corpo = next(o for o in pecas if o.name.split('.')[0] == 'body')
     bm.from_mesh(corpo.data)
     fora = []
-    # a camera do jogo fica sempre ao sul (-Y), acima: detalhe que nenhuma vista alcanca sai
+    # a camera da' a volta inteira, sempre de cima: so' sai o detalhe que nenhum lado alcanca (0.9)
     vistas = [Vector((math.sin(math.radians(g)) * math.cos(math.radians(e)), -math.cos(math.radians(g)) * math.cos(math.radians(e)), math.sin(math.radians(e))))
-              for g in (-50, -25, 0, 25, 50) for e in (12, 35, 65)]
+              for g in range(0, 360, 30) for e in (12, 35, 65)]
     for f in bm.faces:
         if f.calc_area() > .25 and abs(f.normal.z) > .2:  # forro do telhado: fica, e' ele que faz a sombra
             continue
@@ -372,7 +392,19 @@ def mover(o, d=(0, 0, 0), giro=0, esc=(1, 1, 1)):
     """Escala, gira em Z e desloca uma peca ja' pronta."""
     o.data.transform(Matrix.Translation(Vector(d)) @ Matrix.Rotation(math.radians(giro), 4, 'Z')
                      @ Matrix.Diagonal((*esc, 1)))
+    alvo = o.data.attributes.get(NALVO)
+    if alvo and giro:
+        r = Matrix.Rotation(math.radians(giro), 3, 'Z')
+        alvo.data.foreach_set('vector', [x for d in [r @ Vector(q.vector) for q in alvo.data] for x in d])
     return o
+
+
+def lado(c, v, giro, f, *a):
+    """Monta f(corpo, vidro) como se fosse uma fachada (olhando para -Y) e gira: 90 = leste, 180 = fundos, -90 = oeste."""
+    p, q = [], []
+    f(p, q, *a)
+    c += [mover(o, giro=giro) for o in p]
+    v += [mover(o, giro=giro) for o in q]
 
 
 def dupla(cor, verts, faces, top=None):
@@ -428,6 +460,7 @@ def telhado(c, fora, y0, y1, cor, cor2, cume, esp=.14, testeira=BRANCO):
     a = espelha([recuo(i, -.015) for i in range(u)] + [(0, fora[u][1] - .015)])
     b = espelha([recuo(i, -.17) for i in range(u)] + [(0, fora[u][1] - .17)])
     c.append(faixa(testeira, a, b, y0 - .035, y0 + .03))
+    c.append(faixa(testeira, a, b, y1 - .03, y1 + .035))
     return recuo
 
 
@@ -485,7 +518,7 @@ def base_pedra(c, hx, yf, yb, xp=0.0, vao=.62):
     c.append(box('#9d968a', (2 * hx + .03, yb - yf + .03, .24), (0, (yf + yb) / 2, .12)))
     for z, h, comp in ((0, .16, .34), (.155, .13, .27)):
         for a, b in (((-hx, yf), (xp - vao, yf)), ((xp + vao, yf), (hx, yf)), ((hx, yf), (hx, yb)), ((hx, yb), (-hx, yb)), ((-hx, yb), (-hx, yf))):
-            fiada_pedras(m, a, b, z, h, .07, comp)
+            fiada_pedras(m, a, b, z, h, .07, comp, raso=not a[1] == b[1] == yf)
     c.append(m.obj())
 
 
@@ -543,8 +576,9 @@ def vidro_remedio(cor, x, y, z, h=.2, r=.05, tampa=BRANCO):
 
 
 def moita(lobos, n, comp, larg, semente=1, cores=('#3d8a3c', '#5fb04c', '#a6dd6c')):
-    """Folhagem com volume por dentro."""
-    return [*miolos(lobos, cores[0], cores[1], .88, 2), Malha(semente).copa(lobos, n, comp, larg, cores).obj()]
+    """Folhagem com volume por dentro (nas pequenas, bolinhas simples: as folhas escondem)."""
+    dentro = [ball(cores[0], tuple(.86 * r for r in l[3:]), l[:3], seg=5, rings=4, top=cores[1]) for l in lobos] if max(l[3] for l in lobos) < .16 else miolos(lobos, cores[0], cores[1], .88, 2)
+    return [*dentro, Malha(semente).copa(lobos, n, comp, larg, cores).obj()]
 
 
 def vasinho(cor, x, y, z, r=.12, h=.2, top=None):
@@ -598,6 +632,78 @@ def caixote_frutas(c, x, y, z, w, d, cores, col=6, r=.093, incl=18):
     c += p
 
 
+# ---------- fundos e lados (0.9: a camera e as construcoes giram) ----------
+def lenha(c, x, y, w, linhas, r=.075, prof=.2, semente=3):
+    """Pilha de lenha encostada na parede y, com duas estacas; as pontas claras olham para fora."""
+    g = random.Random(semente)
+    n = int(w / (2 * r))
+    for k in range(linhas):
+        for i in range(n - k % 2):
+            q = r * g.uniform(.86, 1.0)
+            px, pz = x - w / 2 + r * (2 * i + 1 + k % 2), r + k * r * 1.76
+            f = y - prof * g.uniform(.88, 1.06)
+            c.append(prisma(g.choice(('#8a5d3c', '#9a6b45', '#7d5236')), curva(lambda a: q * (1 + .06 * math.cos(3 * a + i)), 7, px, pz), f, y, top='#b08055', fundo=False))
+            c.append(prisma(g.choice(('#e3b981', '#d9a970', '#efca96')), curva(lambda a: q * .76, 7, px, pz), f - .006, f, fundo=False))
+    for s in (-1, 1):
+        c.append(box(TRONCO, (.06, .07, linhas * r * 1.76 + .16), (x + s * (w / 2 + .035), y - prof * .55, linhas * r * .88 + .08), top='#b8845a'))
+
+
+def trelica(c, x, y, z, w, h, flor, semente=5, cor=BRANCO, dens=1.0):
+    """Trelica de ripas cruzadas com trepadeira florida."""
+    e = .05
+    for s in (-1, 1):
+        c.append(box(cor, (e, e, h + .1), (x + s * w / 2, y - .035, z + h / 2)))
+    for k in (0, 1):
+        c.append(box(cor, (w + .12, e, e), (x, y - .035, z + .04 + k * (h - .04))))
+    n = max(2, round(w / .24))
+    for i in range(1, n):
+        c.append(box(cor, (.028, .02, h), (x - w / 2 + w * i / n, y - .02, z + h / 2)))
+    n = max(2, round(h / .24))
+    for i in range(1, n):
+        c.append(box(cor, (w, .02, .028), (x, y - .034, z + h * i / n)))
+    g = random.Random(semente)
+    p, k = [], max(4, round(h / .24))
+    for i in range(k):  # sobe em zigue-zague e abre no alto
+        t = i / (k - 1)
+        p.append((x + w * .24 * math.sin(i * 1.9 + semente), z + .1 + (h - .12) * t, g.uniform(.13, .17)))
+    p += [(x + s * w * .36, z + h * .97, .12) for s in (-1, 1)]
+    hera(c, p, y - .07, semente, flor, dens)
+
+
+def tina(c, x, y, r=.17, h=.46, cor='#a9774a', topo='#d09c66', cheia=True):
+    """Barril de agua da chuva."""
+    c.append(torno(cor, [(r * .84, 0), (r, h * .35), (r, h * .65), (r * .88, h)], 8, (x, y, 0), topo, tampa=False))
+    for z in (.2, .76):
+        c.append(torno('#8a959b', [(r * 1.0, h * z - .02), (r * 1.03, h * z), (r * 1.0, h * z + .025)], 8, (x, y, 0), METAL, tampa=False))
+    c.append(torno(AGUA if cheia else '#6b4a38', [(r * .86, h - .035), (0, h - .03)], 8, (x, y, 0), '#a5ecf0' if cheia else None))
+
+
+def regador(c, x, y, cor='#4fb4c2', topo='#8fe0e6', giro=0):
+    p = [torno(cor, [(.1, 0), (.095, .17)], 7, top=topo), torno('#2f8d9c', [(.075, .172), (0, .175)], 7),
+         cone(cor, .018, .03, .2, (.16, 0, .15), (0, 52, 0), 5), cone(OURO, .045, .03, .04, (.25, 0, .215), (0, 52, 0), 6),
+         faixa(OURO, curva(lambda a: .1, 9, -.02, .19)[0:5], curva(lambda a: .075, 9, -.02, .19)[0:5], -.015, .015)]
+    c += [mover(o, (x, y, 0), giro) for o in p]
+
+
+def prateleira_vasos(c, x, y, z, w, flores, cor='#c97a58', cor2='#e09a76'):
+    """Tabua na parede com vasinhos de planta."""
+    c.append(box(MADEIRA, (w, .2, .045), (x, y - .1, z), top=MADEIRA2))
+    for s in (-1, 1):
+        c.append(box(TRONCO, (.045, .13, .13), (x + s * w * .36, y - .06, z - .085), top='#b8845a'))
+    for i, f in enumerate(flores):
+        k = x + (i - (len(flores) - 1) / 2) * w / len(flores)
+        c.append(vasinho(cor, k, y - .1, z + .02, .075, .12, cor2))
+        c.extend(moita([(k, y - .1, z + .19, .095, .08, .075)], 26, .085, .032, int(k * 60 + z * 90 + 300)))
+        if f:
+            ramo(c, k, y - .15, z + .25, f, r=.062)
+
+
+def canto(c, hx, yf, h, cor=TRONCO, topo='#b8845a', larg=.17, z0=.06):
+    """Cunhais de madeira nas duas quinas de uma fachada."""
+    for s in (-1, 1):
+        c.append(box(cor, (larg, larg, h), (s * (hx - .06), yf + .04, z0 + h / 2), bevel=.02, top=topo))
+
+
 # ---------- lojas (5 x 4) ----------
 def loja_base(c, vidro, fora, parede, telha, telha2, cume, portas, cantos=MADEIRA, yf=-1.45):
     """Corpo comum das lojas de empena na frente. Devolve (porta, pivo)."""
@@ -610,6 +716,7 @@ def loja_base(c, vidro, fora, parede, telha, telha2, cume, portas, cantos=MADEIR
         c.append(box(cantos, (.17, .17, 1.95), (s * 2.14, yf + .04, 1.0), bevel=.025))
         janela(s * 2.2, .3, 1.15, .9, .62, 'l' if s > 0 else 'o', c, vidro)
         janela(s * 1.4, yf, 1.13, 1.0, .72, 's', c, vidro)
+    lado(c, vidro, 180, lambda a, b: canto(a, 2.2, -1.8, 1.95, cantos, None, .17, .03))
     degrau(c, 0, yf - .25, 1.3, .5)
     return porta(c, 0, yf, .1, *portas, loja=True)
 
@@ -633,7 +740,23 @@ def farmacia():
         c += topiaria(s * .86 + s * -.02, -1.84)
     # chamine' redonda
     chamine(c, 1.35, .8, 2.5, 3.55, .38, '#3f9482', ('#cfe3da', '#dfeee7', '#bcd6cb'))
+    lado(c, v, 180, farmacia_fundos)
     modelo('pharmacy', c, door=d, windows=(v, (0, 0, 0)))
+
+
+def farmacia_fundos(c, v):
+    """Canteiro de ervas do boticario: vasos na parede, janelas de veneziana e hera na trelica."""
+    yf = -1.8
+    for s in (-1, 1):
+        janela(s * 1.3, yf, 1.2, .72, .66, 's', c, v, venezianas=('#3f9482', '#7fd0bb'))
+        prateleira_vasos(c, s * 1.3, yf, .56, .94, (None, '#c79bea', None) if s < 0 else ('#fffaf0', None, '#ffd75e'))
+    trelica(c, 0, yf, .3, .8, 1.5, '#fffaf0', 6)
+    y = rosto_placa(c, 0, yf - .03, 2.5, .26, '#3f9482')
+    c.append(cruz('#43b56e', 0, y, 2.5, .16))
+    c.append(box('#7cc0ae', (.44, .24, .3), (-1.62, yf - .14, .15), top='#a5dccd'))
+    c.append(cruz(BRANCO, -1.62, yf - .265, .16, .08))
+    c.append(box(MADEIRA, (.36, .22, .24), (-1.2, yf - .14, .12), top=MADEIRA2))
+    regador(c, 1.5, yf - .15, giro=20)
 
 
 def floricultura():
@@ -655,8 +778,24 @@ def floricultura():
                          OURO if cor != '#ffd75e' else '#e58a3c')
         balde_flores(c, s * 1.22, -1.86, 0, '#e09a76', ('#fffaf0', '#ffd75e')[s > 0])
         # trepadeira nos cantos
-        hera(c, [(s * 2.14, .28 + i * .27, .2 - .015 * (i % 2)) for i in range(6)] + [(s * 1.95, 2.3, .16), (s * 1.62, 2.46, .15), (s * 1.3, 2.62, .13)], -1.53, 11, '#ffc4dc')
+        hera(c, [(s * 2.14, .28 + i * .27, .2 - .015 * (i % 2)) for i in range(6)] + [(s * 1.95, 2.3, .16), (s * 1.62, 2.46, .15), (s * 1.3, 2.62, .13)], -1.53, 11, '#ffc4dc', .85)
+    lado(c, v, 180, floricultura_fundos)
     modelo('florist', c, door=d, windows=(v, (0, 0, 0)))
+
+
+def floricultura_fundos(c, v):
+    """Trelica de rosas no meio, janelas com floreira, vasos empilhados e regador."""
+    yf = -1.8
+    trelica(c, 0, yf, .3, 1.0, 1.75, '#ff9ec2', 4, dens=.85)
+    olho(c, v, 0, yf, 2.62, .2)
+    for s in (-1, 1):
+        janela(s * 1.38, yf, 1.2, .72, .66, 's', c, v, '#ffe1ec', ('#8a6bb8', '#c3a8e6'))
+        jardineira(c, s * 1.38, yf - .05, .62, .9, ('#ffd75e', '#fffaf0', '#c79bea') if s < 0 else ('#ff8a76', '#ffd75e', '#ff9ec2'))
+    for x, n in ((-1.75, 3), (-1.48, 2)):  # vasos emborcados
+        for k in range(n):
+            c.append(torno(('#c97a58', '#d98c6c')[k % 2], [(.115, .09 * k), (.115, .09 * k + .035), (.1, .09 * k + .035), (.075, .09 * k + .17)], 7, (x, yf - .16, 0), '#eeb090'))
+    regador(c, 1.35, yf - .16, '#e2705a', '#ff9d86', 200)
+    balde_flores(c, 1.78, yf - .15, 0, '#8fc7cf', '#fffaf0')
 
 
 def hortifruti():
@@ -703,7 +842,32 @@ def hortifruti():
         for i in (0, 1):
             f, y, z = (a, -1.58, .46) if i else (b, -1.835, .2)
             caixote_frutas(c, s * 1.42, y, z, 1.2, .23, f)
+    lado(c, v, 180, hortifruti_fundos)
+    lado(c, v, 90, lambda a, b: hera(a, [(1.35, .3, .18), (1.42, .62, .17), (1.32, .95, .17), (1.4, 1.28, .15), (1.25, 1.55, .14)], -2.27, 24, '#fff0c9'))
+    lado(c, v, -90, lambda a, b: prateleira_vasos(a, -.3, -2.2, .58, 1.1, (None, '#ff8a76', None)))
     modelo('grocer', c, door=d, windows=(v, (0, 0, 0)))
+
+
+def hortifruti_fundos(c, v):
+    """Entrega do dia: caixotes cheios, sacos de batata e uma melancia pintada na placa."""
+    yf = -1.8
+    for s in (-1, 1):
+        c.append(box('#6aa84f', (.15, .15, 2.02), (s * 2.15, yf + .05, 1.01), top='#7cbc5c'))
+        janela(s * 1.35, yf, 1.25, .8, .66, 's', c, v, venezianas=('#5c9a45', '#93cc66'))
+    # placa de melancia
+    c.append(prisma('#4f8a3a', [(.42 * math.cos(math.radians(g)), 1.68 + .42 * math.sin(math.radians(g))) for g in range(180, 361, 15)], yf - .07, yf, top='#7cbc5c', fundo=False))
+    c.append(prisma('#f4f0d0', [(.37 * math.cos(math.radians(g)), 1.68 + .37 * math.sin(math.radians(g))) for g in range(180, 361, 15)], yf - .08, yf, fundo=False))
+    c.append(prisma('#e8505a', [(.33 * math.cos(math.radians(g)), 1.68 + .33 * math.sin(math.radians(g))) for g in range(180, 361, 15)], yf - .09, yf, top='#ff8078', fundo=False))
+    for x, z in ((-.2, 1.59), (-.07, 1.53), (.07, 1.56), (.2, 1.6), (0, 1.43), (-.12, 1.44), (.13, 1.45)):
+        c.append(folha(ESCURO, (x, yf - .093, z + .03), .06, .016, 0, -90, .008))
+    # caixotes: dois embaixo, um em cima
+    p = ((('#ff8a3a', '#ffb05e'), ('#e0483f', '#ff7a62')), (('#8cc84b', '#c6e87a'), ('#8a5cc0', '#b58ae0')), (('#ffd84f', '#ffe98a'), ('#ff7a62', '#ffb09a')))
+    for (x, z), f in zip(((-.36, 0), (.36, 0), (0, .24)), p):
+        c.append(box('#c08e58', (.66, .24, .15), (x, yf - .15, z + .075), top=MADEIRA))
+        caixote_frutas(c, x, yf - .15, z + .13, .66, .24, f, 4, .08, 0)
+    for x, e, k in ((-1.5, 1, '#d9b98a'), (-1.86, .86, '#cba877')):  # sacos de batata
+        c.append(torno(k, [(.13 * e, 0), (.17 * e, .08 * e), (.16 * e, .24 * e), (.1 * e, .33 * e), (.05 * e, .35 * e), (.09 * e, .42 * e), (.03, .4 * e)], 8, (x, yf - .17, 0), '#f0dcb4'))
+    tina(c, 1.7, yf - .18, .15, .4, cheia=False)
 
 
 # ---------- prefeitura (7 x 5) ----------
@@ -723,6 +887,14 @@ def prefeitura():
     m = Malha(77)
     telhas_saia(m, [(3.42, 2.15, .25, 2.54), (2.95, 1.7, .25, 2.93), (2.4, 1.15, .22, 3.24), (2.05, .8, .2, 3.36)], (0, .4, 0), azul, azul2)
     telhas_saia(m, [(1.01, 1.01, .16, 4.45), (.6, .6, .16, 4.86), (.3, .3, .12, 5.32), (.05, .05, .04, 5.7)], (0, -.1, 0), azul, azul2, .3, .26)
+    # terraco do telhado: chapas com frisos e uma cumeeira em volta (aparece por inteiro com a camera ao norte)
+    for x in (-1.64, -1.24, -.45, 0, .45, 1.24, 1.64):
+        y0 = -.36 if abs(x) > .9 else .8
+        c.append(box(azul, (.055, 1.16 - y0, .05), (x, (1.16 + y0) / 2, 3.4), top=azul2))
+    for y in (-.38, 1.18):
+        c.append(box('#41618e', (4.1, .1, .1), (0, y, 3.4), bevel=.02, top=azul2))
+    for s in (-1, 1):
+        c.append(box('#41618e', (.1, 1.62, .1), (s * 2.02, .4, 3.4), bevel=.02, top=azul2))
     for s in (-1, 1):  # frontao e pedras de canto
         S, comp = agua([(1.74, 2.29), (0, 3.18)], s)
         escamas(m, S, corta(comp, .27), lambda v: (-2.05, -.7), .33, azul, azul2)
@@ -752,12 +924,12 @@ def prefeitura():
     for s in (-1, 1):
         for x in (1.85, 2.55):
             janela(s * x, yf, 1.36, .4, .9, 's', c, v)
-        for y in (.4,):
+        for y in (-.35, 1.15):
             janela(s * 3.04, y, 1.36, .44, .9, 'l' if s > 0 else 'o', c, v)
         # canteiros com flores
         c.append(loft('#3d8a3c', [(.68, .13, .1, 0), (.7, .15, .1, .3), (.62, .1, .1, .38)], (s * 2.33, -1.72, 0), '#5fb04c', 2))
         lobos = [(s * 2.33 + (i - 2) * .29, -1.72, .24, .19, .18, .2) for i in range(5)]
-        c.append(Malha(5).copa(lobos, 300, .13, .046, ('#3d8a3c', '#5fb04c', '#a6dd6c'), (s * 2.33, -1.6, 0), fundo=-.95).obj())
+        c.append(Malha(5).copa(lobos, 230, .14, .05, ('#3d8a3c', '#5fb04c', '#a6dd6c'), (s * 2.33, -1.6, 0), fundo=-.95).obj())
         for i, cor in enumerate(('#ff8a76', '#fffaf0', '#ffd75e', '#ff9ec2')):
             ramo(c, s * 2.33 + (i - 1.5) * .34, -1.8 + .05 * (i % 2), .45, cor, OURO if i != 2 else '#e58a3c', .1)
         # lampioes nas colunas de dentro
@@ -770,8 +942,9 @@ def prefeitura():
     c.append(loft(azul, [(1.0, 1.0, .16, 4.36), (1.0, 1.0, .16, 4.46), (.6, .6, .16, 4.86), (.3, .3, .12, 5.32), (.03, .03, .03, 5.72)],
                   t, azul2, 2, True))
     c.append(gema(OURO, .09, (0, -.1, 5.76), '#ffe9a8'))
+    lado(c, v, 180, prefeitura_fundos)
     zr = 3.8
-    for g in (0,):  # so' a frente: a camera nunca ve os outros lados de perto
+    for g in (0, 90, 180, 270):
         r = [tampo('#8a5f3c', .44, -.82, 0, zr, 16, .1), box(ESCURO, (.045, .03, .27), (0, -.855, zr + .11)),
              box(ESCURO, (.2, .03, .045), (.09, -.862, zr))]
         r += [box('#8a5f3c', (.05, .02, .05), (.27 * math.sin(k * math.pi / 2), -.848, zr + .27 * math.cos(k * math.pi / 2))) for k in range(4)]
@@ -783,6 +956,156 @@ def prefeitura():
     c.append(dupla(CORAL, [(2.02, .4, 4.15), (2.3, .33, 4.12), (2.6, .42, 4.02), (2.3, .33, 3.86), (2.02, .4, 3.84)],
                    [(0, 4, 3, 1), (1, 3, 2)], top=CORAL2))
     modelo('townhall', c, door=d, windows=(v, (0, 0, 0)))
+
+
+def prefeitura_fundos(c, v):
+    """Fundos da prefeitura: pedras de canto, quatro janelas altas, medalhao de sol e sebes floridas."""
+    yf = -2.2
+    m = Malha(78)
+    for s in (-1, 1):
+        for i in range(8):
+            almofada(m, (s * (2.93 if i % 2 else 2.89), yf, .44 + i * .245), (1, 0, 0), UP, (0, -1, 0), .2 if i % 2 else .28, .225, .045, PEDRAS[(1, 3)[i % 2]])
+    fiada_pedras(m, (-3.0, yf - .07), (3.0, yf - .07), .02, .26, .05, .4, raso=True)
+    c.append(m.obj())
+    for x in (-2.3, -1.4, 1.4, 2.3):
+        janela(x, yf, 1.36, .42, .9, 's', c, v)
+    # medalhao: sol de pedra entre as janelas
+    c.append(tampo('#cbbfa9', .46, yf - .05, 0, 1.45, 14, .06))
+    c.append(tampo('#efe5cf', .39, yf - .07, 0, 1.45, 14, .04))
+    c.append(prisma(OURO, [((.31 if i % 2 else .2) * math.cos(math.tau * i / 20), 1.45 + (.31 if i % 2 else .2) * math.sin(math.tau * i / 20)) for i in range(20)], yf - .1, yf - .05, top='#ffe9a8', fundo=False))
+    c.append(tampo('#ff9a4a', .13, yf - .12, 0, 1.45, 10, .06))
+    for s in (-1, 1):
+        lobos = [(s * 1.85 + (i - 2) * .32, yf - .16, .27, .2, .14, .2) for i in range(5)]
+        c.append(loft('#3d8a3c', [(.76, .11, .1, 0), (.78, .12, .1, .3), (.7, .08, .08, .36)], (s * 1.85, yf - .15, 0), '#5fb04c', 2))
+        c.append(Malha(6 + s).copa(lobos, 150, .14, .05, ('#3d8a3c', '#5fb04c', '#a6dd6c'), (s * 1.85, yf, 0), fundo=-.95).obj())
+        for i, cor in enumerate(('#fffaf0', '#ff9ec2', '#ffd75e')):
+            ramo(c, s * 1.85 + (i - 1) * .46, yf - .22, .42, cor, OURO if i != 2 else '#e58a3c', .09)
+    # banco de pedra embaixo do medalhao
+    c.append(box('#c9c4b6', (.9, .24, .07), (0, yf - .16, .33), bevel=.02, top='#efeade'))
+    for s in (-1, 1):
+        c.append(box('#b9b4a8', (.12, .2, .3), (s * .32, yf - .15, .15), top='#dcd7ca'))
+
+
+# ---------- celeiro (4 x 3) ----------
+def celeiro():
+    """Celeiro da fazendinha: tabuas vermelho-tijolo, telhado redondo, portao grande em X e janelinha de feno."""
+    c, v = [], []
+    yf, yb, hx = -1.24, 1.26, 1.68
+    verm, verm2, escuro = '#b3483a', '#d5674f', '#7d2f28'
+    fora = [(1.98 * math.cos(math.radians(a)) ** .86, 1.4 + 1.68 * math.sin(math.radians(a)) ** .94) for a in (0, 14, 28, 42, 56, 70, 82)] + [(0, 3.08)]
+    nf = len(fora)
+    recuo = telhado(c, fora, yf - .2, yb + .16, '#8a6a58', '#a98570', '#6b5046')
+    c.append(prisma(escuro, espelha([(hx, 0), (hx, 1.7)] + [recuo(i, -.07) for i in range(3, nf)]), yf, yb))
+    base_pedra(c, hx, yf, yb, 0, .82)
+    g = random.Random(4)
+
+    def alto(x):  # altura do forro na posicao x
+        P = [recuo(i, -.15) for i in range(nf)]
+        for (a, za), (b, zb) in zip(P, P[1:]):
+            if b <= abs(x) <= a:
+                return zb + (za - zb) * (abs(x) - b) / (a - b)
+        return P[0][1]
+
+    def fachada(c, v):
+        n = 13
+        w = 2 * hx / n
+        for i in range(n):  # tabuas em pe', cada uma com o seu tom
+            x = -hx + w * (i + .5)
+            k = g.uniform(.93, 1.06)
+            h = alto(abs(x) + w * .3)
+            c.append(box(tom_hex(verm, k), (w - .022, .045, h - .2), (x, yf - .012, .2 + (h - .2) / 2), top=tom_hex(verm2, k)))
+        canto(c, hx + .02, yf, 1.86, BRANCO, None, .15, .12)
+        c.append(box(BRANCO, (2 * hx, .06, .12), (0, yf - .045, 1.86), bevel=.015))
+    fachada(c, v)
+    lado(c, v, 180, fachada)
+    # tabuas dos lados
+    for s in (-1, 1):
+        n = 9
+        w = (yb - yf) / n
+        for i in range(n):
+            k = g.uniform(.93, 1.06)
+            c.append(box(tom_hex(verm, k), (.045, w - .022, 1.36), (s * (hx + .012), yf + w * (i + .5), .88), top=tom_hex(verm2, k)))
+        janela(s * (hx + .03), 0, .98, .56, .5, 'l' if s > 0 else 'o', c, v)
+    lado(c, v, 90, lambda a, b: jardineira(a, 0, -hx - .07, .5, .8, ('#ffd75e', '#fffaf0', '#ffd75e')))
+    # portao de correr: duas folhas com moldura branca e X
+    y = yf - .05
+    c += [box('#5a4b46', (1.98, .05, .06), (0, y - .06, 1.62)), box(BRANCO, (1.74, .07, .1), (0, y, 1.55), bevel=.015)]
+    for s in (-1, 1):
+        x, w, h, z0 = s * .405, .78, 1.42, .06
+        c.append(box('#8f3a30', (w, .05, h), (x, y - .02, z0 + h / 2), top='#b9503f'))
+        for i in range(4):
+            c.append(box(tom_hex('#a5443a', (1, .94, 1.04, .97)[i]), (.15, .03, h - .16), (x - .255 + i * .17, y - .05, z0 + h / 2), top=tom_hex('#c65a48', (1, .94, 1.04, .97)[i])))
+        for z in (z0 + .055, z0 + h / 2, z0 + h - .055):
+            c.append(box(BRANCO, (w, .035, .11), (x, y - .07, z)))
+        for k in (-1, 1):
+            c.append(box(BRANCO, (.11, .035, h), (x + k * (w / 2 - .055), y - .072, z0 + h / 2)))
+        for zc in (z0 + .29 + .02, z0 + h - .29 - .02):
+            for k in (-1, 1):
+                a = math.degrees(math.atan2(h / 2 - .1, w - .2))
+                c.append(box('#f3ead8', (.76, .022, .075), (x, y - .066 - .004 * k, zc), (0, k * a, 0)))
+        c.append(box('#5a4b46', (.045, .05, .2), (x - s * .3, y - .1, z0 + .62)))
+        for k in (-1, 1):  # roldanas
+            c.append(disco('#5a4b46', .055, y - .1, x + k * .24, 1.62, .03, 7))
+            c.append(box('#5a4b46', (.035, .02, .2), (x + k * .24, y - .1, 1.53)))
+    # rampa de terra batida
+    c.append(loft('#b98a5a', [(.86, .16, .08, 0), (.8, .12, .08, .05)], (0, yf - .2, 0), '#d9b98a', 2))
+    # janelinha do feno: vao escuro, venezianas abertas e feno transbordando
+    z = 2.36
+    vao = espelha([(.27, -.26), (.27, .08), (.22, .2), (.12, .27), (0, .29)])
+    maior = espelha([(.35, -.34), (.35, .11), (.29, .26), (.16, .35), (0, .38)])
+    d2 = [(a, z + b) for a, b in vao]
+    f2 = [(a, z + b) for a, b in maior]
+    c.append(faixa(BRANCO, f2 + f2[:1], d2 + d2[:1], yf - .1, yf - .03))
+    v.append(prisma('#ffd98a', d2, yf - .055, yf - .03, top='#fff0c0', fundo=False))
+    m = Malha(14)
+    miolo = [(-.12, yf - .07, z - .2, .16, .12, .1), (.1, yf - .08, z - .2, .17, .13, .11), (0, yf - .06, z - .1, .16, .1, .1)]
+    c += [ball('#d9a93f', tuple(q[3:]), q[:3], seg=6, rings=4, top='#f2cf6a') for q in miolo]
+    for i in range(60):
+        q = miolo[i % 3]
+        a = m.r.uniform(0, math.tau)
+        u = Vector((math.cos(a), -abs(m.r.uniform(.2, 1)), math.sin(a) - .1)).normalized()
+        p = Vector(q[:3]) + Vector((u.x * q[3], u.y * q[4], u.z * q[5])) * .85
+        k = m.r.uniform(0, 1)
+        m.folha(p, (u + Vector((m.r.uniform(-.6, .6), 0, -.45))).normalized(), Vector((0, -.6, .8)), m.r.uniform(.1, .17), .012, rgb('#c9952f'), mistura(rgb('#e8bd4f'), rgb('#ffe79a'), k), (u + UP * .5).normalized(), .3)
+    c.append(m.obj())
+    # viga com roldana e corda
+    c.append(box(TRONCO, (.1, .42, .1), (0, yf - .12, 2.83), bevel=.015, top='#b8845a'))
+    c.append(torno('#e6c88e', [(.012, 2.5), (.012, 2.78)], 5, (0, yf - .27, 0), tampa=False))
+    c.append(disco('#5a4b46', .06, yf - .27, 0, 2.76, .04, 8))
+    lampiao(c, v, 1.2, yf - .03, 1.25)
+    # ferradura da sorte
+    arc = [(-1.2 + .13 * math.cos(math.radians(a)), 1.4 + .14 * math.sin(math.radians(a))) for a in range(-50 - 180, 51, 28)]
+    den = [(-1.2 + .075 * math.cos(math.radians(a)), 1.4 + .085 * math.sin(math.radians(a))) for a in range(-50 - 180, 51, 28)]
+    c.append(prisma(OURO, arc + den[::-1], yf - .07, yf - .02))
+    lado(c, v, 180, celeiro_fundos)
+    # cata-vento: galo na cumeeira
+    c.append(torno('#5a4b46', [(.02, 3.1), (.016, 3.5)], 5, (0, .2, 0)))
+    galo = [(-.2, 3.62), (-.13, 3.5), (.02, 3.46), (.12, 3.52), (.15, 3.64), (.21, 3.66), (.15, 3.7), (.12, 3.77), (.06, 3.74), (.03, 3.62), (-.06, 3.6), (-.12, 3.72), (-.21, 3.74)]
+    c.append(prisma('#d9973a', galo, .185, .215, top='#ffcf5a'))
+    modelo('celeiro', c, windows=(v, (0, 0, 0)))
+
+
+def celeiro_fundos(c, v):
+    """Atras do celeiro: janela, roda de carroca, fardo e ferramentas encostadas."""
+    yf = -1.26
+    janela(-.75, yf - .03, 1.02, .56, .5, 's', c, v)
+    z = 2.36
+    olho(c, v, 0, yf - .04, z, .22)
+    # roda de carroca
+    x, r = .72, .44
+    a, b = curva(lambda a: r, 16, x, r + .02), curva(lambda a: r - .08, 16, x, r + .02)
+    c.append(faixa('#8a5d3c', a + a[:1], b + b[:1], yf - .15, yf - .08))
+    for i in range(4):
+        c.append(box('#a9774a', (.05, .035, 2 * r - .1), (x, yf - .115, r + .02), (0, i * 45, 0)))
+    c.append(disco('#5a4b46', .085, yf - .13, x, r + .02, .09, 8))
+    # forcado e fardo
+    c.append(box('#e0b04a', (.5, .2, .3), (-.1, yf - .13, .15), bevel=.03, top='#f6d678'))
+    for k in (-.14, .14):
+        c.append(box('#b5552f', (.03, .215, .315), (-.1 + k, yf - .13, .155)))
+    c.append(cone(TRONCO, .018, .018, 1.1, (-1.32, yf - .1, .68), (-5, 0, 0), 5, top='#b8845a'))
+    c.append(box('#7d8b91', (.2, .03, .03), (-1.32, yf - .055, 1.22)))
+    for k in (-.09, 0, .09):
+        c.append(cone('#7d8b91', .012, .004, .2, (-1.32 + k, yf - .045, 1.32), (0, 0, 0), 4))
 
 
 # ---------- barraquinhas (3 x 2) ----------
@@ -934,7 +1257,26 @@ def chale_a():
     hera(c, [(1.62, .3, .18), (1.66, .6, .15), (1.6, .9, .16), (1.64, 1.2, .14), (1.5, 1.45, .14)], yf - .07, 14, '#fff0c9')
     lampiao(c, v, .2, yf, 1.3)
     chamine(c, 1.05, .8, 2.0, 3.45, .4, '#41769e')
+    lado(c, v, 180, chale_a_fundos)
+    lado(c, v, -90, lambda a, b: jardineira(a, -.2, -1.76, .5, .9, ('#ffd75e', '#fffaf0', '#ffd75e')))
     modelo('cottage_a', c, door=d, windows=(v, (0, 0, 0)))
+
+
+def chale_a_fundos(c, v):
+    yf = -1.75
+    canto(c, 1.72, yf, 1.62, larg=.16, z0=.04)
+    c.append(box(TRONCO, (3.4, .1, .11), (0, yf - .01, 1.68), bevel=.02, top='#b8845a'))
+    for s in (-1, 1):
+        c.append(box(TRONCO, (.09, .06, .98), (s * .56, yf - .01, 2.18), (0, -s * 32, 0), bevel=.012, top='#b8845a'))
+        c.append(box(TRONCO, (.09, .06, .6), (s * 1.38, yf - .01, 1.36), (0, s * 40, 0), bevel=.012, top='#b8845a'))
+    olho(c, v, 0, yf, 2.42, .2)
+    janela(.55, yf, 1.08, .74, .62, 's', c, v, venezianas=('#d08f2e', '#f2c25e'))
+    jardineira(c, .55, yf, .58, .92, ('#fffaf0', '#ff8a76', '#fffaf0'))
+    m = Malha(22)
+    for x, z, li in ((-.8, 1.35, (2, 3, 2)), (1.35, .8, (1, 2))):
+        tijolos(m, (x, yf, z), (1, 0, 0), (0, -1, 0), linhas=li)
+    c.append(m.obj())
+    lenha(c, -.9, yf - .05, .9, 4, .07, .17, 5)
 
 
 def chale_b():
@@ -962,9 +1304,10 @@ def chale_b():
     # agua-furtada
     c.append(prisma('#dcebd2', [(-.95, 2.1), (.05, 2.1), (.05, 2.62), (-.45, 3.0), (-.95, 2.62)], -1.3, .2, top='#f6fbee'))
     for s in (-1, 1):
-        q = [(.68, 2.48), (.68, 2.6), (0, 3.14), (0, 3.0)]
+        q = [(.68, 2.44), (.68, 2.55), (0, 3.09), (0, 2.96)]
         q = q if s > 0 else [(-x, z) for x, z in reversed(q)]
-        c.append(prisma(BRANCO, [(x - .45, z) for x, z in q], -1.42, .2))
+        c.append(prisma('#a86f28', [(x - .45, z) for x, z in q], -1.4, .2))
+        c.append(prisma(BRANCO, [(x - .45, z) for x, z in q], -1.45, -1.4))
         m = Malha(30 + s)
         S, comp = agua([(.7, 2.58), (0, 3.13)], s)
         escamas(m, lambda u, w: (S(u, w)[0] - Vector((.45, 0, 0)), S(u, w)[1]), corta(comp, .24), lambda w: (-1.44, .3), .29, '#dd9a3c', '#f2bd68')
@@ -973,7 +1316,20 @@ def chale_b():
         c.append(m.obj())
     janela(-.45, -1.3, 2.46, .42, .34, 's', c, v)
     chamine(c, 1.2, .55, 2.6, 3.66, .4, '#bd7c2a')
+    lado(c, v, 180, chale_b_fundos)
     modelo('cottage_b', c, door=d, windows=(v, (0, 0, 0)))
+
+
+def chale_b_fundos(c, v):
+    yf = -1.65
+    for i in range(9):
+        c.append(box('#d3e4c8', (3.5, .035, .175), (0, yf - .008, .38 + i * .17), (-7, 0, 0), top='#eff8e6'))
+    canto(c, 1.76, yf, 1.66, BRANCO, None, .17, .17)
+    for x, f in ((-.85, ('#ff9ec2', '#ffd75e', '#ff9ec2')), (.85, ('#ffd75e', '#ff9ec2', '#ffd75e'))):
+        janela(x, yf - .02, 1.05, .74, .62, 's', c, v, '#fff3e0', ('#5f9f7c', '#93cfaa'))
+        jardineira(c, x, yf - .07, .54, .96, f)
+    tina(c, 0, yf - .22, .17, .5)
+    regador(c, .4, yf - .2, '#e0a63f', '#ffd98a', 200)
 
 
 def chale_c():
@@ -1015,9 +1371,28 @@ def chale_c():
         m.fita([p + UP * 1.775, p * .8 + Vector((0, yc * .2, 1.83))], (.028, .02), n.cross(UP), [rgb('#f7dfc9'), rgb('#cfa58f')], -UP)
     c.append(m.obj())
     hera(c, [(1.5, .3, .17), (1.55, .58, .15), (1.48, .86, .15), (1.53, 1.14, .13), (1.44, 1.42, .14)], yf - .02, 15, '#e3d0ff')
+    lado(c, v, 180, chale_c_fundos)
+    for g in (90, -90):
+        lado(c, v, g, lambda a, b: jardineira(a, yc * (1 if g > 0 else -1), -1.65, .56, .92, ('#fffaf0', '#c79bea', '#fffaf0')))
     c.append(torno('#d9b9a0', [(.18, 2.6), (.16, 3.4)], 6, (1.0, .7, 0), '#eed6c0'))
     c.append(torno('#7d4892', [(.25, 3.36), (.25, 3.44), (0, 3.62)], 6, (1.0, .7, 0), base=True))
     modelo('cottage_c', c, door=d, windows=(v, (0, 0, 0)))
+
+
+def chale_c_fundos(c, v):
+    yf = -1.7
+    janela(-.55, yf + .02, 1.08, .72, .62, 's', c, v, '#f1e2ff')
+    jardineira(c, -.55, yf, .56, .9, ('#fffaf0', '#c79bea', '#ffd75e'))
+    m = Malha(63)
+    tijolos(m, (.3, yf - .005, 1.25), (1, 0, 0), (0, -1, 0), linhas=(2, 3, 2))
+    c.append(m.obj())
+    hera(c, [(1.42, .28, .16), (1.46, .56, .15), (1.38, .84, .15), (1.44, 1.1, .13)], yf + .06, 16, '#e3d0ff')
+    for x, y, h, r in ((.3, -.2, .3, .17), (.62, -.17, .2, .13), (.06, -.13, .14, .09)):  # cogumelinhos parentes da casa
+        c.append(torno('#f2dcc6', [(r * .42, 0), (r * .34, h)], 6, (x, yf + y, 0), '#fff4e6', tampa=False))
+        c.append(torno('#9a5fae', [(r * .3, h - .02), (r, h), (r * .95, h + r * .3), (r * .6, h + r * .66), (0, h + r * .8)], 7, (x, yf + y, 0), '#c48fd6'))
+        for a in (-150, -90, -30, 60):
+            g = math.radians(a)
+            c.append(gema('#fff0e0', r * .16, (x + r * .72 * math.cos(g), yf + y + r * .72 * math.sin(g), h + r * .52)))
 
 
 # ---------- praca e praia ----------
@@ -1190,10 +1565,10 @@ if __name__ == '__main__':
     for f in (pedras, concha, casa,
               caixa_venda, correio, poste, cerca, banco, ferramentas,
               farmacia, floricultura, hortifruti, prefeitura, barraca_pesca, barraca_lanches,
-              chale_a, chale_b, chale_c, chafariz, placa, cerca_branca,
+              chale_a, chale_b, chale_c, celeiro, chafariz, placa, cerca_branca,
               guarda_sol, barril, caixote):
         f()
     for n in ('house', 'pharmacy', 'florist', 'grocer', 'townhall', 'stall_fish', 'stall_food', 'cottage_a', 'cottage_b',
-              'cottage_c', 'fountain', 'sign', 'barrel', 'crate'):
+              'cottage_c', 'celeiro', 'fountain', 'sign', 'barrel', 'crate'):
         enxuga(n)
     export('objetos')

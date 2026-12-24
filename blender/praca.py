@@ -1,6 +1,6 @@
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from objetos import *
 
-# Objetos da praca e do jardim -> assets/praca.glb (0.7). Os nomes repetem os de objetos.glb: estes valem.
+# Objetos da praca, do jardim, da fazendinha e das pontes -> assets/praca.glb. Os nomes repetem os de objetos.glb: estes valem.
 # Frente = -Y, origem no chao no centro da pegada. A Obra e as formas daqui tambem servem a moveis.py.
 
 FERRO, FERRO2 = '#3d5358', '#7d959a'
@@ -264,17 +264,17 @@ def chafariz():
     r = m.r
     cor = lambda: r.choice(PEDRA_CLARA)
     # degrau e parede: argamassa por tras (faz a sombra) e pedras uma a uma
-    m.gira([(1.44, 0), (1.44, .07), (1.2, .07)], 32, '#8b8477', tampa=False)
-    m.gira([(1.23, .05), (1.23, .42)], 32, '#8d8678', tampa=False)
-    n = 22
+    m.gira([(1.44, 0), (1.44, .07), (1.2, .07)], 24, '#8b8477', tampa=False)
+    m.gira([(1.23, .05), (1.23, .42)], 24, '#8d8678', tampa=False)
+    n = 18
     for i in range(n):
         a = T * i / n
         m.aduela([(1.47, 0), (1.47, .075), (1.44, .105), (1.2, .115)], a, a + T / n, cor(), passos=2)
     for f in range(2):
-        for i in range(20):
-            a = T * (i + f * .5) / 20 + r.uniform(-.012, .012)
+        for i in range(18):
+            a = T * (i + f * .5) / 18 + r.uniform(-.012, .012)
             o = Vector((math.cos(a), math.sin(a), 0))
-            almofada(m, o * 1.225 + UP * (.185 + f * .148), UP.cross(o), UP, o, .378 * r.uniform(.94, 1.0), .145, .05 * r.uniform(.8, 1.25), tom(rgb(cor()), r.uniform(.86, .98)), .34)
+            almofada(m, o * 1.225 + UP * (.185 + f * .148), UP.cross(o), UP, o, .42 * r.uniform(.94, 1.0), .145, .05 * r.uniform(.8, 1.25), tom(rgb(cor()), r.uniform(.86, .98)), .34)
     n = 16
     for i in range(n):
         a = T * (i + .5) / n
@@ -283,7 +283,7 @@ def chafariz():
     # coluna torneada, com caneluras
     m.gira([(.4, .3, .8), (.4, .5), (.37, .53, 1.05), (.3, .54)], 8, '#cbbfa9', '#efe5cf', tampa=False)
     m.gira([(.3, .52, .8), (.33, .56), (.32, .6, 1.05), (.25, .63, .85), (.17, .69, .85), (.15, .76), (.18, .86, 1.04), (.215, .94, 1.06), (.2, .99), (.14, 1.03, .8),
-            (.19, 1.06, 1.05), (.19, 1.09)], 24, '#cfc2aa', '#f0e6d0', tampa=False, onda=lambda a, z: 1 + (.07 * math.cos(8 * a) if .65 < z < 1 else 0))
+            (.19, 1.06, 1.05), (.19, 1.09)], 16, '#cfc2aa', '#f0e6d0', tampa=False, onda=lambda a, z: 1 + (.07 * math.cos(8 * a) if .65 < z < 1 else 0))
     for i in range(8):  # folhas de pedra abracando a taca
         a = T * i / 8 - math.pi / 2
         o = Vector((math.cos(a), math.sin(a), 0))
@@ -293,9 +293,9 @@ def chafariz():
         g = lambda a, y: 1 + .035 * max(0, (y - z) / h) * math.cos(lob * a)
         m.gira([(R * .25, z, .75), (R * .55, z + h * .18, .82), (R * .86, z + h * .52, .92), (R * .99, z + h * .84, 1.02), (R, z + h * .94, 1.08),
                 (R * .96, z + h, 1.1), (R * .89, z + h * .95, 1), (R * .86, z + h * .7, .8)], seg, *cs, tampa=False, onda=g)
-    taca(1.06, .66, .27, 10, 40, ('#cdbfa6', '#f6eedb'))
+    taca(1.06, .66, .27, 8, 32, ('#cdbfa6', '#f6eedb'))
     m.gira([(.17, 1.2, .8), (.12, 1.33), (.085, 1.4, .9), (.075, 1.47), (.105, 1.54, 1.06), (.11, 1.57), (.07, 1.6, .8), (.1, 1.64)], 16, '#cfc2aa', '#f0e6d0', tampa=False)
-    taca(1.62, .35, .17, 7, 28, ('#cdbfa6', '#f6eedb'))
+    taca(1.62, .35, .17, 6, 24, ('#cdbfa6', '#f6eedb'))
     m.gira([(.075, 1.7, .8), (.05, 1.78), (.045, 1.83, .9), (.085, 1.86, 1.05), (.05, 1.89)], 12, DOURADO, DOURADO2, tampa=False)
     m.gira([(.045, 1.88, .85), (.078, 1.93), (.08, 1.97, 1.05), (.055, 2.03, 1.1), (.025, 2.085, 1.15), (0, 2.12, 1.2)], 12, DOURADO, DOURADO2,
            onda=lambda a, z: 1 + .1 * math.cos(6 * a))
@@ -307,7 +307,7 @@ def chafariz():
     # agua: espelho com fundo mais escuro no meio, ladrilhos e moedas vistos atraves dela
     aneis = [(1.1, .42), (1.03, .42), (.94, .42), (.8, .42), (.6, .42), (.44, .42), (.3, .42)]
     tons_a = ['#d9f8f4', '#8fe3e6', '#5fcbd8', '#46b7cd', '#43b3ca', '#6fd3dd', '#d4f6f4']
-    s, vs, cs = 48, [], []
+    s, vs, cs = 36, [], []
     for (q, z), c in zip(aneis, tons_a):
         for i in range(s):
             a = T * i / s
@@ -315,44 +315,44 @@ def chafariz():
             cs.append(tom(rgb(c), 1.06 if (i // 2 + len(vs) // s) % 2 else .95))
     W.add(vs, [(k * s + i, k * s + (i + 1) % s, k * s + s + (i + 1) % s, k * s + s + i) for k in range(6) for i in range(s)], cs, [UP] * len(vs))
     for i in range(20):
-        a, q = r.uniform(-2.9, -.25), r.uniform(.5, .98)
+        a, q = r.uniform(0, T), r.uniform(.5, .98)
         g = r.uniform(.036, .048)
         c = mistura(rgb(r.choice((DOURADO2, '#ffcf5a', '#f3f0df'))), rgb('#4fc0d0'), .22)
         x, y = q * math.cos(a), q * math.sin(a)
         W.add([Vector((x + g * k * math.cos(T * j / 8), y + g * k * math.sin(T * j / 8), z)) for k, z in ((1, .426), (.68, .429)) for j in range(8)],
               [(j, (j + 1) % 8, 8 + (j + 1) % 8, 8 + j) for j in range(8)] + [tuple(range(8, 16))], [tom(c, .74)] * 8 + [tom(c, 1.05)] * 8, [UP] * 16)
     for q, z in ((.6, 1.3), (.32, 1.762)):
-        W.gira([(q, z, 1.1), (q * .6, z + .004, .95), (0, z + .008, 1.15)], 24, '#8fe0e8', var=0)
+        W.gira([(q, z, 1.1), (q * .6, z + .004, .95), (0, z + .008, 1.15)], 16, '#8fe0e8', var=0)
 
-    def jorro(a, r0, z0, r1, z1, sobe, g0, g1, n=7):
+    def jorro(a, r0, z0, r1, z1, sobe, g0, g1, n=6):
         o = Vector((math.cos(a), math.sin(a), 0))
         ps = [o * (r0 + (r1 - r0) * (i / n) ** .9) + UP * (z0 + sobe * 4 * (i / n) * (1 - i / n) + (z1 - z0) * (i / n) ** 2) for i in range(n + 1)]
-        W.varre(ps, redondo(1, 5, .7), '#a6ecf2', '#ffffff', ref=o.cross(UP), esc=[g0 + (g1 - g0) * i / n for i in range(n + 1)], ch=0, var=.03)
+        W.varre(ps, redondo(1, 4, .7), '#a6ecf2', '#ffffff', ref=o.cross(UP), esc=[g0 + (g1 - g0) * i / n for i in range(n + 1)], ch=0, var=.03)
         p = ps[-1]
         W.gira([(g1 * 3.4, 0, .72), (g1 * 2.1, .014, 1.08), (g1 * .9, .004, 1)], 10, '#d2f3f6', loc=(p.x, p.y, z1 + .002), var=0,
                onda=lambda b, z: 1 + (.13 * math.sin(3 * b + a * 5) + .08 * math.sin(5 * b) if z < .001 else 0))
-        for j in range(2 if a < 0 or a > 3.6 else 0):  # respingos
+        for j in range(1):  # respingos
             b = r.uniform(0, T)
             W.bola((p.x + math.cos(b) * g1 * 1.8, p.y + math.sin(b) * g1 * 1.8, z1 + r.uniform(.012, .06)), g1 * r.uniform(.3, .55), '#f2fdff', n=4, an=3)
     for i in range(8):
         jorro(T * (i + .5) / 8, .645, 1.32, .87, .42, .035, .026, .042)
     for i in range(6):
-        jorro(T * i / 6 - math.pi / 2, .335, 1.785, .5, 1.3, .03, .016, .026, 6)
+        jorro(T * i / 6 - math.pi / 2, .335, 1.785, .5, 1.3, .03, .016, .026, 5)
     for i in range(5):
-        jorro(T * i / 5 - math.pi / 2, .03, 2.1, .235, 1.765, .07, .01, .017, 6)
+        jorro(T * i / 5 - math.pi / 2, .03, 2.1, .235, 1.765, .07, .01, .017, 5)
 
     # vasos com flores na borda, vitorias-regias, musgo e capim
     for g, cor1, cor2 in ((-45, '#ff8fb8', '#fff3f7'), (-135, '#ffd257', '#ff9d6b'), (45, '#ff8fb8', '#ffd257'), (135, '#fff3f7', '#ff8fb8')):
         x, y = 1.24 * math.cos(math.radians(g)), 1.24 * math.sin(math.radians(g))
         m.gira([(.1, .535, .8), (.1, .56), (.055, .585, .85), (.06, .61), (.13, .68, 1), (.15, .75, 1.05), (.165, .765, 1.1), (.16, .785, 1.1), (.13, .77, .7)], 14, '#cfc2aa', '#f3ead6', (x, y, 0), tampa=False, var=0)
         m.bola((x, y, .8), (.13, .13, .08), '#3d8a3c', '#5fb04c', 8, 4)
-        m.copa([(x, y, .82, .16, .16, .11)], 34, .1, .042, ('#2f7d3a', '#5cb04a', '#b4e56c'))
-        for k in range(6 if g < 0 else 4):
-            b = math.radians(-90 + (k - (2.5 if g < 0 else 1.5)) * 52)
+        m.copa([(x, y, .82, .16, .16, .11)], 20, .12, .054, ('#2f7d3a', '#5cb04a', '#b4e56c'))
+        for k in range(5):
+            b = math.tau * k / 5 + math.radians(g)
             q = Vector((x + .13 * math.cos(b), y + .13 * math.sin(b), .87 + .03 * (k % 2)))
-            m.florzinha(q, (cor1, cor2)[k % 2], .058, (math.cos(b) * .5, math.sin(b) * .5 - .3, .8))
-        m.florzinha(Vector((x, y - .02, .94)), cor1, .062, (0, -.35, .9))
-    for g, q, e in ((-118, .72, .13), (-104, .9, .09), (-58, .93, .12), (-20, .72, .12), (-168, .8, .11)):
+            m.florzinha(q, (cor1, cor2)[k % 2], .058, (math.cos(b) * .6, math.sin(b) * .6, .8))
+        m.florzinha(Vector((x, y, .945)), cor1, .062, (0, 0, 1))
+    for g, q, e in ((-118, .72, .13), (-104, .9, .09), (-58, .93, .12), (-20, .72, .12), (-168, .8, .11), (62, .8, .13), (108, .92, .1)):
         x, y = q * math.cos(math.radians(g)), q * math.sin(math.radians(g))
         k = 14
         vs = [Vector((x, y, .433))] + [Vector((x + e * w * math.cos(math.radians(g + 200 + 320 * i / k)), y + e * w * math.sin(math.radians(g + 200 + 320 * i / k)), z))
@@ -366,7 +366,7 @@ def chafariz():
         o = Vector((math.cos(a), math.sin(a), 0))
         m.musgo(o * 1.375 + UP * .525, 7, .05, UP + o * .5, .7)
         m.musgo(o * 1.45 + UP * .09, 5, .055, UP + o * .4, .7)
-    for g, f in ((-141, '#fffaf0'), (-108, None), (-80, '#ffd257'), (-50, None), (-22, '#ff9ec2'), (5, None), (-172, '#ff9ec2')):
+    for g, f in ((-141, '#fffaf0'), (-108, None), (-80, '#ffd257'), (-50, None), (-22, '#ff9ec2'), (5, None), (-172, '#ff9ec2'), (40, '#fffaf0'), (72, None), (104, '#ff9ec2'), (140, '#ffd257')):
         a = math.radians(g)
         m.tufo(1.46 * math.cos(a), 1.46 * math.sin(a), 5, .16, flor=f)
     m.pe(.1, .78)
@@ -709,45 +709,274 @@ def caixote():
 
 
 # ---------- cercas ----------
-def cerca():
-    """Mouroes roliços de alturas diferentes: a serie continua igual de uma celula para a outra."""
+# Tudo passa pelo meio da celula: a cerca e' igual dos dois lados e as pontas (+-.5) casam com a vizinha, em linha.
+# Nos cantos, src/cercas.js escolhe o desenho pelas vizinhas: _canto (bracos para +X e para a frente), _te e _cruz.
+BRACOS = {'': 'lo', '_canto': 'ls', '_te': 'los', '_cruz': 'losn'}   # l = +X, o = -X, s = -Y (frente, +Z do jogo), n = +Y
+RUMO = {'l': 0, 'o': 180, 's': -90, 'n': 90}
+
+
+def mourao(m, x, y, h, q, i, topo='#e0a869'):
+    m.gira([(q * 1.08, 0, .8), (q, .08, .95), (q * .97, h * .55), (q, h - .06, 1.02), (q * .84, h - .018, 1.1), (q * .5, h, 1.2)], 9, '#a86f3e', topo, (x, y, 0), giro=i * .3,
+           onda=lambda a, z: 1 + .05 * math.sin(3 * a + i))
+
+
+def cerca(sufixo=''):
+    """Mouroes roliços de alturas diferentes atravessados por duas travessas."""
     m = Obra(21, .06)
-    for i, (h, q, cx, cy) in enumerate(((.62, .082, .01, 0), (.5, .066, -.012, .006), (.58, .076, -.008, 0), (.47, .064, .012, .004))):
-        x = -.375 + .25 * i
-        L = girar((x, 0, 0)) @ Matrix.Shear('XY', 4, (cx / h, cy / h))
-        m.gira([(q * 1.08, 0, .8), (q, .08, .95), (q * .97, h * .55), (q, h - .06, 1.02), (q * .84, h - .018, 1.1), (q * .5, h, 1.2)], 9, '#a86f3e', '#e0a869', M=L, giro=i * .3,
-               onda=lambda a, z: 1 + .05 * math.sin(3 * a + i))
-        for z in (.2, .4):
-            m.prego((x + cx * z / h, -q - .001, z), (0, -1, .1), .014, FERRO2, .7, 5)
-    for z, d in ((.2, .006), (.4, -.006)):  # travessas: as pontas casam com a celula vizinha
-        m.varre([(-.5, .07, z), (-.2, .075, z + d), (.15, .068, z - d), (.5, .07, z)], ret(.052, .075, .016), '#8f5c34', '#c98d53', ref=(0, 1, 0), ch=0)
-    m.tufo(-.25, -.05, 4, .15)
-    m.tufo(.27, -.04, 3, .12, flor='#ffd257')
+    reta = not sufixo
+    if reta:
+        for i, (h, q) in enumerate(((.62, .08), (.5, .066), (.58, .074), (.47, .064))):
+            mourao(m, -.375 + .25 * i, 0, h, q, i)
+            for z in (.2, .4):
+                for s in (-1, 1):
+                    m.prego((-.375 + .25 * i, s * (q + .001), z), (0, s, .1), .014, FERRO2, .7, 5)
+    else:
+        mourao(m, 0, 0, .66, .09, 1)
+    for k, b in enumerate(BRACOS[sufixo]):
+        R = girar((0, 0, 0), 0, 0, RUMO[b])
+        for z, d in ((.2, .006), (.4, -.006)):
+            m.varre([R @ Vector(p) for p in ((0, 0, z - d), (.25, 0, z + d), (.5, 0, z))], ret(.05, .078, .016), '#8f5c34', '#c98d53', ref=(0, 0, 1), ch=0)
+        if not reta:
+            h, q = ((.5, .066), (.54, .07))[k % 2]
+            x, y, _ = R @ Vector((.33, 0, 0))
+            mourao(m, x, y, h, q, k + 2)
+    m.tufo(-.25 if reta else -.12, -.1, 4, .15)
+    m.tufo(.25 if reta else .14, .1 if reta else -.13, 2, .12, flor='#ffd257')
     m.pe(.1, .7)
-    modelo('fence', [m.obj()])
+    modelo('fence' + sufixo, [m.obj()])
 
 
-def cerca_branca():
+def cerca_branca(sufixo=''):
+    """Ripas pontudas com a travessa por dentro e um mourao torneado no meio."""
     m = Obra(22, .02)
     c, t = '#dcd3c3', '#fffdf7'
+    m.bloco((0, 0, .26), (.1, .1, .52), c, t, .014)
+    m.bloco((0, 0, .53), (.13, .13, .035), c, t, .01)
+    m.gira([(.035, .545, .8), (.032, .555, .8)], 10, c, t, tampa=False)
+    m.bola((0, 0, .598), .052, c, t, 10, 6)
+    w = .058
+    for b in BRACOS[sufixo]:
+        R = girar((0, 0, 0), 0, 0, RUMO[b])
+        for x in (.2, .4):
+            m.recorte([(x - w, 0), (x + w, 0), (x + w, .43), (x + w * .62, .455), (x + w * .5, .5), (x, .56), (x - w * .5, .5), (x - w * .62, .455), (x - w, .43)], -.02, .02, c, t, .011, M=R, verso=True)
+        for z in (.16, .37):
+            for s in (-1, 1):
+                m.varre([R @ Vector((0, s * .027, z)), R @ Vector((.5, s * .027, z))], ret(.016, .07, .005), '#cfc5b4', '#fbf6ea', ref=R.to_3x3() @ Vector((0, 1, 0)), ch=0)
+    m.tufo(-.3 if not sufixo else -.1, -.08, 4, .14)
+    m.tufo(.12, -.09, 4, .13, flor='#ff9ec2')
+    if not sufixo:
+        m.tufo(.3, .08, 2, .13)
+    m.pe(.12, .76)
+    modelo('fence_white' + sufixo, [m.obj()])
+
+
+def porteira():
+    """Porteira aberta: dois mouroes altos, viga com plaquinha de ferradura e duas folhas encostadas dentro da celula."""
+    m = Obra(23, .06)
+    for s in (-1, 1):
+        x = s * .43
+        mourao(m, x, 0, 1.62, .07, s + 2)
+        m.gira([(.095, 1.6, .85), (.1, 1.62), (.075, 1.67, 1.08), (0, 1.7, 1.12)], 9, '#cf5743', '#f58a6e', (x, 0, 0))
+        for z in (.2, .4):  # emenda com a cerca vizinha
+            m.varre([(s * .4, 0, z), (s * .5, 0, z)], ret(.05, .078, .016), '#8f5c34', '#c98d53', ref=(0, 0, 1), ch=0)
+        m.varre([(x, 0, 1.28), (s * .32, 0, 1.4), (s * .19, 0, 1.47)], ret(.045, .045, .01), '#8f5c34', '#c98d53', ref=(0, 1, 0))
+        # folha aberta a 90 graus, dobradica no mourao
+        d = s * .34
+        for k in range(3):
+            z = .14 + k * .16
+            m.bloco((d, -.255, z), (.035, .43, .065), '#c78a4d', '#eebc7e', .01)
+        for y in (-.075, -.44):
+            m.bloco((d - s * .022, y, .31), (.03, .06, .46), '#a86f3e', '#d8a064', .01)
+        m.varre([(d + s * .02, -.08, .12), (d + s * .02, -.43, .48)], ret(.022, .05, .006), '#a86f3e', '#d8a064', ref=(1, 0, 0))
+        for z in (.14, .46):
+            m.varre([(x - s * .05, -.03, z), (d, -.06, z), (d, -.14, z)], ret(.03, .014, .004), FERRO, FERRO2, ref=(0, 0, 1))
+    m.varre([(-.56, 0, 1.5), (-.25, 0, 1.53), (.25, 0, 1.53), (.56, 0, 1.5)], redondo(.058, 8), '#96592f', '#c98549', ref=(0, 0, 1), ch=.02)
+    # plaquinha pendurada, igual dos dois lados
+    for x in (-.13, .13):
+        m.varre([(x, 0, 1.5), (x, 0, 1.4)], redondo(.008, 5), FERRO, FERRO2, ch=0)
+    m.recorte([(-.21, 1.2), (.21, 1.2), (.235, 1.23), (.22, 1.3), (.235, 1.38), (.21, 1.41), (-.21, 1.41), (-.235, 1.38), (-.22, 1.3), (-.235, 1.23)], -.02, .02, '#d3965a', '#f6c88d', .01, verso=True)
+    for g in (0, 180):
+        M = girar((0, 0, 1.31), 0, 0, g)
+        f = [(.075 * math.cos(math.radians(a)), .075 * math.sin(math.radians(a))) for a in range(-52, 233, 28)]
+        d = [(.045 * math.cos(math.radians(a)), .047 * math.sin(math.radians(a))) for a in range(-52, 233, 28)]
+        m.recorte(f + d[::-1], -.034, -.018, DOURADO, DOURADO2, .004, M, fundo=False)
+    for x, y, f in ((-.43, -.1, '#ff9ec2'), (.45, .1, '#ffd257'), (-.42, .12, None), (.42, -.12, None)):
+        m.tufo(x, y, 4, .14, flor=f)
+    m.pe(.1, .7)
+    modelo('porteira', [m.obj()])
+
+
+# ---------- fazendinha ----------
+def cocho():
+    """Cocho de madeira com dois lados: agua fresca e racao de milho."""
+    m = Obra(51, .05)
+    for s in (-1, 1):  # pes em X e cabeceiras
+        for k in (-1, 1):
+            m.varre([(s * .33, k * .2, 0), (s * .33, -k * .13, .3)], ret(.07, .06, .012), '#8a5a36', '#b87d4a', ref=(1, 0, 0))
+        m.recorte([(-.2, .17), (.2, .17), (.27, .47), (.2, .5), (-.2, .5), (-.27, .47)], -.025, .025, '#b0733f', '#e0a869', .012, girar((s * .43, 0, 0), 0, 0, 90), verso=True)
+    for k in (-1, 1):  # lados inclinados, duas tabuas cada
+        for i, (y, z) in enumerate(((.195, .25), (.235, .39))):
+            m.bloco((0, k * y, z), (.86, .035, .15), ('#b97c46', '#c98d53')[i], ('#dca466', '#eebc7e')[i], .012, (-k * 15, 0, 0))
+        m.bloco((0, k * .262, .478), (.94, .05, .04), '#a86f3e', '#d8a064', .012)
+    m.bloco((0, 0, .18), (.86, .36, .04), '#8a5a36')
+    m.recorte([(-.17, .2), (.17, .2), (.24, .47), (-.24, .47)], -.02, .02, '#a86f3e', '#d8a064', .008, girar((0, 0, 0), 0, 0, 90), verso=True)
+    # agua com brilho
+    vs, n = [Vector((-.215, 0, .425))], 16
+    for q, z in ((.55, .422), (1, .418)):
+        for i in range(n):
+            a = math.tau * i / n
+            c, d = math.cos(a), math.sin(a)
+            k = 1 / max(abs(c), abs(d))
+            vs.append(Vector((-.215 + .19 * c * k * q, .235 * d * k * q, z)))
+    m.add(vs, [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)] + [(1 + i, 1 + n + i, 1 + n + (i + 1) % n, 1 + (i + 1) % n) for i in range(n)],
+          [rgb('#dffbf8')] + [rgb('#7fdbe4')] * n + [rgb('#45b4cc')] * n, [UP] * len(vs))
+    # milho e folhas
+    m.bola((.215, 0, .37), (.2, .22, .12), '#d99a2b', '#f7c948', 12, 6)
+    r = m.r
+    for i in range(46):
+        a, q = i * 2.39996, math.sqrt((i + .5) / 46)
+        p = Vector((.215 + .175 * q * math.cos(a), .2 * q * math.sin(a), .372 + .122 * math.sqrt(max(.05, 1 - q * q * .9))))
+        m.bola(p, (.022, .017, .016), r.choice(('#ffd34a', '#f4b52e', '#ffe48a')), '#fff0a8', 5, 3)
+    for x, y, g in ((.12, -.1, 30), (.3, .09, 200), (.25, -.13, 110)):
+        m.folha(Vector((x, y, .485)), Vector((math.cos(math.radians(g)), math.sin(math.radians(g)), .35)).normalized(), UP, .15, .04, rgb('#4f9440'), rgb('#b2df70'), UP, .3)
+    m.tufo(-.4, -.24, 4, .13)
+    m.tufo(.4, .22, 4, .13, flor='#fffaf0')
+    m.pe(.1, .72)
+    modelo('cocho', [m.obj()])
+
+
+def feno():
+    """Fardo redondo deitado, com a espiral dos dois lados, cintas e palha solta."""
+    m = Obra(52, .04)
+    r, R, z0, W = m.r, .37, .36, .33
+    n = 26
+    vs, cs, fs = [], [], []
+    perfil = [(-W + .0, .93), (-W + .035, 1), (-W * .45, 1.025), (-W * .3, .985), (0, 1.03), (W * .3, .985), (W * .45, 1.025), (W - .035, 1), (W, .93)]
+    for x, k in perfil:
+        for i in range(n):
+            a = math.tau * i / n
+            q = R * k * (1 + .018 * math.sin(i * 5 + x * 30))
+            vs.append(Vector((x, q * math.cos(a), max(0, z0 + q * math.sin(a)))))
+            cs.append(tom(mistura(rgb('#cf9a35'), rgb('#ffdf86'), .35 + .5 * (math.sin(a) + 1) / 2), r.uniform(.86, 1.08) * (.9 if k < .99 and abs(x) < W * .4 else 1)))
+    for j in range(len(perfil) - 1):
+        fs += [(j * n + i, j * n + (i + 1) % n, j * n + n + (i + 1) % n, j * n + n + i) for i in range(n)]
+    m.add(vs, fs, cs, [ZERO] * len(vs))
+    for s in (-1, 1):  # espiral: aneis alternados que afundam para o meio
+        M = girar((s * W, 0, z0), 0, 0, 90 if s > 0 else -90)
+        an, vs, cs, k = 9, [], [], 18
+        for j in range(an + 1):
+            for i in range(k):
+                a = math.tau * i / k
+                q = R * .95 * (1 if j == 0 else 0 if j == an else max(0, 1 - (j - 1 + i / k) / (an - 1)))  # a primeira volta fecha com o fardo
+                vs.append(M @ Vector((q * math.cos(a), -.012 * (j % 2) + .0, q * math.sin(a))))
+                cs.append(tom(rgb('#f3cb62' if j % 2 else '#c48f30'), r.uniform(.94, 1.06)))
+        fs = [(j * k + i, j * k + i + 1, j * k + k + i + 1, j * k + k + i) for j in range(an) for i in range(k - 1)]
+        fs += [(j * k + k - 1, (j + 1) * k, (j + 2) * k, (j + 1) * k + k - 1) for j in range(an - 1)]
+        m.add([Vector((v.x, v.y, max(0, v.z))) for v in vs], fs, cs, [ZERO] * len(vs))
+    for x in (-W * .37, W * .37):  # cintas de corda
+        m.varre([(x, (R + .006) * math.cos(math.tau * i / 22), max(.004, z0 + (R + .006) * math.sin(math.tau * i / 22))) for i in range(22)], ret(.03, .018, .005), '#b5552f', '#e08a5a', ref=(1, 0, 0), ciclo=True)
+    for i in range(34):  # palhas soltas no pe' e espetadas em cima
+        if i < 22:
+            a = math.tau * i / 22
+            p, d = Vector((.4 * math.cos(a), .33 * math.sin(a), .012)), Vector((math.cos(a + r.uniform(-1.2, 1.2)), math.sin(a + r.uniform(-1.2, 1.2)), .15))
+        else:
+            a = r.uniform(.5, 2.6)
+            p, d = Vector((r.uniform(-W, W) * .85, R * math.cos(a), z0 + R * math.sin(a))), Vector((r.uniform(-1, 1), math.cos(a) * .7, math.sin(a) * .5))
+        m.folha(p, d.normalized(), UP if i < 22 else Vector((0, -.4, .8)).normalized(), r.uniform(.09, .15), .011, rgb('#c9952f'), rgb('#ffe48f'), UP, .2)
+    m.pe(.12, .78)
+    modelo('feno', [m.obj()])
+
+
+# ---------- placa que abre a edicao da ilha ----------
+def placa_ilha():
+    """Quadro com telhadinho: uma ilhazinha em relevo e um lapis grande cruzando a moldura, dos dois lados."""
+    m = Obra(53, .05)
+    for s in (-1, 1):
+        m.gira([(.062, 0, .8), (.052, .08), (.045, .5), (.046, .96)], 9, '#8a5a36', '#c08650', (s * .4, 0, 0), onda=lambda a, z: 1 + .05 * math.sin(3 * a + z * 5))
+        for i in range(5):
+            a = math.tau * i / 5 + s
+            m.bola((s * .4 + .085 * math.cos(a), .085 * math.sin(a), .03), (.045 * m.r.uniform(.8, 1.15), .04, .035), m.r.choice(PEDRA_CLARA), '#efe7d6', 6, 4)
+    m.bloco((0, 0, .6), (.74, .045, .56), '#8a5a36', '#b87d4a', .01)
+    for z in (.31, .89):
+        m.bloco((0, 0, z), (.86, .1, .065), '#c78a4d', '#f2c48a', .018)
+    for s in (-1, 1):
+        m.bloco((s * .4, 0, .6), (.065, .1, .56), '#c78a4d', '#f2c48a', .018)
+        # telhadinho de duas aguas em tabuas corais
+        for i in range(3):
+            m.bloco((s * (.09 + .155 * i), 0, 1.085 - .062 * i), (.175, .26, .035), '#cf5743', '#f58a6e', .012, (0, s * 21, 0))
+    m.varre([(0, -.14, 1.115), (0, .14, 1.115)], redondo(.03, 7), '#b8432f', '#e8705a', ref=(1, 0, 0))
+    m.recorte([(-.34, .92), (.34, .92), (0, 1.06)], -.03, .03, '#d8a064', '#f2c48a', .01, verso=True)
+    for g in (0, 180):
+        M = girar((0, 0, 0), 0, 0, g)
+        F = lambda x, y, z: M @ Vector((x, y, z))
+        # mar em relevo, com ondinhas
+        m.recorte([(-.355, .35), (.355, .35), (.355, .85), (-.355, .85)], -.034, -.02, '#38a7c4', '#a8ecf0', .006, M, fundo=False, var=0)
+        for x, z in ((-.25, .42), (.03, .39), (.25, .56), (-.27, .64)):
+            m.varre([F(x + (i - 3) * .022, -.036, z + .011 * math.sin(i * 1.6)) for i in range(7)], ret(.012, .016, .003), '#e6fbfb', '#ffffff', ref=F(0, 1, 0), ch=0, var=0)
+        # ilha: praia, grama, morrinho, casinha e coqueiro
+        oval = lambda rx, rz, z, n=18: [(rx * (1 + .06 * math.sin(3 * a + 1)) * math.cos(a) - .02, z + rz * math.sin(a)) for a in (math.tau * i / n for i in range(n))]
+        m.recorte(oval(.265, .115, .53), -.05, -.03, '#e8c987', '#fbe9b8', .012, M, fundo=False, var=0)
+        m.recorte(oval(.215, .085, .555), -.066, -.045, '#62b04c', '#a6dd6c', .012, M, fundo=False, var=0)
+        m.recorte([(-.02, .56), (.13, .56), (.12, .62), (.07, .65), (.01, .63)], -.078, -.06, '#4f9c49', '#8fd06a', .008, M, fundo=False, var=0)
+        m.recorte([(-.15, .55), (-.06, .55), (-.06, .625), (-.15, .625)], -.09, -.06, '#fbf0d9', '#fffaf0', .005, M, fundo=False, var=0)
+        m.recorte([(-.17, .62), (-.04, .62), (-.105, .69)], -.098, -.06, '#d9634d', '#ff9a80', .006, M, fundo=False, var=0)
+        m.varre([F(.07, -.085, .57), F(.078, -.088, .66), F(.095, -.09, .74)], redondo(.012, 6), '#96592f', '#c98549', ref=F(0, 1, 0), ch=0)
+        for a in (-15, 35, 90, 150, 200):
+            d = M.to_3x3() @ Vector((math.cos(math.radians(a)), -.35, math.sin(math.radians(a))))
+            m.folha(F(.095, -.092, .74), d.normalized(), (M.to_3x3() @ Vector((0, -1, .3))).normalized(), .1, .03, rgb('#3f9545'), rgb('#a9e06b'), (M.to_3x3() @ Vector((0, -.8, .6))).normalized(), .5)
+        m.bola(F(-.26, -.036, .77), (.045, .018, .045), '#ffb43a', '#ffe48f', 10, 5, var=0)
+        # lapis grande, atravessado no canto
+        L = M @ girar((.21, -.105, .5), 0, 38, 0)
+        hexa = redondo(.04, 6)
+        P = lambda z: L @ Vector((0, 0, z))
+        ref = L.to_3x3() @ Vector((1, 0, 0))
+        m.varre([P(-.16), P(.24)], hexa, '#f0a91c', '#ffd75e', ref=ref, ch=0, var=0)
+        m.varre([P(.24), P(.285)], redondo(.043, 6), '#9fb0b6', '#dfe8eb', ref=ref, ch=0, var=0)
+        m.varre([P(.285), P(.35)], redondo(.041, 8), '#f2809c', '#ffb3c4', ref=ref, ch=.02, var=0)
+        m.varre([P(-.16), P(-.235)], hexa, '#efcf9a', '#fbe6c0', ref=ref, esc=[1, .36], ch=0, var=0)
+        m.varre([P(-.235), P(-.275)], hexa, '#4a3a35', '#4a3a35', ref=ref, esc=[.36, .02], ch=0, var=0)
+    m.tufo(-.4, -.15, 5, .17, flor='#ffd257')
+    m.tufo(.42, -.14, 5, .15, flor='#ff9ec2')
+    m.tufo(.38, .15, 5, .16, flor='#fffaf0')
+    m.tufo(-.4, .14, 4, .15)
+    m.pe(.08, .75)
+    modelo('placa_ilha', [m.obj()])
+
+
+# ---------- pontes (src/pontes.js) ----------
+def pontes():
+    """Pecas de 1 m, desenhadas com z = 0 no topo do tabuado; no arquivo a base de cada uma fica em 0 e FUNDO, em
+    src/pontes.js, desce de volta. As tabuas atravessam o caminho, que corre em X."""
+    def peca(nome, m, fundo):
+        o = m.obj()
+        o.data.transform(Matrix.Translation((0, 0, fundo)))
+        modelo(nome, [o])
+
+    m = Obra(54, .09)
     for i in range(5):
         x = -.4 + .2 * i
-        if i == 2:  # mourao torneado com bola
-            m.bloco((x, 0, .26), (.1, .09, .52), c, t, .014)
-            m.bloco((x, 0, .53), (.13, .12, .035), c, t, .01)
-            m.gira([(.035, .545, .8), (.032, .555, .8)], 10, c, t, (x, 0, 0), tampa=False)
-            m.bola((x, 0, .598), .052, c, t, 10, 6)
-            continue
-        w = .058
-        m.recorte([(x - w, 0), (x + w, 0), (x + w, .43), (x + w * .62, .455), (x + w * .5, .5), (x, .56), (x - w * .5, .5), (x - w * .62, .455), (x - w, .43)], -.034, .012, c, t, .011)
-        for z in (.16, .37):
-            m.prego((x, -.034, z), (0, -1, 0), .011, '#c9bfae', .5, 5)
-    for z in (.16, .37):
-        m.varre([(-.5, .03, z), (.5, .03, z)], ret(.034, .07, .01), '#cfc5b4', '#fbf6ea', ref=(0, 1, 0), ch=0)
-    m.tufo(-.3, -.05, 4, .14)
-    m.tufo(.12, -.07, 4, .13, flor='#ff9ec2')
-    m.pe(.12, .76)
-    modelo('fence_white', [m.obj()])
+        m.bloco((x, 0, -.032), (.188, 1.0, .06), '#b57a45', '#e2ab6c', .013)
+        for y in (-.36, .36):
+            m.prego((x, y, -.002), (0, 0, 1), .014, FERRO2, .6, 5)
+    for y in (-.36, .36):
+        m.bloco((0, y, -.115), (1.0, .09, .11), '#7d5232', '#a06a40', .012)
+    peca('ponte_tabua', m, .17)
+    # corrimao: corre em X, na beirada (y = 0); duas travessas e tres balaustres
+    m = Obra(55, .05)
+    m.varre([(-.5, 0, .5), (0, 0, .512), (.5, 0, .5)], [(.042, -.02), (.042, .012), (.026, .03), (-.026, .03), (-.042, .012), (-.042, -.02)], '#b0733f', '#f0c184', ref=(0, 1, 0), ch=0, var=0)
+    m.varre([(-.5, 0, .2), (.5, 0, .2)], ret(.04, .055, .01), '#a86f3e', '#d8a064', ref=(0, 1, 0), ch=0, var=0)
+    for x in (-.25, 0, .25):
+        m.gira([(.024, -.02, .85), (.024, .16), (.034, .26, 1.05), (.022, .36), (.026, .5)], 8, '#b97c46', '#e8b477', (x, 0, 0), tampa=False)
+    m.bloco((0, 0, -.075), (1.0, .05, .1), '#96592f', '#c98549', .012)
+    peca('ponte_corrimao', m, .125)
+    # pilar: da agua ate' acima do corrimao, com anel de pedra-e-limo na linha da agua
+    m = Obra(56, .05)
+    m.gira([(.085, -1.0, .6), (.085, -.3, .7), (.08, -.16, .8), (.075, .0), (.068, .3), (.07, .55, 1.03), (.062, .57, 1.05)], 10, '#7d4f2e', '#cf955a', onda=lambda a, z: 1 + .035 * math.sin(3 * a + z * 4), tampa=False)
+    m.gira([(.082, .555, .85), (.094, .57), (.09, .6, 1.05), (.055, .64, 1.1), (0, .655, 1.12)], 10, '#cf5743', '#f58a6e')
+    m.gira([(.092, -.27, .7), (.098, -.235), (.09, -.2, 1.05)], 10, '#4f9440', '#8fc765', tampa=False)
+    for z in (-.02, .04):
+        m.gira([(.076, z, .75), (.088, z + .012), (.088, z + .034, 1.08), (.076, z + .046, .9)], 10, '#cfae78', '#f0d9a8', tampa=False)
+    peca('ponte_pilar', m, 1.0)
 
 
 # ---------- placa e concha ----------
@@ -812,7 +1041,10 @@ def concha():
 
 if __name__ == '__main__':
     reset()
-    for f in (chafariz, bau, poste_luz, banco, guarda_sol, correio, barril, caixote, cerca, cerca_branca, placa, concha):
+    for f in (chafariz, bau, poste_luz, banco, guarda_sol, correio, barril, caixote, cerca, cerca_branca, porteira, cocho, feno, placa_ilha, pontes, placa, concha):
         f()
+    for q in ('_canto', '_te', '_cruz'):
+        cerca(q)
+        cerca_branca(q)
     enxuga('fountain')
     export('praca')

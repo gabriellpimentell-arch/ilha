@@ -39,7 +39,7 @@ def escamas(m, S, fiadas, faixa_u, larg, cor, cor2, ciclo=False, alto=.05):
             vira = nf.dot(S(uc, v0)[1]) < 0
             m.add(topo, [cara[::-1] if vira else cara], c, [ZERO] * 9)
             vs = [q for j in range(9) for q in (topo[j], borda[j])]
-            fs = [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(8)]
+            fs = [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(1, 7)]  # as beiradas de cima ficam sob a fiada seguinte
             m.add(vs, [f[::-1] if vira else f for f in fs], [tom(base, .74 if j % 2 else .9) for j in range(18)], [ZERO] * 18)
 
 
@@ -137,8 +137,8 @@ def cumeeira(m, x, z, y0, y1, r, cor, cor2):
 
 
 # ---------- pedras e tijolos ----------
-def almofada(m, c, r, u, o, w, h, d, cor, canto=.3, lados8=True):
-    """Bloco de face abaulada: c = centro na parede, r/u/o = direita, cima e para fora."""
+def almofada(m, c, r, u, o, w, h, d, cor, canto=.3, lados8=True, raso=False):
+    """Bloco de face abaulada: c = centro na parede, r/u/o = direita, cima e para fora. raso: sem o degrau da borda (quase metade dos triangulos)."""
     k = canto * min(w, h)
     if lados8:
         q = [(w / 2, -h / 2 + k), (w / 2, h / 2 - k), (w / 2 - k, h / 2), (-w / 2 + k, h / 2),
@@ -149,18 +149,19 @@ def almofada(m, c, r, u, o, w, h, d, cor, canto=.3, lados8=True):
     c, r, u, o = Vector(c), Vector(r), Vector(u), Vector(o)
     base = rgb(cor) if isinstance(cor, str) else cor
     vs, cs = [], []
-    for fora, kx, t in ((0, 0, .72), (d * .6, 0, .9), (d, f, 1.04)):
+    aneis = ((0, 0, .74), (d, f, 1.03)) if raso else ((0, 0, .72), (d * .6, 0, .9), (d, f, 1.04))
+    for fora, kx, t in aneis:
         for x, y in q:
             vs.append(c + r * x * (1 - 2 * kx / w) + u * y * (1 - 2 * kx / h) + o * fora)
             cs.append(tom(base, t * (1 + .1 * y / h)))
-    fs = [(k * n + i, k * n + (i + 1) % n, k * n + n + (i + 1) % n, k * n + n + i) for k in (0, 1) for i in range(n)]
-    fs.append(tuple(range(2 * n, 3 * n)))
+    fs = [(k * n + i, k * n + (i + 1) % n, k * n + n + (i + 1) % n, k * n + n + i) for k in range(len(aneis) - 1) for i in range(n)]
+    fs.append(tuple(range(len(vs) - n, len(vs))))
     if r.cross(u).dot(o) < 0:
         fs = [g[::-1] for g in fs]
     m.add(vs, fs, cs, [ZERO] * len(vs))
 
 
-def fiada_pedras(m, a, b, z, h, d=.075, comp=.3, cores=PEDRAS):
+def fiada_pedras(m, a, b, z, h, d=.075, comp=.3, cores=PEDRAS, raso=False):
     """Pedras lado a lado de a ate' b (xy); o lado de fora fica 'a direita de quem anda."""
     a, b = Vector((*a, 0)), Vector((*b, 0))
     t = b - a
@@ -175,7 +176,7 @@ def fiada_pedras(m, a, b, z, h, d=.075, comp=.3, cores=PEDRAS):
     for w in ws:
         w *= L / sum(ws)
         hh = h * m.r.uniform(.84, 1.1)
-        almofada(m, a + t * (s + w / 2) + UP * (z + hh / 2), t, UP, o, w * .97, hh, d * m.r.uniform(.8, 1.2), tom(rgb(m.r.choice(cores)), m.r.uniform(.94, 1.05)))
+        almofada(m, a + t * (s + w / 2) + UP * (z + hh / 2), t, UP, o, w * .97, hh, d * m.r.uniform(.8, 1.2), tom(rgb(m.r.choice(cores)), m.r.uniform(.94, 1.05)), raso=raso)
         s += w
 
 
@@ -197,7 +198,7 @@ def pilha(m, x, y, z0, z1, w, cores=TIJOLOS, h=.115):
         for i in range(n):
             for a, b in (((-.5, .06), (.06, .5)) if i % 2 else ((-.5, -.2), (-.2, .28), (.28, .5))):
                 almofada(m, Vector((x, y, z0 + h * (i + .5))) + o * w / 2 + r * w * (a + b) / 2, r, UP, o, w * (b - a) * .95, h * .92, .025,
-                         tom(rgb(m.r.choice(cores)), m.r.uniform(.94, 1.06)), lados8=False)
+                         tom(rgb(m.r.choice(cores)), m.r.uniform(.94, 1.06)), lados8=False, raso=True)
 
 
 # ---------- rochas ----------
