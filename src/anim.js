@@ -221,11 +221,11 @@ const ACTIONS = {
     tracks: {
       'root.rx': [0, 0, 0.4, -Math.PI / 2],
       'root.py': [0, 0, 0.18, 0.12, 0.4, 0],
-      'armL.rz': [0, 0, 0.4, 0.28], 'armR.rz': [0, 0, 0.4, -0.28],
+      'armL.rz': [0, 0, 0.4, 0.1], 'armR.rz': [0, 0, 0.4, -0.1],
       'legL.rz': [0, 0, 0.4, 0.08], 'legR.rz': [0, 0, 0.4, -0.08],
       'head.rz': [0, 0, 0.5, 0.1],
       eyes: [0, 0, 0.2, 0, 0.4, -0.93],
-      elbL: [0, 0, 0.4, 0.5], elbR: [0, 0, 0.4, 0.25],
+      elbL: [0, 0, 0.4, 0.12], elbR: [0, 0, 0.4, 0.12],
     },
   },
   // Rede e vara pendem da mão (-Y). O ângulo final delas é braço + mão + corpo: 0 = para baixo,

@@ -65,7 +65,7 @@ const SEM_SOMBRA = new Set(['tufo_seco', 'seixo', 'relva_trevo', 'relva_flor', '
 // ---------------------------------------------------------------- LUZ (hora, névoa, de cima, de baixo, força, sol, força)
 const cor = (c) => new THREE.Color(c);
 const hora = (h, nevoa, cima, baixo, amb, sol, forca) => ({ h, nevoa: cor(nevoa), cima: cor(cima), baixo: cor(baixo), amb, sol: cor(sol), forca });
-const NOITE = ['#33407c', '#8fa4ff', '#5d5aa6', 1.75, '#a9c0ff', 1.15], DIA = ['#f7dfb4', '#fff6e2', '#e2b27c', 1.7, '#ffeec8', 2.25];
+const NOITE = ['#22327c', '#4f6dff', '#3340b4', 1.95, '#7f9fff', 1.35], DIA = ['#f7dfb4', '#fff6e2', '#e2b27c', 1.7, '#ffeec8', 2.25];
 const HORAS = [
   hora(0, ...NOITE), hora(4.8, ...NOITE), hora(6.2, '#ffcfae', '#ffe6d6', '#a9828a', 1.5, '#ffb684', 1.6), hora(8, ...DIA), hora(16.2, ...DIA),
   hora(18, '#ffb27e', '#ffdcc2', '#a5748a', 1.45, '#ff9a58', 2), hora(19.6, ...NOITE), hora(24, ...NOITE),
@@ -326,7 +326,7 @@ export function createDesert(ctx) {
   return {
     id: 'portal', nome: 'Deserto Dourado', aberto: true, piso: 1, scene, colliders, interactables,
     size: { x: X, z: Z }, bounds: { x0: -X + RAIO, x1: X - RAIO, z0: -Z + RAIO, z1: Z - RAIO },
-    spawn: { x: PORTAL.x, z: PORTAL.z + 1.7, rot: 0 },
+    spawn: { x: PORTAL.x, z: PORTAL.z + 2.2, rot: 0 },
     exit: { x: PORTAL.x, z: PORTAL.z + 1, r: 1.05, label: 'Voltar para a vila' },
     trilha: curvas[0], borboletas, vasos,
     get noite() { return escuro.value; },
@@ -554,7 +554,7 @@ export function materialVortice(tempo) {
 
 /** Desenho simples para um modelo que ainda não existe em deserto.glb. */
 function provisorio(nome) {
-  const bola = nome === 'seixo', g = bola ? new THREE.IcosahedronGeometry(0.13, 1).scale(1.15, 0.7, 1) : new THREE.CapsuleGeometry(0.3, 0.6, 3, 10).translate(0, 0.6, 0);
+  const bola = nome === 'seixo', g = bola ? new THREE.SphereGeometry(0.13, 11, 7).scale(1.2, 0.62, 0.95) : new THREE.CapsuleGeometry(0.3, 0.6, 3, 10).translate(0, 0.6, 0);
   const n = g.attributes.position.count, size = 4, c = new THREE.Color(bola ? '#d8b892' : '#c99a62'), cores = new Float32Array(n * size).fill(1);
   for (let i = 0; i < n; i++) { cores[i * size] = c.r; cores[i * size + 1] = c.g; cores[i * size + 2] = c.b; }
   g.setAttribute('color', new THREE.BufferAttribute(cores, size));

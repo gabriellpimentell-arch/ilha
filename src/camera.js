@@ -6,7 +6,7 @@ import { focusUniform } from './material.js';
 
 const FOV = 35; // o de telas deitadas; em pé abre mais
 const RAD = Math.PI / 180;
-const PITCH = 42 * RAD;
+const PITCH = 42 * RAD, PITCH_LUTA = 50 * RAD; // no deserto olha mais de cima: a cabeça do jogador não esconde o monstrinho
 const ZOOM_MIN = 7, ZOOM_MAX = 18;
 const ROOM_TOP = 2.1; // altura da sala que precisa aparecer
 const LOOK_Y = 0.6;
@@ -36,6 +36,8 @@ export function createCam(ctx) {
   let focusOn = null;
   let abalo = 0, abaloT = 0;    // tremida: m e s
   const solto = () => mode !== 'dentro' || !!ctx.interior?.aberto; // segue o jogador (na ilha e no deserto)
+
+  const inclina = () => (mode === 'dentro' && ctx.interior?.aberto ? PITCH_LUTA : PITCH);
 
   /** Distância mínima para os 8 cantos da sala caberem na tela. Em pé, chega mais perto e corta os lados: a câmera acompanha o jogador. */
   function roomDistance() {
@@ -100,7 +102,7 @@ export function createCam(ctx) {
 
   function snap() {
     mode = ctx.mode;
-    pitch = PITCH;
+    pitch = inclina();
     aheadX = aheadZ = 0;
     lastX = ctx.player.pos.x;
     lastZ = ctx.player.pos.z;
@@ -169,7 +171,7 @@ export function createCam(ctx) {
     y = lerp(de.y, target.y, k);
     z = lerp(de.z, target.z, k);
     dist = lerp(de.dist, target.dist, k) + Math.sin(Math.PI * k) * alto; // sobe no meio do caminho e desce
-    pitch = lerp(de.pitch, PITCH, k);
+    pitch = lerp(de.pitch, inclina(), k);
     place();
     if (voo.t < 1) return;
     const { ok } = voo;

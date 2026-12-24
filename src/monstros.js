@@ -10,6 +10,7 @@ const VE = 3.4, VE_DORMINDO = 2.6;   // m em que liga para o jogador
 const LARGA = 5, COLEIRA = 5.5;      // m até o jogador e até a casinha em que desiste
 const CALMA = 5;                     // s ignorando o jogador depois de desistir
 const RAIO_JOGADOR = 0.28;
+const MAIOR = 1.12; // os pequenos, um pouco maiores que no modelo: a cara deles se lê de longe
 const PI = Math.PI;
 
 /** aviso e folga em s; perto = distância em que prepara o ataque; vel = m/s ao seguir. */
@@ -335,7 +336,7 @@ export function createMonstros(ctx, sala, fx) {
     const y = Math.max(0.4, 1 + sq + m.sq), xz = 1 / Math.sqrt(y);
     m.g.position.set(m.x + treme, m.y + sobe, m.z);
     m.g.rotation.set(0, (m.virado ? 0 : m.rot) + giro, incl);
-    m.g.scale.set(xz * tam, y * tam, xz * tam);
+    m.g.scale.set(xz * tam * MAIOR, y * tam * MAIOR, xz * tam * MAIOR);
   }
   function brilha(m, dt) {
     const antes = m.flash;

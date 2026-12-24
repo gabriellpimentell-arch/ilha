@@ -104,8 +104,8 @@ kbd {
 #ui.armado > #avisos { top: calc(var(--t) + 54 * var(--u)); }
 /* com janela aberta, os avisos descem para não tapar o título */
 #ui:has(> #fundo:not([hidden])) > #avisos { top: auto; bottom: calc(var(--b) + 12 * var(--u)); max-width: calc(100vw - 24px); }
-/* no celular, o detalhe e os botões ficam embaixo: aí os avisos sobem */
-#ui:is([data-forma=pe], [data-forma=deitado]):has(> #fundo:not([hidden])) > #avisos { bottom: auto; top: var(--t); }
+/* no celular, o detalhe e os botões ficam embaixo: aí os avisos ficam logo abaixo do título */
+#ui:is([data-forma=pe], [data-forma=deitado]):has(> #fundo:not([hidden])) > #avisos { bottom: auto; top: calc(var(--t) + 66 * var(--u)); }
 .aviso {
   display: flex; align-items: center; gap: calc(8 * var(--u)); padding: calc(8 * var(--u)) calc(16 * var(--u)); border-radius: calc(20 * var(--u));
   background: rgba(74, 58, 53, .94); color: var(--creme); font-size: calc(15 * var(--u)); line-height: 1.25; text-align: center; text-wrap: balance;

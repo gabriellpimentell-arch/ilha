@@ -201,7 +201,7 @@ function begin() {
   ctx.ui.show();
   if (!hasGame) {
     ctx.ui.toast(ctx.device.toque ? 'Boas-vindas! Arraste o dedo do lado esquerdo para andar. Toque no relógio para abrir a mochila.'
-      : 'Boas-vindas! WASD anda, E interage, Tab abre a mochila.');
+      : 'Boas-vindas! Ande com WASD. Tecla\u00a0E: interagir. Tab: mochila.');
   }
   hasGame = true;
 }

@@ -10,8 +10,8 @@ export const CHEEKS = ['normal', 'forte', 'nada'];
 export const EYE_STYLES = ['redondo', 'brilhante', 'gatinho', 'sonolento', 'pontinho', 'estrela', 'cilios', 'sereno'];
 const DEFAULT_COLOR = '#6b4030';
 
-// Olhos dos vizinhos: [estilo, cor] de cada linha do atlas deles e a linha de cada modelo.
-const NPC_EYES = [['redondo', '#6b4030'], ['gatinho', '#4f9a63'], ['sonolento', '#5a3a2c'], ['cilios', '#5a6fae']];
+// Olhos dos vizinhos: [estilo, cor, giro] (giro em rad desfaz a inclinação do adesivo num rosto largo: sem ele o prefeito parece bravo) de cada linha do atlas deles e a linha de cada modelo.
+const NPC_EYES = [['redondo', '#6b4030'], ['gatinho', '#4f9a63'], ['redondo', '#5a3a2c', 0.42], ['cilios', '#5a6fae']];
 const NPC_ROW = { gato: 1, capivara: 2, urso: 0, ovelha: 3, cachorra: 3, coruja: 0 };
 
 // Vagas dos adesivos (igual a VAGA em blender/personagens.py).
@@ -348,8 +348,13 @@ function makeAtlas(sets, size, teeth) {
   const cells = new Map(), draw = [];
   const add = (name, fn) => { cells.set(name, draw.length); draw.push(fn); };
   sets.forEach((_, s) => {
-    for (const e of EYES) add(`e${s}L:${e}`, (g) => drawEye(g, ...sets[s], e, 1));
-    for (const e of EYES) add(`e${s}R:${e}`, (g) => drawEye(g, ...sets[s], e, -1));
+    const olho = (e, m) => (g) => {
+      const [estilo, cor, giro = 0] = sets[s];
+      if (giro) { g.translate(X, X); g.rotate(giro * m); g.translate(-X, -X); }
+      drawEye(g, estilo, cor, e, m);
+    };
+    for (const e of EYES) add(`e${s}L:${e}`, olho(e, 1));
+    for (const e of EYES) add(`e${s}R:${e}`, olho(e, -1));
   });
   const eyeCells = draw.length;
   for (const n of MOUTHS) add('m:' + n, (g) => MOUTH[n](g, X, X));

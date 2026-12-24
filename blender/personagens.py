@@ -1073,7 +1073,7 @@ def capivara():
     """Prefeito Barnabe': focinho largo, cartola, terno e faixa."""
     pelo, claro, terno, w = '#b98257', '#cb9668', '#3f5b86', 1.12
     f = funde(.09, bola((0, .010, .825), (.258, .245, .240)), bola((.115, -.035, .705), .145), bola((-.115, -.035, .705), .145), bola((0, -.03, .650), (.13, .13, .108)))
-    foc = funde(.05, recorta(.050, bola((0, -.170, .745), (.160, .185, .128)), plano((0, -1, .12), .425)), bola((0, -.165, .675), (.140, .120, .085)))
+    foc = funde(.05, recorta(.050, bola((0, -.170, .718), (.150, .185, .104)), plano((0, -1, .12), .422)), bola((0, -.165, .662), (.135, .120, .078)))
     corpo = corpo_blusa([(.6, terno)], .012, .205, w, barra='#34496d') + [quadril('#34496d', .006, w)]
     ab = lambda z: max(1.5, 24 * (z - .37) / .13)
     sf = no_tronco(.014, w)
@@ -1093,9 +1093,9 @@ def capivara():
     sf_ = funde(0, f, foc)
     ore = [massa(pelo, tira(.010, bola((.205, .040, .985), (.050, .030, .050), G('Y', 30)), bola((.212, .012, .988), (.028, .018, .028))), 100, .007, .3, alcance=.02)]
     return vizinho('capivara', f, pelo, corpo, [manga(terno, .052, .046, -.170, '#fff4e2', .016), mao(pelo, 130)],
-                   [cano('#34496d', .098, .050, .064, '#34496d'), *bota('#5b3f34', '#3a2a27', .125)], olho=(.158, .850, .080), boca=(sf_, .672, .062), bochecha=(.212, .755, .042),
-                   extra=[massa(claro, foc, 230, .010, .15, f), *chapeu, massa('#a06a48', recorta(.014, cresce(foc, .006), bola((0, -.33, .828), (.125, .13, .046))), 120, .008, 0, foc),
-                          *[massa('#4a3026', bola(frente(foc, s * .050, .812, .006)[0], (.017, .009, .009), G('Y', s * -28)), 30, .005, 0) for s in (1, -1)]],
+                   [cano('#34496d', .098, .050, .064, '#34496d'), *bota('#5b3f34', '#3a2a27', .125)], olho=(.150, .872, .084), boca=(sf_, .660, .062), bochecha=(.212, .765, .044),
+                   extra=[massa(claro, foc, 230, .010, .15, f), *chapeu, massa('#a06a48', recorta(.014, cresce(foc, .006), bola((0, -.33, .784), (.108, .13, .040))), 120, .008, 0, foc),
+                          *[massa('#4a3026', bola(frente(foc, s * .044, .772, .006)[0], (.017, .009, .009), G('Y', s * -28)), 30, .005, 0) for s in (1, -1)]],
                    orelhas=(ore, (.190, .035, .955)), w=w)
 
 
