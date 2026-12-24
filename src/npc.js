@@ -770,7 +770,8 @@ export function createNpcs(ctx) {
     nearest(x, z, r) {
       let best = null, bd = r;
       for (const n of list) {
-        const d = aqui(n) ? Math.hypot(n.pos.x - x, n.pos.z - z) : Infinity;
+        // o vendedor da barraca alcança por cima do balcão
+        const d = aqui(n) ? Math.hypot(n.pos.x - x, n.pos.z - z) - (n.posto && !n.sala ? 0.4 : 0) : Infinity;
         if (d <= bd) { bd = d; best = n; }
       }
       return best;

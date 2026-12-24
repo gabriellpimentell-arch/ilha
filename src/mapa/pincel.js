@@ -31,36 +31,37 @@ export const onda = (x, z, s = 0) => (Math.sin(x * 0.83 + z * 0.41 + s) + Math.s
 const M = 12, L = N + M * 2 + 2; // folga em volta do mapa: as faixas do mar passam da borda
 /**
  * Contorno das células em que `dentro(cx, cz)` vale, em curvas macias, como lista de anéis de pontos.
+ * fora: conta também a folga em volta do mapa (só o mar precisa).
  * passos: quantas vezes alisa (sem encolher: vai e volta, como Taubin); mao: tamanho da ondulação, em células.
  */
-export function aneis(dentro, passos = 5, mao = 0.1, s = 0) {
-  const saida = new Map(), chave = (x, z) => (z + M) * L + x + M, livre = new Uint8Array(L * L);
-  for (let z = -M; z < N + M; z++) for (let x = -M; x < N + M; x++) if (dentro(x, z)) livre[chave(x, z)] = 1;
-  const tem = (x, z) => x >= -M && z >= -M && livre[chave(x, z)];
-  const liga = (ax, az, bx, bz) => { const k = chave(ax, az), l = saida.get(k); if (l) l.push([ax, az, bx, bz]); else saida.set(k, [[ax, az, bx, bz]]); };
-  for (let z = -M; z < N + M; z++) for (let x = -M; x < N + M; x++) {
-    if (!livre[chave(x, z)]) continue;
-    if (!tem(x, z - 1)) liga(x, z, x + 1, z);
-    if (!tem(x + 1, z)) liga(x + 1, z, x + 1, z + 1);
-    if (!tem(x, z + 1)) liga(x + 1, z + 1, x, z + 1);
-    if (!tem(x - 1, z)) liga(x, z + 1, x, z);
+export function aneis(dentro, passos = 5, mao = 0.1, s = 0, fora = false) {
+  const m0 = fora ? -M : 0, m1 = fora ? N + M : N, livre = new Uint8Array(L * L), sai = new Uint8Array(L * L); // sai: por quina, para que lados (leste, sul, oeste, norte) parte uma beirada
+  const chave = (x, z) => (z + M) * L + x + M;
+  for (let z = m0; z < m1; z++) for (let x = m0; x < m1; x++) if (dentro(x, z)) livre[chave(x, z)] = 1;
+  for (let z = m0; z < m1; z++) for (let x = m0; x < m1; x++) {
+    const k = chave(x, z);
+    if (!livre[k]) continue;
+    if (z === m0 || !livre[k - L]) sai[k] |= 1;
+    if (!livre[k + 1]) sai[k + 1] |= 2;
+    if (!livre[k + L]) sai[k + L + 1] |= 4;
+    if (x === m0 || !livre[k - 1]) sai[k + L] |= 8;
   }
-  const todos = [];
-  for (const lista of saida.values()) while (lista.length) {
-    let e = lista.pop();
-    const X = [], Z = [], [ix, iz] = e;
+  const DX = [1, 0, -1, 0], DZ = [0, 1, 0, -1], todos = [];
+  for (let z0 = m0; z0 <= m1; z0++) for (let x0 = m0; x0 <= m1; x0++) for (const k0 = chave(x0, z0); sai[k0];) {
+    const X = [], Z = [];
+    let x = x0, z = z0, k = k0, d = Math.log2(sai[k0] & -sai[k0]);
     for (;;) {
-      X.push((e[0] + e[2]) / 2); Z.push((e[1] + e[3]) / 2);
-      if (e[2] === ix && e[3] === iz) break;
-      const l = saida.get(chave(e[2], e[3])), dx = e[2] - e[0], dz = e[3] - e[1];
-      let i = l.findIndex((o) => (o[2] - o[0]) * -dz + (o[3] - o[1]) * dx > 0); // em diagonal, as manchas ficam separadas
-      if (i < 0) i = 0;
-      e = l.splice(i, 1)[0];
+      sai[k] &= ~(1 << d);
+      X.push(x + DX[d] / 2); Z.push(z + DZ[d] / 2);
+      x += DX[d]; z += DZ[d]; k = chave(x, z);
+      if (k === k0) break;
+      const b = sai[k], q = (d + 1) % 4, r = (d + 3) % 4;
+      if (b & (1 << q)) d = q; else if (!(b & (1 << d))) { if (b & (1 << r)) d = r; else break; } // em diagonal, vira à direita: as manchas ficam separadas
     }
     const n = X.length;
     let a = X, b = Z;
     for (let k = 0; k < passos * 2; k++) {
-      const f = k % 2 ? -0.53 : 0.5, c = new Array(n), d = new Array(n);
+      const f = k % 2 ? -0.53 : 0.5, c = new Float64Array(n), d = new Float64Array(n);
       for (let i = 0; i < n; i++) {
         const p = i ? i - 1 : n - 1, q = i + 1 < n ? i + 1 : 0;
         c[i] = a[i] + f * ((a[p] + a[q]) / 2 - a[i]);
@@ -68,7 +69,7 @@ export function aneis(dentro, passos = 5, mao = 0.1, s = 0) {
       }
       a = c; b = d;
     }
-    todos.push(a.map((x, i) => [x + onda(x, b[i], s) * mao, b[i] + onda(b[i], x, s + 4) * mao]));
+    todos.push(Array.from(a, (x, i) => [x + onda(x, b[i], s) * mao, b[i] + onda(b[i], x, s + 4) * mao]));
   }
   return todos;
 }
@@ -83,7 +84,7 @@ export function curvas(lista) {
   }
   return p;
 }
-export const contorno = (dentro, passos, mao, s) => curvas(aneis(dentro, passos, mao, s));
+export const contorno = (dentro, passos, mao, s, fora) => curvas(aneis(dentro, passos, mao, s, fora));
 
 // ---------------------------------------------------------------- formas (servem soltas ou somadas num caminho só)
 export const bola = (x, z, rx, rz = rx, a = 0, p = new Path2D()) => { p.moveTo(x + Math.cos(a) * rx, z + Math.sin(a) * rx); p.ellipse(x, z, rx, rz, a, 0, TAU); return p; };

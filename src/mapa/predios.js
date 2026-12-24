@@ -129,12 +129,13 @@ export function predios(b, est, K) {
   }
   /** Cumeeira de lado: a água do sul aparece inteira e a do norte, uma tira. */
   function telhadoLado(o, e, lado, W, P, H, R) {
-    const a = W / 2 + 0.28, quatro = e.forma === 'quatro', pts = perfil(quatro ? 'agua' : e.forma).map(([t, h]) => [(t - 1) * -0.5, h]).reverse(); // t: 0 no beiral do sul .. 1 no do norte
-    const Y = ([t, h]) => -H + 0.2 - t * (P + 0.2) - h * R, meio = quatro ? 0.42 : 0, larg = (h) => a - (quatro ? Math.min(h, 0.8) * 1.55 : 0) - (e.forma === 'arco' ? 0 : 0);
-    const n = pts.length - 1;
+    const a = W / 2 + 0.28, quatro = e.forma === 'quatro';
+    // t: 0 no beiral do sul .. 1 no do norte; h: 0..1. As quatro águas param no terraço de cima: o resto fica escondido atrás.
+    const pts = quatro ? [[0, 0], [0.1, 0.2], [0.2, 0.4], [0.3, 0.6], [0.4, 0.8], [0.62, 0.8]] : perfil(e.forma).map(([t, h]) => [(t - 1) * -0.5, h]).reverse();
+    const meio = 0.4, larg = (h) => a - (quatro ? h * 1.55 : 0), n = pts.length - 1;
     parede(e, caixa(-W / 2, -H, W, H), W, H);
     fachada(o, e, lado, W, H);
-    const casca = new Path2D(), E = [], D_ = []; for (const p of pts) { const h = quatro ? Math.min(p[1], 0.8) : p[1], y = quatro ? -H + 0.2 - p[0] * (P + 0.2) - h * R : Y(p); E.push([-larg(h), y]); D_.push([larg(h), y]); }
+    const casca = new Path2D(), E = [], D_ = []; for (const [t, h] of pts) { const y = -H + 0.2 - t * (P + 0.2) - h * R; E.push([-larg(h), y]); D_.push([larg(h), y]); }
     casca.moveTo(...E[0]); for (const p of D_) casca.lineTo(...p); for (let i = n; i >= 0; i--) casca.lineTo(...E[i]); casca.closePath();
     g.save(); g.translate(0, 0.16); g.globalAlpha = 0.2; pinta(poli([-W / 2, D_[0][1]], [W / 2, D_[0][1]], [W / 2, D_[0][1] + 0.12], [-W / 2, D_[0][1] + 0.12]), '#3b2b52'); g.restore();
     for (let i = n - 1; i >= 0; i--) { // do norte para o sul: quem está na frente cobre
@@ -148,8 +149,8 @@ export function predios(b, est, K) {
       for (let i = 0; i < n; i++) { const [y0, y1] = [E[i][1], E[i + 1][1]]; if (y1 >= y0 || y1 > alto) continue; alto = y1; linhas.moveTo(-a, y1); linhas.lineTo(a, y1); for (let x = -a + (i % 2 ? 0.25 : 0.5); x < a; x += 0.5) { juntas.moveTo(x, y0); juntas.lineTo(x, y1); } }
       telhas(linhas, juntas, e.teto);
       if (quatro) for (const s of [-1, 1]) pinta(poli([s * a, E[0][1]], [s * larg(0.8), -H + 0.2 - meio * (P + 0.2) - 0.8 * R], [s * larg(0.8), -99], [s * a, -99]), s < 0 ? 'rgba(255,255,230,.22)' : 'rgba(50,40,90,.2)');
-      pinta(caixa(-a, E[0][1] - 0.14, 0.16, -99), 'rgba(255,255,240,.5)');
     });
+    if (!quatro) for (const q of [-1, 1]) { const x = q * (a - 0.1), topo2 = Math.min(...E.map((p) => p[1])); risco([[x, E[0][1]], [x, topo2]], traco(e.teto), 0.32); risco([[x, E[0][1] - 0.02], [x, topo2 + 0.02]], neve ? NEVE : clara(e.parede, 0.6), 0.17); } // testeiras das empenas, de lado
     pinta(vis, null, traco(e.teto), l());
     const cume = Math.min(...E.map((p) => p[1]));
     if (!quatro && e.forma !== 'arco') risco([[-a, -H + 0.2 - 0.5 * (P + 0.2) - R], [a, -H + 0.2 - 0.5 * (P + 0.2) - R]], nevada(clara(e.teto, 0.42), 0.9), 0.2);
@@ -182,7 +183,7 @@ export function predios(b, est, K) {
 
   // ---------------------------------------------------------------- as que não são casa
   function barraca(o, e, lado, W, P) {
-    const m = W / 2 - 0.05, H = 1.5, c = '#b97b4c';
+    const m = W / 2 - 0.05, H = 1.6, c = '#b97b4c';
     if (lado === 'frente' || lado === 'fundo') {
       for (const s of [-1, 1]) pinta(caixa(s * m - 0.09, -H - 0.3, 0.18, H + 0.3, 0.05), c, traco(c), l() * 0.6);
       pinta(caixa(-m, -H + 0.1, m * 2, H - 0.75, 0), escura(c, 0.45)); // dentro da barraca, na sombra
@@ -201,7 +202,7 @@ export function predios(b, est, K) {
       if (neve) pinta(gomos(0, y0 + 0.2, a * 1.05, 0.62, 9, 0.2), NEVE);
     });
     pinta(f, null, traco(e.teto), l());
-    placa(0, (y0 + y1) / 2 + 0.05, 0.72, e.simbolo, e.teto);
+    placa(0, (y0 + y1) / 2 - 0.05, 0.7, e.simbolo, e.teto);
   }
   function chafariz(P, W) {
     const r = W / 2 - 0.05, q = r * Math.max(0.72, K), y = -P / 2, borda = traco('#b9ad98');

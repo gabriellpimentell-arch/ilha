@@ -63,7 +63,7 @@ export function createInteract(ctx) {
 
   const seated = () => player.rig.playing === 'sit';
   const fishing = () => !!ctx.fishing?.active;
-  const occupied = () => [player.cell(), ...ctx.npcs.cells()];
+  const occupied = () => [player.cell(), ...ctx.npcs.cells(), ...(ctx.fazenda.cells?.() ?? [])];
 
   /** Está no meio de algo que não pode ser interrompido? */
   function blocked() {
@@ -147,7 +147,11 @@ export function createInteract(ctx) {
     if (def.acao === 'casa') add('Entrar', () => ctx.enterHouse());
     else if (def.acao === 'portal') add('Atravessar o portal', () => ctx.enterRoom(type));
     else if (ctx.rooms.has(type)) add(`${def.nome}: entrar`, () => ctx.enterRoom(type));
-    else if (def.acao === 'loja') add(`${def.nome}: ver a loja`, () => ctx.shop.open(def.loja));
+    else if (def.acao === 'loja') { // barraca: o vendedor atende do outro lado do balcão
+      const quem = ctx.npcs.atendente(type);
+      if (quem) add(`Conversar com ${quem.data.nome}`, () => talkTo(quem));
+      else add(`${def.nome}: ver a loja`, () => ctx.shop.open(def.loja));
+    }
     else if (def.acao === 'bater') {
       add('Bater na porta', () => {
         ctx.audio.play('step_madeira', { pitch: 1.4 });

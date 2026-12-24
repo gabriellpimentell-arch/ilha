@@ -10,6 +10,7 @@ import { predios } from './mapa/predios.js';
 import { rostos } from './mapa/gente.js';
 
 const SOBE = 0.5;      // células que cada nível de terra sobe no desenho
+const VOLTA = [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-0.7, -0.7], [0.7, 0.7], [0.7, -0.7], [-0.7, 0.7]];
 const PONTOS = 3.4e6;  // teto de pontos da tela do mapa (celular de tela muito densa)
 const RECADO = 6000;   // ms que o balão de um toque fica aberto
 const CASAL = new Set(['fence', 'fence_white', 'porteira']);
@@ -37,7 +38,7 @@ export function createMapView(ctx) {
     if (x1 <= x0) { x0 = z0 = 0; x1 = z1 = N; }
     const larg = x1 - x0 + 3, alto = z1 - z0, folga = 4.2; // folga: mar em cima e embaixo, e o que fica em pé na beirada norte
     let K = 0.78, u = Math.min(W / larg, H / (alto * K + folga));
-    K = clamp((H / u - folga) / alto, 0.78, 0.96);
+    K = clamp((H / u - folga) / alto, 0.78, 1);
     u = Math.min(W / larg, H / (alto * K + folga));
     return { x: (x0 + x1 - W / u) / 2, y: (z0 + z1) * K / 2 - (H / u) / 2 - 0.35, u, K, W, H };
   }
@@ -103,7 +104,7 @@ export function createMapView(ctx) {
       if (i.f) {
         const { o, f } = i;
         bg.setTransform(u * E, 0, 0, u * E, px(i.x), (y - v.y) * u); casas.predio(o);
-        const d = doorOf(o), rot = o.rot ?? 0, porta = rot === 0 ? [d.cx + 0.5, y + 0.3] : rot === 2 ? [d.cx + 0.5, y - f.d * K * 0.2] : [i.x + (rot === 1 ? 1 : -1) * (f.w / 2 + 0.5) * E, (d.cz + 0.6) * K - i.h];
+        const d = doorOf(o), rot = o.rot ?? 0, porta = rot === 0 ? [d.cx + 0.5, y + (o.type.startsWith('stall') ? 0.3 : 0.2)] : rot === 2 ? [d.cx + 0.5, y - f.d * K * 0.2] : [i.x + (rot === 1 ? 1 : -1) * (f.w / 2 + 0.5) * E, (d.cz + 0.6) * K - i.h];
         const pt = BUILDINGS[o.type].acao === 'loja' || BUILDINGS[o.type].acao === 'prefeitura';
         const sobra = o.type === 'fountain' ? 0.8 : o.type === 'portal' ? 1.5 : o.type === 'townhall' ? 4.4 : o.type.startsWith('stall') ? 1 : 2.4;
         marcos.push({ o, nome: BUILDINGS[o.type].nome, loja: pt, porta: [(porta[0] - v.x) * u, (porta[1] - v.y) * u], cx: px(i.x), caixa: [px(i.x) - (f.w * E * u) / 2, (y - v.y - f.d * K * E - sobra) * u, f.w * E * u, (f.d * K * E + sobra) * u] });
@@ -123,24 +124,28 @@ export function createMapView(ctx) {
     /** Melhor lugar no mar aberto para algo com rx de meia largura (células) e ry para cima; puxa: para onde prefere ir (0..1). */
     const lugar = (rx, ry, puxa, minimo = 0.8) => {
       let melhor = null, nota = -1e9;
-      for (let y = borda + ry * u; y < H - borda - ry * u; y += u * 0.7) for (let x = borda + rx * u; x < W - borda - rx * u; x += u * 0.7) {
-        const cx = x / u + v.x, cz = (y / u + v.y) / K; let d = 99;
-        for (const [i, j] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-0.7, -0.7], [0.7, 0.7], [0.7, -0.7], [-0.7, 0.7]]) d = Math.min(d, dist(Math.floor(cx + i * rx), Math.floor(cz + (j * ry) / K)));
-        if (d < minimo) continue;
-        const q = [x - rx * u, y - ry * u, rx * 2 * u, ry * 2 * u];
+      for (let y = borda + ry * u; y < H - borda - ry * u; y += u * 1.1) for (let x = borda + rx * u; x < W - borda - rx * u; x += u * 1.1) {
+        const perto = Math.hypot(x / W - puxa[0], y / H - puxa[1]) * 9;
+        if (2 - perto <= nota) continue; // nem no melhor mar ganharia
+        const q = [x - rx * u, y - ry * u, rx * 2 * u, ry * 2 * u], cx = x / u + v.x, cz = (y / u + v.y) / K;
         if (reservas.some((r) => cruza(r, q))) continue;
-        const n = Math.min(d, 4) * 0.5 - Math.hypot(x / W - puxa[0], y / H - puxa[1]) * 9;
+        let d = 99;
+        for (const [i, j] of VOLTA) d = Math.min(d, dist(Math.floor(cx + i * rx), Math.floor(cz + (j * ry) / K)));
+        if (d < minimo) continue;
+        const n = Math.min(d, 4) * 0.5 - perto;
         if (n > nota) { nota = n; melhor = [x, y, q]; }
       }
       if (melhor) reservas.push(melhor[2]);
       return melhor && [melhor[0] / u + v.x, melhor[1] / u + v.y];
     };
     const t = clamp((Math.min(W, H) * 0.082) / u, 2.6, 7), rosa = lugar(t * 1.3, t * 1.3, W > H ? [0.93, 0.86] : [0.86, 0.97], 0.4) ?? lugar(t, t, [0.9, 0.9], 0);
-    const barco = lugar(2.2, 2.4, W > H ? [0.12, 0.62] : [0.2, 0.96]), baleia = lugar(2.6, 1.8, W > H ? [0.86, 0.36] : [0.5, 0.04]), barco2 = W > H * 1.5 && lugar(2, 2, [0.2, 0.95]);
+    const deitado = W > H, e1 = deitado ? 1 : 1.35, l2 = (rx, ry, puxa) => lugar(rx * e1, ry * e1, puxa);
+    const barco = l2(2.2, 2.4, deitado ? [0.12, 0.62] : [0.22, 0.86]), baleia = l2(2.6, 1.8, deitado ? [0.86, 0.36] : [0.2, 0.2]), barco2 = l2(2, 2, deitado ? [0.2, 0.95] : [0.62, 0.14]);
+    const nuvens = (deitado ? [[0.05, 0.36], [0.97, 0.3]] : [[0.95, 0.24], [0.04, 0.72], [0.5, 0.97]]).map((p) => l2(2.7, 1.5, p)).filter(Boolean);
     pe(0, 0);
     const ondas = new Path2D();
     for (let z = Math.floor(v.y); z < v.y + H / u; z += 1) for (let x = Math.floor(v.x); x < v.x + W / u; x += 1) {
-      if (hash(x, z, 71) > 0.045 || dist(x, Math.floor(z / K)) < 3) continue;
+      if (hash(x * 3 + 7, z * 5, 171) > 0.026 || dist(x, Math.floor(z / K)) < 3) continue;
       const q = [px(x - 1), (z - v.y - 0.6) * u, u * 2.4, u * 1.2]; if (reservas.some((r) => cruza(r, q))) continue;
       const a = x + hash(x, z, 72) * 0.6, s = 0.8 + hash(x, z, 73) * 0.5; ondas.moveTo(a - s, z); ondas.quadraticCurveTo(a - s * 0.5, z - 0.5 * s, a, z); ondas.quadraticCurveTo(a + s * 0.5, z - 0.5 * s, a + s, z);
       if (hash(x, z, 74) < 0.4) { ondas.moveTo(a - s * 0.2, z + 0.55); ondas.quadraticCurveTo(a + s * 0.3, z + 0.1, a + s * 0.8, z + 0.55); }
@@ -155,14 +160,21 @@ export function createMapView(ctx) {
       const s = new Path2D(); s.moveTo(-1.6, 0.72); s.quadraticCurveTo(0, 0.95, 1.75, 0.66); s.quadraticCurveTo(1.4, 1.6, 0.6, 1.6); s.lineTo(-0.7, 1.6); s.quadraticCurveTo(-1.4, 1.5, -1.6, 0.72); s.closePath(); pinta(s, '#cf8f55', traco('#cf8f55'), b.linha); dentro(s, () => pinta(bola(0, 1.75, 2, 0.5), '#a8653a')); pinta(poli([0, -1.9], [0, -2.35], [-0.62, -2.12]), '#ffcf5a');
       bg.restore();
     };
-    if (barco) vela(barco, '#f0695f'); if (barco2) vela(barco2, '#ffbf47', 0.8);
+    if (barco) vela(barco, '#f0695f', e1); if (barco2) vela(barco2, '#ffbf47', 0.8 * e1);
     if (baleia) { // só as costas, o rabo e o esguicho
-      const c = '#5b87b8'; bg.save(); bg.translate(...baleia);
+      const c = '#5b87b8'; bg.save(); bg.translate(...baleia); bg.scale(e1, e1);
       const p = new Path2D(); p.moveTo(-1.7, 0.75); p.bezierCurveTo(-1.6, -0.7, 0.3, -0.95, 1.05, 0.75); p.closePath(); pinta(p, c, traco(c), b.linha); dentro(p, () => pinta(bola(-0.7, -0.05, 0.75, 0.24, -0.3), 'rgba(255,255,255,.35)')); pinta(bola(-1.08, 0.36, 0.1, 0.12), '#2c2540');
       const r = new Path2D(); r.moveTo(1.45, 0.75); r.quadraticCurveTo(1.75, 0.2, 1.75, -0.2); r.quadraticCurveTo(1.2, -0.25, 1.15, -0.8); r.quadraticCurveTo(1.75, -0.85, 1.9, -0.4); r.quadraticCurveTo(2.1, -0.9, 2.7, -0.75); r.quadraticCurveTo(2.6, -0.2, 2.08, -0.15); r.quadraticCurveTo(2.1, 0.4, 1.95, 0.75); r.closePath(); pinta(r, c, traco(c), b.linha);
       const e = new Path2D(); for (const s of [-1, 1]) { e.moveTo(-0.75, -0.6); e.quadraticCurveTo(-0.75, -1.6, -0.75 + s * 0.62, -1.25); } risco(e, '#f4fdff', 0.17); pinta(bola(0.4, 0.82, 2.6, 0.24), 'rgba(255,255,255,.75)');
       bg.restore();
     }
+    nuvens.forEach(([x, y], i) => { // nuvens de algodão, com a sombra no mar
+      bg.save(); bg.translate(x, y); bg.scale(i % 2 ? -e1 : e1, e1);
+      const nuvem = (dy) => { const p = bola(-1.3, 0.3 + dy, 0.85, 0.6); for (const [a, c, r] of [[-0.45, -0.2, 1], [0.6, -0.05, 0.85], [1.45, 0.35, 0.7], [0.1, 0.4, 1]]) bola(a, c + dy, r, r * 0.78, 0, p); return p; };
+      bg.save(); bg.translate(0.5, 1.15); pinta(nuvem(0), 'rgba(20,70,110,.16)'); bg.restore();
+      const p = nuvem(0); risco(p, '#8fb4c8', b.linha * 2); pinta(p, '#ffffff'); dentro(p, () => { bg.globalAlpha = 0.5; pinta(nuvem(0.62), '#cfe4ee'); bg.globalAlpha = 1; });
+      bg.restore();
+    });
     if (rosa) rosaDosVentos(b, rosa, t);
     cena = { reservas };
   }
@@ -181,10 +193,11 @@ export function createMapView(ctx) {
   }
 
   // ---------------------------------------------------------------- papel e moldura
-  let grao = null;
-  function papel() {
-    if (grao) return grao;
-    grao = document.createElement('canvas'); grao.width = grao.height = 192;
+  const graos = [];
+  /** Papel de desenho: quase branco, um tico quente (no inverno, neutro). */
+  function papel(frio) {
+    if (graos[+frio]) return graos[+frio];
+    const grao = graos[+frio] = document.createElement('canvas'); grao.width = grao.height = 192;
     const q = grao.getContext('2d'), im = q.createImageData(192, 192), onda1 = (x, y, s) => Math.sin(((x * s + y * 2) * TAU) / 192) + Math.sin(((y * s - x * 3) * TAU) / 192);
     for (let i = 0; i < im.data.length; i += 4) { const x = (i / 4) % 192, y = Math.floor(i / 4 / 192), k = 238 + (hash(x, y, 5) - 0.5) * 22 + (hash(x >> 1, y >> 1, 6) - 0.5) * 16 + onda1(x, y, 1) * 3; im.data[i] = k + 6; im.data[i + 1] = k + 2; im.data[i + 2] = k - 8; im.data[i + 3] = 255; }
     q.putImageData(im, 0, 0);
@@ -192,9 +205,9 @@ export function createMapView(ctx) {
   }
   function acaba(b, W, H, est) {
     bg.setTransform(1, 0, 0, 1, 0, 0);
-    bg.globalCompositeOperation = 'multiply'; bg.globalAlpha = 0.85; bg.fillStyle = bg.createPattern(papel(), 'repeat'); bg.fillRect(0, 0, W, H); bg.globalAlpha = 1; bg.globalCompositeOperation = 'source-over';
+    bg.globalCompositeOperation = 'multiply'; bg.globalAlpha = 0.85; bg.fillStyle = bg.createPattern(papel(est === 3), 'repeat'); bg.fillRect(0, 0, W, H); bg.globalAlpha = 1; bg.globalCompositeOperation = 'source-over';
     // beirada de papel envelhecido
-    const m = Math.min(W, H) * 0.09; for (const [x0, y0, x1, y1] of [[0, 0, m, 0], [W, 0, W - m, 0], [0, 0, 0, m], [0, H, 0, H - m]]) { const f = bg.createLinearGradient(x0, y0, x1, y1); f.addColorStop(0, 'rgba(255,240,205,.42)'); f.addColorStop(1, 'rgba(255,240,205,0)'); bg.fillStyle = f; bg.fillRect(0, 0, W, H); }
+    const m = Math.min(W, H) * 0.09; for (const [x0, y0, x1, y1] of [[0, 0, m, 0], [W, 0, W - m, 0], [0, 0, 0, m], [0, H, 0, H - m]]) { const f = bg.createLinearGradient(x0, y0, x1, y1); f.addColorStop(0, 'rgba(255,240,205,.42)'); f.addColorStop(1, 'rgba(255,240,205,0)'); bg.fillStyle = f; if (y0 === y1) bg.fillRect(Math.min(x0, x1), 0, m, H); else bg.fillRect(0, Math.min(y0, y1), W, m); }
     // moldura: papel, fio de tinta duplo e cantoneiras
     const e = clamp(Math.min(W, H) / dpr / 60, 5, 9) * dpr, r = 20 * dpr, volta = (k, raio) => { bg.beginPath(); bg.roundRect(k, k, W - k * 2, H - k * 2, Math.max(1, raio)); };
     volta(e / 2, r - e / 2); bg.lineWidth = e; bg.strokeStyle = '#fff4da'; bg.stroke();
@@ -221,7 +234,8 @@ export function createMapView(ctx) {
     const feitas = [];
     g.setTransform(1, 0, 0, 1, 0, 0); g.font = `700 ${f}px ${FONTE}`;
     for (const l of lugares.sort((p, q) => p.peso - q.peso || p.y0 - q.y0)) {
-      const nome = l.n > 1 ? 'Casas de vizinhos' : l.nome, meio = nome.indexOf(' '), textos = meio > 0 && nome.length > 10 ? [[nome], nome.startsWith('Barraca') ? [nome.slice(0, meio), nome.slice(meio + 1)] : [nome.slice(0, meio), nome.slice(meio + 1)]] : [[nome]];
+      const nome = l.n > 1 ? 'Casas de vizinhos' : l.nome, meio = nome.indexOf(' '), textos = meio > 0 && nome.length > 10 ? [[nome], [nome.slice(0, meio), nome.slice(meio + 1)]] : [[nome]];
+      if (W / dpr < 480 && nome.startsWith('Barraca de ')) textos.splice(0, 2, [nome[11].toUpperCase() + nome.slice(12)]); // na tela estreita, só "Pesca" ou "Lanches"
       let melhor = null, nota = Infinity;
       for (const [t, linhas] of textos.entries()) {
         const w = Math.max(...linhas.map((s) => g.measureText(s).width)) + f * 1.5, h = linhas.length > 1 ? f * 2.55 : h1, cx = (l.x0 + l.x1) / 2, cy = (l.y0 + l.y1) / 2, g1 = u * 0.3;
@@ -260,19 +274,26 @@ export function createMapView(ctx) {
     return c;
   }
   const naPorta = (sala) => cena.marcos.find((m) => m.o === ctx.world.building?.(sala)?.obj) ?? null;
+  /** Quem atende numa barraca (`posto` em data/npcs.js) e está nela aparece no balcão. */
+  function noBalcao(n) {
+    const m = n.pos && n.data?.posto && naPorta(n.data.posto);
+    if (!m) return null;
+    const { o } = m, f = footprint(o), x = n.pos.x - cellX(0) + 0.5, z = n.pos.z - cellZ(0) + 0.5;
+    return x > o.cx - 1.2 && x < o.cx + f.w + 1.2 && z > o.cz - 1.2 && z < o.cz + f.d + 1.2 ? m : null;
+  }
   const noMapa = (pos) => { const x = pos.x - cellX(0) + 0.5, z = pos.z - cellZ(0) + 0.5; return [px(x), py(z, Math.max(0, (ctx.world.h(Math.floor(x), Math.floor(z)) || 1) - 1) * SOBE)]; };
 
   /** Onde está cada um, em pontos da tela. Quem está dentro de um prédio fica na porta dele, em fila e sempre na mesma ordem. */
   function vizinhos(r) {
     const { W, H } = v, portas = new Map(), soltos = [];
     for (const n of ctx.npcs?.list ?? []) {
-      const m = n.sala && naPorta(n.sala);
+      const m = n.sala ? naPorta(n.sala) : noBalcao(n);
       if (m) { if (!portas.has(m)) portas.set(m, []); portas.get(m).push(n); } else if (n.pos && Number.isFinite(n.pos.x)) { const [x, y] = noMapa(n.pos); soltos.push({ n, x, y: y - r * 0.5 }); }
     }
     const fixos = [];
     for (const [m, lista] of portas) {
       const passo = lista.length > 3 ? r * 1.15 : r * 1.75;
-      lista.forEach((n, i) => fixos.push({ n, x: m.porta[0] + (i - (lista.length - 1) / 2) * passo, y: m.porta[1] - r * 0.2 + (i % 2) * r * 0.25, porta: true }));
+      lista.forEach((n, i) => fixos.push({ n, m, x: m.porta[0] + (i - (lista.length - 1) / 2) * passo, y: m.porta[1] - r * 0.2 + (i % 2) * r * 0.25, porta: true }));
     }
     const folga = r * 1.6 + 8 * dpr;
     for (let k = 0; k < 6; k++) for (const p of soltos) { // quem passeia se afasta dos outros e das faixas
@@ -327,7 +348,7 @@ export function createMapView(ctx) {
     const [W, H] = tamanho(), agora = performance.now();
     if (sujo || mundo !== ctx.world || base.width !== W || base.height !== H || estacao !== (ctx.tempo?.estacao ?? 0)) refaz(W, H);
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-    const r = clamp((v.u / dpr) * 0.98, 7.5, 11.5) * dpr, eu = jogador();
+    const r = clamp((v.u / dpr) * 0.9, 7.5, 11) * dpr, eu = jogador();
     if (!plaquinhas || agora - ultimo > 1500) { arruma(eu, r); if (agora - ultimo > 1500) toque = null; }
     ultimo = agora;
     g.setTransform(1, 0, 0, 1, 0, 0);
@@ -347,7 +368,7 @@ export function createMapView(ctx) {
     if (eu) { g.setTransform(r, 0, 0, r, eu.x, eu.y); b.linha = Math.max(0.09, (0.8 * dpr) / r); quem.alfinete(ctx.state?.look, eu.ang); g.setTransform(1, 0, 0, 1, 0, 0); }
     clicaveis = [
       ...gente.slice().reverse().map(({ n, x, y }) => ({ id: `n:${n.id ?? n.data?.id}`, x, q: [x - r * 1.2, y - r * 1.3, r * 2.4, r * 2.5], texto: [n.data?.nome ?? '', n.data?.ocupacao ?? ''] })),
-      ...cena.marcos.slice().reverse().map((m) => { const aqui = (ctx.npcs?.list ?? []).filter((n) => n.sala && naPorta(n.sala) === m); return { id: `o:${m.o.id}`, x: m.cx, q: m.caixa, texto: [m.nome, m.sobre ?? (aqui.length ? aqui.map((n) => n.data?.nome).join(' e ') + (aqui.length > 1 ? ' estão aqui' : ' está aqui') : SOBRE[m.o.type] ?? '')] }; }),
+      ...cena.marcos.slice().reverse().map((m) => { const aqui = gente.filter((q) => q.m === m).map((q) => q.n); return { id: `o:${m.o.id}`, x: m.cx, q: m.caixa, texto: [m.nome, m.sobre ?? (aqui.length ? aqui.map((n) => n.data?.nome).join(' e ') + (aqui.length > 1 ? ' estão aqui' : ' está aqui') : SOBRE[m.o.type] ?? '')] }; }),
     ];
     balao();
   }
