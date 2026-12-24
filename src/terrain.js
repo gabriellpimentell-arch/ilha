@@ -895,6 +895,10 @@ export function createTerrain(ctx) {
   block.visible = false;
   block.frustumCulled = false;
   group.add(water.mesh, block, parts.mesh);
+  // O chão é o que mais custa por ponto da tela: entra depois dos objetos e do gramado, para não pintar o que eles tapam; o mar, por último.
+  for (const { mesh } of chunks) mesh.renderOrder = 2;
+  block.renderOrder = 2;
+  water.mesh.renderOrder = 3;
   scene.add(group);
 
   const b = new Builder(16000); // rascunho comum: um pedaço por vez

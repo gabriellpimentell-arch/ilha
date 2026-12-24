@@ -263,6 +263,7 @@ export function createGrass(ctx) {
       mesh.setColorAt(0, col); // cria o atributo de cor
       mesh.receiveShadow = true;
       mesh.frustumCulled = false; // quem corta é thin()
+      mesh.renderOrder = 1 + (N - ch.oz) / N / 2; // depois dos objetos e do sul para o norte: a frente tapa o fundo
       group.add(mesh);
     }
     spots.forEach((s, i) => {
