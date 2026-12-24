@@ -9,6 +9,7 @@ import { canShake, isCrop, plantName } from './systems.js';
 import { getDialogue } from './data/dialogues.js';
 
 const NPC_REACH = 1.7;     // m
+const PET_REACH = 3;      // até o meio do bicho: quem diz se ele está perto é fazenda.js (a vaca é comprida)
 const DOOR_REACH = 1.15;
 const OBJ_REACH = 1.6;
 const SEAT_Y = 0.33;       // altura do assento do banco (ver blender/objetos.py)
@@ -124,9 +125,9 @@ export function createInteract(ctx) {
     const farm = ctx.fazenda, pet = farm?.perto?.(player.pos.x, player.pos.z);
     if (!pet || !farm.carinho) return;
     const at = pet.pos ?? pet;
-    consider(at.x, at.z, NPC_REACH, 'Fazer carinho', () => {
+    consider(at.x, at.z, PET_REACH, 'Fazer carinho', () => {
       player.lookAt(at.x, at.z);
-      farm.carinho(pet);
+      return player.act('pickup', { onHit() { farm.carinho(pet); } });
     });
   }
 
@@ -546,7 +547,7 @@ export function createInteract(ctx) {
     update, act, useTool, useItem, giftFor, get usingLabel() { return usingLabel(); },
     /** Girar enfeite: `gira()` devolve se girou; `podeGirar` diz se o botão deve aparecer; `rotAtual` = lado (0..3) de quem seria girado. */
     gira,
-    get podeGirar() { return !blocked() && !!turnable(); },
+    get podeGirar() { return !talking && !!turnable(); },
     get rotAtual() { const what = turnable(); return what && what !== 'mao' ? what.rot ?? 0 : rot; },
   };
 }
