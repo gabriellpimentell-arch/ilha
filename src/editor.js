@@ -10,6 +10,7 @@ import { icon, kindIcon } from './icons.js';
 
 const VOLTAS = 40;          // quantos passos o Desfazer guarda
 const FOLGA = 6;            // px que o dedo pode tremer sem virar arrasto
+const SEM_QUERER = 0.4;     // s: se o segundo dedo vem até aqui, o que o primeiro pintou volta atrás
 const ESPERA = 0.1;         // s: no toque, o pincel espera para ver se vem o segundo dedo
 const RECADO = 4.5;         // s que um aviso fica
 const TORCE = 0.14;         // rad que os dois dedos torcem antes de girar a vista
@@ -19,14 +20,14 @@ const COR = {
 
 /** Pincéis: op de world.sculpt, som e dica de cada um. */
 const PINCEIS = {
-  terra: { op: 'land', som: 'build', dica: 'Pinte a água para ganhar terra.' },
-  praia: { op: 'beach', som: 'dig', dica: 'Pinte para virar praia.' },
-  agua: { op: 'water', som: 'splash', dica: 'Pinte a terra para virar água.' },
-  subir: { op: 'raise', som: 'build', dica: 'Cada passada sobe um degrau.' },
-  descer: { op: 'lower', som: 'dig', dica: 'Cada passada desce um degrau.' },
-  piso: { op: 'floor', som: 'build', dica: 'Escolha o piso e pinte o chão.' },
-  ponte: { op: 'bridge', som: 'place_furniture', dica: 'Pinte a água para fazer uma ponte.' },
-  semPonte: { op: 'unbridge', som: 'dig', dica: 'Pinte uma ponte para tirar.' },
+  terra: { op: 'land', som: 'ed_terra', dica: 'Pinte a água para ganhar terra.' },
+  praia: { op: 'beach', som: 'ed_terra', dica: 'Pinte para virar praia.' },
+  agua: { op: 'water', som: 'ed_agua', dica: 'Pinte a terra para virar água.' },
+  subir: { op: 'raise', som: 'ed_terra', dica: 'Cada passada sobe um degrau.' },
+  descer: { op: 'lower', som: 'ed_terra', dica: 'Cada passada desce um degrau.' },
+  piso: { op: 'floor', som: 'ed_terra', dica: 'Escolha o piso e pinte o chão.' },
+  ponte: { op: 'bridge', som: 'ed_ponte', dica: 'Pinte a água para fazer uma ponte.' },
+  semPonte: { op: 'unbridge', som: 'ed_terra', dica: 'Pinte uma ponte para tirar.' },
 };
 /** Barra de ferramentas: [id, ícone, texto, nome completo]. */
 const BARRA = [
@@ -275,7 +276,7 @@ export function createEditor(ctx) {
     } else events.emit('object:remove', { obj });
     pega = { obj, rot: obj.rot ?? 0, mx, mz, cx: obj.cx, cz: obj.cz, r: null, daBandeja, no: criaPrevia(obj), y: null, t: 0 };
     sobre = null;
-    som('pickup');
+    som('ed_pega');
     preve();
     desenhaBarras();
   }
@@ -312,7 +313,7 @@ export function createEditor(ctx) {
   function gira(n = 1) {
     if (!pega || semLado(pega.obj)) return;
     pega.rot = (pega.rot + n + 4) % 4;
-    som('rotate');
+    som('girar');
     preve();
   }
   /** Plantas, pedras e conchas são iguais de todo lado: não há o que girar. */
@@ -334,7 +335,7 @@ export function createEditor(ctx) {
     pega = null;
     if (daBandeja) state.bandeja.splice(state.bandeja.indexOf(obj), 1);
     paraBandeja(r.saiu);
-    som('place_furniture');
+    som('ed_poe');
     mudou();
   }
   function guardaNaBandeja() {
@@ -724,10 +725,14 @@ export function createEditor(ctx) {
     if (dedo) poeCursor(null);
     else pinta();
   }
-  /** Veio o segundo dedo: era para mexer na vista. Desfaz o que o primeiro começou. */
+  /** Veio o segundo dedo: era para mexer na vista. Desfaz o que o primeiro acabou de começar; uma pincelada longa fica. */
   function comecaPinca() {
     if (gesto?.tipo === 'leva') vaiPara(gesto.de);
-    if (gesto?.tipo === 'pincel') terminaTraco({ ...gesto.traco, motivo: '' });
+    if (gesto?.tipo === 'pincel') {
+      const { traco, t } = gesto;
+      if (traco.foto && t < SEM_QUERER) volta(traco.foto);
+      else terminaTraco({ ...traco, motivo: '' });
+    }
     sobre = null;
     poeCursor(null);
     pinta();
@@ -841,7 +846,7 @@ export function createEditor(ctx) {
   function update(dt) {
     if (!ativo) return;
     if (falta > 0 && (falta -= dt) <= 0) $('.ed-recado').classList.remove('ed-vem');
-    if (gesto?.tipo === 'pincel' && !gesto.comecou && (gesto.t += dt) > ESPERA) {
+    if (gesto?.tipo === 'pincel' && (gesto.t += dt) > ESPERA && !gesto.comecou) {
       gesto.comecou = true;
       passa(gesto.traco, gesto.c);
       pinta();
