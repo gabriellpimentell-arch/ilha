@@ -7,6 +7,7 @@ import { NEVE, bola, caixa, clara, contorno, curvas, escura, macio, mistura, ond
 const ORDEM = ['areia', 'areia_rosa', 'grama_seca', 'grama_clara', 'grama', 'grama_florida', 'pisantes', 'rodelas', 'grama_mata', 'folhas', 'terra', 'arada', 'caminho', 'cascalho', 'seixos', 'pedra', 'tijolo', 'lajota', 'mosaico', 'parquet', 'madeira'];
 const NIVEL = KINDS.map((k) => ORDEM.indexOf(k.id));
 const VERDE = new Set(['grama_seca', 'grama_clara', 'grama', 'grama_florida', 'pisantes', 'rodelas', 'grama_mata', 'folhas']);
+const SOLTO = new Set(['areia', 'areia_rosa', 'caminho', 'cascalho']);
 const RETO = new Set(['tijolo', 'lajota', 'mosaico', 'parquet']); // praça e tacos: cantos mais retos
 
 export const COR = {
@@ -15,9 +16,9 @@ export const COR = {
   tijolo: '#e0997a', lajota: '#f8ecd3', mosaico: '#78c3cf', parquet: '#d79c66', madeira: '#dda86c',
 };
 /** Para onde a estação puxa a grama: [cor, quanto]. */
-const RELVA = [['#a8e05c', 0.16], ['#86bd3f', 0.12], ['#e0a94a', 0.44], [NEVE, 0.76]];
+const RELVA = [['#a8e05c', 0.16], ['#86bd3f', 0.12], ['#e0a94a', 0.44], ['#eff6fd', 0.93]];
 /** E a areia e os caminhos (só a neve pega de verdade). */
-const RESTO = [['#ffffff', 0], ['#ffe08a', 0.08], ['#e8b070', 0.1], [NEVE, 0.36]];
+const RESTO = [['#ffffff', 0], ['#ffe08a', 0.08], ['#e8b070', 0.1], ['#f3f6fb', 0.76]];
 const MARES = [ // do fundo para o raso
   ['#49b2d2', '#5fc1da', '#7ad0e1', '#9be0e8', '#c4f0ea'],
   ['#36a9d3', '#4dbbdc', '#6bcde3', '#90e0ea', '#c0f2ec'],
@@ -25,7 +26,7 @@ const MARES = [ // do fundo para o raso
   ['#6aa6c8', '#7fb6d3', '#98c7de', '#b5d9e8', '#d9eef3'],
 ];
 export const cores = (est) => ({
-  piso: (id) => { const [c, t] = (VERDE.has(id) ? RELVA : RESTO)[est]; return mistura(COR[id] ?? COR.grama, c, id === 'folhas' && est !== 3 ? 0 : id === 'grama_mata' && est === 3 ? t * 0.86 : t); },
+  piso: (id) => { const [c, t] = est === 3 && !VERDE.has(id) && !id.startsWith('areia') ? ['#dfe6ee', id === 'caminho' || id === 'cascalho' ? 0.42 : 0.3] : (VERDE.has(id) ? RELVA : RESTO)[est]; return mistura(COR[id] ?? COR.grama, c, id === 'folhas' && est !== 3 ? 0 : id === 'grama_mata' && est === 3 ? t * 0.86 : t); },
   mar: MARES[est],
 });
 
@@ -164,16 +165,18 @@ export function pisos(b, w, c, est, terra, costa) {
         } else if (verde) { g.globalAlpha = 0.3; pinta(p, null, cor, 1.1); g.globalAlpha = 0.45; pinta(p, null, cor, 0.55); g.globalAlpha = 1; pinta(p, cor); }
         else { g.globalAlpha = 0.5; pinta(p, null, escura(mistura(cor, '#8a6238', 0.4), 0.1), 0.36); g.globalAlpha = 1; pinta(p, cor, clara(cor, 0.35), 0.1); }
       }
-      dentro(p, () => {
-        if (n !== 0 && !RETO.has(id)) { // manchas de aquarela
-          const claro = new Path2D(), fundo = new Path2D();
-          for (const [x, z] of celulas) { const r = hash(x, z, 91); if (r < 0.1) bola(x + 0.5, z + 0.5, 1 + hash(x, z, 92) * 1.3, 0.8 + hash(x, z, 93), 0, claro); else if (r > 0.91) bola(x + 0.5, z + 0.5, 1 + hash(x, z, 92) * 1.2, 0.8 + hash(x, z, 93) * 0.8, 0, fundo); }
-          g.globalAlpha = verde ? 0.34 : 0.24; pinta(claro, clara(cor, 0.55)); pinta(fundo, escura(verde ? mistura(cor, est === 3 ? '#9cc0dc' : '#4f9a52', 0.5) : cor, 0.1)); g.globalAlpha = 1;
-        }
+      if (verde || id === 'caminho') dentro(p, () => { // manchas de aquarela
+        const claro = new Path2D(), fundo = new Path2D();
+        for (const [x, z] of celulas) { const r = hash(x, z, 91); if (r < 0.1) bola(x + 0.5, z + 0.5, 1 + hash(x, z, 92) * 1.3, 0.8 + hash(x, z, 93), 0, claro); else if (r > 0.91) bola(x + 0.5, z + 0.5, 1 + hash(x, z, 92) * 1.2, 0.8 + hash(x, z, 93) * 0.8, 0, fundo); }
+        g.globalAlpha = verde ? 0.34 : 0.24; pinta(claro, clara(cor, 0.55)); pinta(fundo, escura(verde ? mistura(cor, est === 3 ? '#9cc0dc' : '#4f9a52', 0.5) : cor, 0.1)); g.globalAlpha = 1;
+      });
+      const riscaTudo = () => {
         const [cheias, linhas] = marcas(id, cor, celulas, est);
         for (const [k, q] of cheias) pinta(q, k);
         for (const [k, q] of linhas) risco(q, k, id === 'terra' || id === 'arada' ? 0.13 : Math.max(0.075, b.linha * 0.7));
-      });
+      };
+      // recortar custa caro: marquinha solta de grama e areia pode passar um fio da beirada, desenho emendado não
+      if (verde || SOLTO.has(id)) riscaTudo(); else dentro(p, riscaTudo);
     }
   });
 }
@@ -200,7 +203,7 @@ export function degrau(b, w, est, n, sobe, topoDe) {
   desce(-sobe, () => {
     dentro(topo, () => { topoDe(sobe * (n - 1)); g.globalAlpha = 0.16; g.fillStyle = est === 3 ? '#ffffff' : '#fff7b8'; g.fillRect(0, 0, N, N); g.globalAlpha = 1; });
     pinta(topo, null, est === 3 ? '#ffffff' : 'rgba(250,255,215,.8)', 0.2);
-    pinta(topo, null, est === 3 ? 'rgba(110,140,170,.6)' : 'rgba(76,104,48,.6)', Math.max(0.08, b.linha * 0.7));
+    pinta(topo, null, est === 3 ? 'rgba(110,140,170,.6)' : 'rgba(92,92,52,.6)', Math.max(0.08, b.linha * 0.7));
   });
 }
 const traco2 = (c) => mistura(c, '#45262c', 0.55);
