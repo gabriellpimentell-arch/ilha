@@ -11,8 +11,8 @@ export const EYE_STYLES = ['redondo', 'brilhante', 'gatinho', 'sonolento', 'pont
 const DEFAULT_COLOR = '#6b4030';
 
 // Olhos dos vizinhos: [estilo, cor, giro] (giro em rad desfaz a inclinação do adesivo num rosto largo: sem ele o prefeito parece bravo) de cada linha do atlas deles e a linha de cada modelo.
-const NPC_EYES = [['redondo', '#6b4030'], ['gatinho', '#4f9a63'], ['redondo', '#5a3a2c', 0.42], ['cilios', '#5a6fae']];
-const NPC_ROW = { gato: 1, capivara: 2, urso: 0, ovelha: 3, cachorra: 3, coruja: 0 };
+const NPC_EYES = [['redondo', '#6b4030'], ['gatinho', '#4f9a63'], ['redondo', '#5a3a2c', 0.42], ['cilios', '#5a6fae'], ['sereno', '#4f6f4a'], ['brilhante', '#3f6f9a']];
+const NPC_ROW = { gato: 1, capivara: 2, urso: 0, ovelha: 3, cachorra: 3, coruja: 0, esquilo: 0, tartaruga: 4, pinguim: 5 };
 
 // Vagas dos adesivos (igual a VAGA em blender/personagens.py).
 const BOCHECHA_L = 3; // 0 e 1 olhos, 2 boca, 3 e 4 bochechas
