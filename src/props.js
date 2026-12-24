@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cellX, cellZ, hash, clamp, damp } from './core.js';
-import { curve, curveUniform, focusUniform } from './material.js';
+import { curve, curveUniform, focusUniform, estacoes, aoCeu } from './material.js';
 import { flatLeaves } from './grass.js';
 import { materialVortice } from './deserto.js';
 import { BUILDINGS, doorOf, footprint, frontOf, isBuilding, yawOf } from './data/buildings.js';
@@ -86,32 +86,38 @@ export function createProps(ctx) {
     };
     m.customProgramCacheKey = () => key + '-furo';
   }
-  const still = curve(new THREE.MeshLambertMaterial({ vertexColors: true }));
-  const leafy = curve(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-  const bend = leafy.onBeforeCompile;
-  leafy.onBeforeCompile = (sh, r) => {
-    bend(sh, r);
-    flatLeaves(sh);
-    sh.uniforms.uTime = uTime;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-      #ifdef USE_INSTANCING
-      { float ph = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.9;
-        float gust = 0.7 + 0.6 * sin(uTime * 0.55 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.25);
-        float k = (0.014 * max(transformed.y, 0.0) + 0.045 * clamp(transformed.y - 0.04, 0.0, 0.4)) * gust;
-        // cada folha treme um pouco (o verde e a copa rosa; tronco não)
-        float leaf = max(step(color.r, color.g), step(color.g * 1.02, color.b)) * 0.013 * smoothstep(0.15, 0.6, transformed.y) * gust;
-        transformed += leaf * vec3(sin(uTime * 3.4 + position.y * 17.0 + position.x * 11.0), sin(uTime * 4.1 + position.x * 19.0 + position.z * 13.0),
-          sin(uTime * 3.0 + position.z * 15.0));
-        transformed.x += k * sin(uTime * 1.5 + ph);
-        transformed.z += k * 0.6 * sin(uTime * 1.1 + ph * 1.7); }
-      #endif`,
-    );
+  const still = estacoes(curve(new THREE.MeshLambertMaterial({ vertexColors: true })));
+  const pouca = estacoes(curve(new THREE.MeshLambertMaterial({ vertexColors: true })), { neve: 0.15 }); // vaso e fruta: a cor continua aparecendo
+  /** Folhas que balançam. `folha` e `neve`: ver estacoes. */
+  const folhagem = (folha, neve = 1) => {
+    const m = estacoes(curve(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })), { folha, neve });
+    const bend = m.onBeforeCompile;
+    m.onBeforeCompile = (sh, r) => {
+      bend(sh, r);
+      flatLeaves(sh);
+      sh.uniforms.uTime = uTime;
+      sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+        { float ph = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.9;
+          float gust = 0.7 + 0.6 * sin(uTime * 0.55 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.25);
+          float k = (0.014 * max(transformed.y, 0.0) + 0.045 * clamp(transformed.y - 0.04, 0.0, 0.4)) * gust;
+          // cada folha treme um pouco (o verde e a copa rosa; tronco não)
+          float leaf = max(step(color.r, color.g), step(color.g * 1.02, color.b)) * 0.013 * smoothstep(0.15, 0.6, transformed.y) * gust;
+          transformed += leaf * vec3(sin(uTime * 3.4 + position.y * 17.0 + position.x * 11.0), sin(uTime * 4.1 + position.x * 19.0 + position.z * 13.0),
+            sin(uTime * 3.0 + position.z * 15.0));
+          transformed.x += k * sin(uTime * 1.5 + ph);
+          transformed.z += k * 0.6 * sin(uTime * 1.1 + ph * 1.7); }
+        #endif`,
+      );
+    };
+    m.customProgramCacheKey = () => 'curva-folha';
+    return m;
   };
-  leafy.customProgramCacheKey = () => 'curva-folha';
+  const leafy = folhagem(1), sempre = folhagem(0.12, 0.8), flor = folhagem(0.12, 0.15); // quem muda no outono; sempre-verde; coqueiro e flores
   // Janelas e lâmpadas: o atributo aGlow (0 ou 1) diz quem acende, assim corpo e luz saem num desenho só.
-  const glow = curve(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc766', emissiveIntensity: 0 }));
+  const glow = estacoes(curve(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc766', emissiveIntensity: 0 })));
   const bendGlow = glow.onBeforeCompile;
   glow.onBeforeCompile = (sh, r) => {
     bendGlow(sh, r);
@@ -263,7 +269,7 @@ export function createProps(ctx) {
       g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(on), 1));
       list.push(g);
     });
-    const geo = mergeGeometries(list);
+    const geo = aoCeu(mergeGeometries(list));
     for (const g of list) g.dispose();
     if (isBuilding(name)) {
       geo.userData.leves = [geo, ...LIGHT.slice(0, -1).map(({ cell }) => lighten(geo, cell, { fixed: true }))]; // do mais perto ao mais longe
@@ -278,7 +284,7 @@ export function createProps(ctx) {
     if (!list[k]) bigFirst(list[k] = lighten(list[0], LIGHT[k - 1].cell, { fixed: true }));
     return list[k];
   }
-  for (const m of [still, leafy, glow, water]) seeThrough(m);
+  for (const m of [still, leafy, sempre, flor, pouca, glow, water]) seeThrough(m);
 
   // ---------- lotes de instâncias ----------
   const batches = new Map(), hue = new THREE.Color();
@@ -312,11 +318,17 @@ export function createProps(ctx) {
     }
     return { rx: Math.sqrt(r2), rz: Math.sqrt(r2), top };
   }
+  function materialDe(name, fruit) {
+    const k = kin(name);
+    if (!SWAY.has(k)) return fruit || name === 'flowerpot' ? pouca : still;
+    if (['tree', 'sapling', 'bush'].includes(k)) return leafy;
+    return k === 'palm' || k.startsWith('flower') ? flor : sempre;
+  }
   function getBatch(name) {
     let b = batches.get(name);
     if (!b) {
       const { windows, bulb } = assets.make(name).userData.parts, lit = !!(windows || bulb), fruit = name.startsWith('fruit');
-      const geo = lit ? litGeo(name) : assets.geo(name), mat = lit ? glow : SWAY.has(kin(name)) ? leafy : still;
+      const geo = lit ? litGeo(name) : assets.geo(name), mat = lit ? glow : materialDe(name, fruit);
       if (LEAFY.has(kin(name)) && name !== 'tree_banana') volumeFirst(geo);
       b = { name, box: sizeOf(geo), tint: (name === 'tree_cherry' ? 0.45 : TINT[kin(name)]) ?? 0, lots: [] };
       b.lots.push(newLot(name, geo, mat, 'slot', b.tint, !fruit));

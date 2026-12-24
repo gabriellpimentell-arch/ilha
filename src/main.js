@@ -592,6 +592,7 @@ function trocaEdicao() {
   ctx.cam.edicao(editando);
   if (editando) {
     mudou();
+    sombraDaIlha(true); // antes do céu, que também abre o quadro: guarda o normal
     if (parados.length) return; // voltou a editar antes de a câmera descer
     const todos = new Set([...moradores, ctx.player.group, ...ctx.npcs.list.map((n) => n.group)]);
     parados = [...todos].filter((o) => o.parent === ctx.scene).map((o) => [o, o.visible]);
@@ -638,9 +639,9 @@ function cenario(dt) {
   ctx.props.update(dt);
   ctx.pontes.update(dt);
   ctx.clima.update(dt);
-  if (alto < 0.3) ctx.grass.update(dt); // do alto, os tufos não se veem e pesariam na ilha inteira
+  if (editando || alto < 0.3) ctx.grass.update(dt); // editando, ele só se esconde; na descida, os tufos voltam perto do chão
   if (alto > 0) {
-    ctx.grass.group.visible = alto < 0.3;
+    ctx.grass.group.visible = !editando && alto < 0.3;
     sombraDaIlha(true);
     sombraNova = Math.max(0, sombraNova - dt);
     graphics.sombra = sombraNova > 0;
