@@ -4,7 +4,7 @@
 import { CanvasTexture, Color, MeshLambertMaterial, SRGBColorSpace } from 'three';
 import { curve } from './material.js';
 
-export const EYES = ['aberto', 'meio', 'fechado', 'feliz', 'surpreso', 'triste'];
+export const EYES = ['aberto', 'meio', 'fechado', 'feliz', 'surpreso', 'triste', 'tonto'];
 export const MOUTHS = ['sorriso', 'aberta', 'aberta2', 'risada', 'o', 'reta', 'triste'];
 export const CHEEKS = ['normal', 'forte', 'nada'];
 export const EYE_STYLES = ['redondo', 'brilhante', 'gatinho', 'sonolento', 'pontinho', 'estrela', 'cilios', 'sereno'];
@@ -81,11 +81,12 @@ function iris(g, cx, cy, rx, ry, color, pupil = 0.5) {
 // Olho aberto de cada estilo. o = { color, m }.
 const OPEN = {
   redondo(g, { color, m }) {
-    oval(g, X, Y, 47, 66, ESCURO);
-    oval(g, X, Y + 3, 41, 59, vgrad(g, Y - 56, Y + 62, [0, ESCURO], [0.42, tone(color, -0.55)], [1, tone(color, 0.18)]));
-    oval(g, X, Y - 2, 21, 31, ESCURO);
-    oval(g, X + 15 * m, Y - 27, 15, 20, '#fff');
-    oval(g, X - 16 * m, Y + 31, 8, 10, 'rgba(255,255,255,0.9)');
+    oval(g, X, Y + 1, 57, 68, 'rgba(255,250,240,0.92)');
+    oval(g, X, Y, 51, 64, ESCURO);
+    oval(g, X, Y + 3, 45, 57, vgrad(g, Y - 56, Y + 62, [0, ESCURO], [0.42, tone(color, -0.55)], [1, tone(color, 0.18)]));
+    oval(g, X, Y - 2, 24, 31, ESCURO);
+    oval(g, X + 16 * m, Y - 25, 15, 19, '#fff');
+    oval(g, X - 18 * m, Y + 29, 8, 10, 'rgba(255,255,255,0.9)');
   },
   brilhante(g, { color, m }) {
     oval(g, X, Y, 56, 70, ESCURO);
@@ -182,9 +183,9 @@ const WIDE = { pontinho: 36, redondo: 48, sonolento: 54 };
 function brow(g, eyes) {
   const [y0, c, y1] = {
     aberto: [56, 34, 66], meio: [60, 40, 68], fechado: [60, 40, 70],
-    feliz: [54, 24, 54], surpreso: [48, 14, 48], triste: [44, 42, 74],
+    feliz: [54, 24, 54], surpreso: [48, 14, 48], triste: [44, 42, 74], tonto: [52, 40, 70],
   }[eyes];
-  arc(g, X - 40, y0, X + 2, c, X + 46, y1, 11, PELO);
+  arc(g, X - 42, y0, X + 2, c, X + 48, y1, 9, PELO);
 }
 function outerLashes(g, y, up) {
   lash(g, X + 38, y, X + 58, y + 6 * up, X + 76, y + 20 * up, 11);
@@ -227,6 +228,17 @@ const EYE = {
     else { iris(g, X, Y + 4, 25, 31, o.color, 0.55); if (style === 'estrela') star(g, X, Y + 5, 15, '#fff3b0'); }
     oval(g, X + 9 * o.m, Y - 9, 8, 10, '#fff');
     if (style === 'cilios') { lash(g, X + 36, Y - 48, X + 54, Y - 60, X + 66, Y - 78, 12); lash(g, X + 48, Y - 28, X + 70, Y - 34, X + 86, Y - 46, 12); }
+  },
+  tonto(g) { // espiral
+    g.beginPath();
+    for (let i = 0; i <= 60; i++) {
+      const a = (i / 60) * Math.PI * 3.7, q = 3 + (i / 60) * 57;
+      g.lineTo(X + Math.cos(a) * q * 0.9, Y + Math.sin(a) * q);
+    }
+    g.lineWidth = 13;
+    g.lineCap = g.lineJoin = 'round';
+    g.strokeStyle = TRACO;
+    g.stroke();
   },
   triste(g, style, o) { // canto de fora caído
     const top = style === 'sonolento' ? 12 : 0;
@@ -281,8 +293,9 @@ function openMouth(g, cx, cy, w, h, top = 0, tongue = true) {
   g.stroke();
   return cy - top / 2;
 }
+let smile = 13; // traço do sorriso: fino no jogador, cuja boca ocupa uma vaga maior
 const MOUTH = {
-  sorriso(g, cx, cy) { arc(g, cx - 66, cy - 12, cx, cy + 42, cx + 66, cy - 12, 13, LABIO); return cy + 14; },
+  sorriso(g, cx, cy) { arc(g, cx - 66, cy - 12, cx, cy + 42, cx + 66, cy - 12, smile, LABIO); return cy + 14; },
   aberta: (g, cx, cy) => openMouth(g, cx, cy - 18, 50, 58),
   aberta2: (g, cx, cy) => openMouth(g, cx, cy - 30, 60, 90),
   risada: (g, cx, cy) => openMouth(g, cx, cy - 26, 82, 82, 18),
@@ -349,6 +362,7 @@ function makeAtlas(sets, size, teeth) {
   canvas.height = rows * size;
   const g = canvas.getContext('2d');
   function paint(from, to) {
+    smile = teeth ? 13 : 10;
     for (let i = from; i < to; i++) {
       const x = (i % cols) * size, y = Math.floor(i / cols) * size;
       g.clearRect(x, y, size, size);

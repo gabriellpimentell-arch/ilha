@@ -19,7 +19,7 @@ const PASSO_LONGE = 0.25; // s entre atualizações de quem ninguém vê
 const DIRS = [[0, 1], [1, 0], [-1, 0], [0, -1]]; // sul primeiro (lado da câmera)
 
 const EM_USO = new Quaternion(); // segue o braço (o modelo pende do cabo para baixo)
-const NO_OMBRO = new Quaternion().setFromUnitVectors(new Vector3(0, -1, 0), new Vector3(-0.3, 0.74, 0.6).normalize());
+const NO_OMBRO = new Quaternion().setFromUnitVectors(new Vector3(0, -1, 0), new Vector3(-0.5, 0.85, 0.12).normalize());
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const suave = (a, b, t) => {
@@ -164,7 +164,7 @@ export function createNpcs(ctx) {
     else if (def.alvo === 'mar') olhaMar(n);
     else if (def.alvo === 'gente') n.quer = 0; // de frente para a câmera
     segura(n, def.item ?? (def.anim ? null : n.plano.naMao), !!def.item);
-    if (def.anim) n.rig.play(def.anim);
+    if (def.anim) n.rig.play(def.anim, { chao: true }); // sem cadeira por perto: senta no chão
   }
 
   function olhaPara(n, x, z) {

@@ -18,6 +18,7 @@ const FLAP_OPEN = 1.9;      // rad: a aba sobe e encosta nas costas
 const LEAN = -0.3;          // rad: a bolsa se inclina para fora e mostra a boca
 const ARCH = 0.7;           // m: passa por cima da cabeça
 const GROW = 1.18;          // aberta, fica um pouco maior
+const FIT = [0.8, 0.96, 0.8]; // o modelo é para um tronco mais largo: encolhe nos lados até as alças assentarem
 
 const ease = (k) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
 /** Passa um pouco do ponto e volta. */
@@ -121,6 +122,7 @@ export function createBag(ctx) {
     model.traverse((o) => { o.castShadow = o === parts.body; });
     sack = parts.body;
     flap = parts.flap;
+    model.scale.set(...FIT);
     bag.add(model);
     spine.add(bag);
   }
@@ -146,14 +148,14 @@ export function createBag(ctx) {
   const play = (name, opts) => ctx.audio?.play?.(name, opts);
 
   function mouth(out) {
-    if (!flap || !bag.visible) return out.copy(player.pos).setY(player.pos.y + 0.35);
+    if (!flap || !bag.visible) return out.copy(player.pos).setY(player.pos.y + 0.55);
     sack.updateWorldMatrix(true, false);
     return out.copy(flap.position).setZ(flap.position.z - 0.05).applyMatrix4(sack.matrixWorld); // a boca, atrás da dobradiça
   }
 
   function collect(id, n = 1, from = null) {
     const p = player.pos;
-    let x = p.x, y = p.y + 1.35, z = p.z;
+    let x = p.x, y = p.y + 1.5, z = p.z;
     if (from && Math.hypot(from.x - p.x, from.z - p.z) < 6) { // longe demais (ou inválido): sai de cima da cabeça
       x = from.x;
       z = from.z;
@@ -245,7 +247,7 @@ export function createBag(ctx) {
   function poseBag(dt) {
     if (!sack) return;
     const { playing } = player.rig;
-    bag.visible = playing !== 'sit' && playing !== 'sleep'; // tira das costas para sentar e deitar
+    bag.visible = playing !== 'sit' && playing !== 'sleep' && playing !== 'faint'; // tira das costas para sentar e deitar
     let open = 0;
     if (cur) {
       const { t } = cur;
