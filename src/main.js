@@ -1,5 +1,5 @@
 // Início do jogo: monta o ctx, liga teclado/tela e roda o laço principal.
-// Com ?teste na URL: painel de FPS, window.__jogo (ctx) e window.__passo(segundos).
+// Com ?teste na URL: pula o menu (a não ser com &menu), painel de FPS, window.__jogo (ctx) e window.__passo(segundos).
 import * as THREE from 'three';
 import { cellX, cellZ, makeEvents } from './core.js';
 import { curveUniform } from './material.js';
@@ -25,11 +25,16 @@ import { createInteract } from './interact.js';
 import { createBag } from './bag.js';
 import { createFishing } from './fishing.js';
 import { loadState, newState, createSave, clearSave } from './save.js';
+import { createOptions } from './options.js';
+import { createDevice, createGraphics } from './device.js';
+import { createMenu } from './menu.js';
 
 const CURVE = curveUniform.value;   // curvatura do lado de fora
 const MAX_DT = 0.05;
 const CULL_MARGIN = 1.4;            // m: folga de visibilidade por causa do mundo curvo
-const TEST = new URLSearchParams(location.search).has('teste');
+const URLP = new URLSearchParams(location.search);
+const TEST = URLP.has('teste');
+const JA = 'ilha-comecar'; // sessionStorage: a página recarregou para um jogo novo, não mostre o menu de novo
 
 const MOVE = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
@@ -40,6 +45,9 @@ const $ = (id) => document.getElementById(id);
 let ctx = null;
 let running = false;
 let manual = false; // __passo está no comando
+let stage = 'jogo'; // 'menu' (ilha viva, tempo parado), 'chegando' (a câmera desce até o jogador) ou 'jogo'
+let graphics = null;
+let menu = null;
 
 // ---------- erros ----------
 function showError(e) {
@@ -77,12 +85,23 @@ function createRenderer() {
   return renderer;
 }
 
+/** Tela mudou de tamanho, de lado ou de aparelho. */
 function resize() {
-  const w = window.innerWidth, h = Math.max(1, window.innerHeight);
-  ctx.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  ctx.renderer.setSize(w, h);
+  const { w, h } = ctx.device;
+  graphics.sizes();
   ctx.camera.aspect = w / h;
-  ctx.camera.updateProjectionMatrix();
+  if (ctx.cam) ctx.cam.lens();
+  else ctx.camera.updateProjectionMatrix();
+}
+
+/** As opções valem na hora: aqui cada uma encontra quem a obedece. */
+function applyOption(id, v) {
+  const { audio } = ctx;
+  if (id === 'som') {
+    if (ctx.state.muted === v) audio.setMuted(!v);
+  } else if (id === 'graficos') graphics.set(v);
+  else if (id === 'musica' || id === 'efeitos' || id === 'ambiente') audio.setVolume(id, v);
+  if (id !== 'musica' && id !== 'ambiente') audio.play('ui_select'); // nesses dois, o próprio som é a resposta
 }
 
 /** A curva desenha as peças mais baixo do que o Three calcula: aumenta a folga para não sumirem na borda. */
@@ -99,14 +118,19 @@ function addCullMargin(scene) {
 async function start() {
   const renderer = createRenderer();
   const assets = await loadAssets();
-  const state = loadState() ?? newState();
+  const saved = loadState();
+  const state = saved ?? newState();
 
   ctx = {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(35, 1, 0.5, 150), renderer, assets,
     state, events: makeEvents(), mode: 'fora', input: { x: 0, z: 0, run: false, use: false },
-    switching: false, enterHouse, enterRoom, leaveHouse, goHome,
+    switching: false, enterHouse, enterRoom, leaveHouse, goHome, toMenu, newGame, save: null,
   };
+  ctx.options = createOptions(ctx);
+  ctx.device = createDevice(ctx);
+  graphics = createGraphics(ctx, () => [ctx.scene, ctx.home?.scene, ...(ctx.rooms?.list ?? []).map((r) => r.scene)].filter(Boolean));
   resize();
+  ctx.device.on(resize);
 
   ctx.world = createWorld(MAP, state.world, ctx.events);
   state.world = null; // daqui em diante quem manda é ctx.world (o save lê de lá)
@@ -130,31 +154,100 @@ async function start() {
   ctx.bag = createBag(ctx);
   ctx.fishing = createFishing(ctx);
   ctx.interact = createInteract(ctx);
-  ctx.save = createSave(ctx, savedPos);
 
   ctx.player.setTool(state.tool);
-  ctx.audio.setMuted(state.muted);
+  ctx.audio.setMuted(!ctx.options.get('som'));
+  for (const g of ['musica', 'efeitos', 'ambiente']) ctx.audio.setVolume(g, ctx.options.get(g));
+  graphics.set(ctx.options.get('graficos'));
+  ctx.options.on(applyOption);
+  // No Automático, girar ou trocar de aparelho pode pedir outro nível.
+  let tipo = ctx.device.tipo;
+  ctx.device.on((d) => { if (d.tipo !== tipo) { tipo = d.tipo; graphics.set(ctx.options.get('graficos')); } });
   addCullMargin(ctx.scene);
   bindInput();
-  window.addEventListener('resize', resize);
+  hasGame = !!saved;
+  menu = createMenu(ctx, { temJogo: () => hasGame, continuar: play, novo: newGame });
 
   // Prepara os shaders das salas já na carga, para a primeira entrada não engasgar.
   renderer.compile(ctx.home.scene, ctx.camera);
   for (const r of ctx.rooms.list) renderer.compile(r.scene, ctx.camera);
   ctx.cam.snap();
-  ctx.ui.show();
   if (TEST) startTestMode();
 
+  const fresh = takeFlag(); // acabou de pedir um jogo novo
+  const skip = TEST && !URLP.has('menu');
+  if (!skip) { stage = fresh ? 'chegando' : 'menu'; ctx.cam.tour(); }
   running = true;
   tick(1 / 60);
   render();
   $('carregando').hidden = true;
-  if (!state.pos) { // jogo novo
-    const touch = matchMedia('(pointer: coarse)').matches;
-    ctx.ui.toast(touch ? 'Boas-vindas! Arraste o direcional para andar. Dúvidas? Toque em "?".'
-      : 'Boas-vindas! WASD anda, E interage. Dúvidas? Aperte H.');
-  }
+  if (skip) begin();
+  else if (fresh) play();
+  else menu.show();
   requestAnimationFrame(loop);
+}
+
+// ---------- menu principal ----------
+let hasGame = false; // há ilha para continuar
+
+/** O jogo passa a valer: interface na tela e salvamento ligado (no menu nada é gravado). */
+function begin() {
+  stage = 'jogo';
+  ctx.save ??= createSave(ctx, savedPos);
+  ctx.ui.show();
+  if (!hasGame) {
+    ctx.ui.toast(ctx.device.toque ? 'Boas-vindas! Arraste o dedo do lado esquerdo para andar. Toque no relógio para abrir a mochila.'
+      : 'Boas-vindas! WASD anda, E interage, Tab abre a mochila.');
+  }
+  hasGame = true;
+}
+
+/** Sai do menu: a câmera desce até o jogador e o jogo começa. */
+async function play() {
+  stage = 'chegando';
+  menu.hide();
+  await ctx.cam.land();
+  begin();
+}
+
+function hideUI() {
+  if (ctx.ui.hide) ctx.ui.hide();
+  else $('ui').hidden = true;
+}
+
+/** Salva e volta ao menu principal. */
+async function toMenu() {
+  if (stage !== 'jogo' || ctx.switching) return;
+  await transition(() => {
+    const p = savedPos(), inside = ctx.mode === 'dentro';
+    setMode('fora', p.x, p.z, inside ? 0 : ctx.player.rot); // também levanta do banco e recolhe a vara
+    if (inside) ctx.events.emit('exit');
+    ctx.save.saveNow();
+    keys.clear();
+    hideUI();
+    stage = 'menu';
+    ctx.cam.tour();
+    menu.show();
+  });
+}
+
+/** Ilha nova. Se já houver uma, ela é apagada (quem chama confirma antes) e a página recarrega. */
+async function newGame() {
+  if (!hasGame) { await play(); return; }
+  await ctx.ui.fade(() => {
+    if (ctx.save) ctx.save.reset();
+    else clearSave();
+    try { sessionStorage.setItem(JA, '1'); } catch { /* bloqueado: volta pelo menu */ }
+    location.reload();
+    return new Promise(() => {}); // fica escuro até a página trocar
+  });
+}
+function takeFlag() {
+  try {
+    const v = sessionStorage.getItem(JA);
+    sessionStorage.removeItem(JA);
+    return v === '1';
+  } catch { return false; }
 }
 
 /** Posição guardada no save: sempre do lado de fora. */
@@ -240,8 +333,9 @@ function bindInput() {
   window.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return; // atalhos do navegador
     ctx.audio.unlock();
+    if (running && stage === 'menu') { menu.key(e); return; }
     if (MOVE[e.code]) keys.add(e.code); // vale mesmo apertada com a tela escurecendo; readInput ignora com UI aberta
-    if (!running || ctx.ui.key(e)) return;
+    if (!running || stage !== 'jogo' || ctx.ui.key(e)) return;
     if (MOVE[e.code] || e.code === 'Space') e.preventDefault(); // não rola a página
     if (e.repeat) return;
     keys.add(e.code);
@@ -258,6 +352,7 @@ function bindInput() {
   window.addEventListener('pointerup', () => ctx.audio.unlock());
   $('tela').addEventListener('wheel', (e) => {
     e.preventDefault();
+    if (stage !== 'jogo') return;
     const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
     ctx.cam.zoom(Math.max(-1, Math.min(1, d / 100)));
   }, { passive: false });
@@ -277,7 +372,7 @@ function bindPinch() {
   window.addEventListener('pointermove', (e) => {
     if (!pts.has(e.pointerId)) return;
     pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pts.size !== 2) return;
+    if (pts.size !== 2 || stage !== 'jogo') return;
     const d = dist();
     ctx.cam.zoom(Math.max(-1, Math.min(1, (gap - d) / 40)));
     gap = d;
@@ -289,7 +384,7 @@ function readInput() {
   const { input, touch } = ctx;
   let x = 0, z = 0;
   input.run = input.use = false;
-  if (!ctx.ui.isOpen) {
+  if (stage === 'jogo' && !ctx.ui.isOpen) {
     for (const code in MOVE) if (keys.has(code)) { x += MOVE[code][0]; z += MOVE[code][1]; }
     x = Math.sign(x);
     z = Math.sign(z);
@@ -308,13 +403,14 @@ function readInput() {
 
 // ---------- laço ----------
 function tick(dt) {
+  if (stage !== 'jogo') { tickMenu(dt); return; }
   readInput();
   ctx.player.update(dt);
   ctx.npcs.update(dt);          // sabe quando o jogador está dentro de casa
   if (ctx.mode === 'fora') {
     ctx.critters.update(dt);
     ctx.terrain.update(dt);
-    ctx.props.update(dt);
+    updateProps(dt);
     ctx.grass.update(dt);
   } else ctx.interior.update(dt); // depois do jogador: segura a pose no sofá e na cama
   ctx.bag.update(dt);
@@ -327,20 +423,45 @@ function tick(dt) {
   ctx.ui.update(dt);
 }
 
-const render = () => ctx.renderer.render(ctx.mode === 'dentro' ? ctx.interior.scene : ctx.scene, ctx.camera);
-
-let last = 0;
-/** Aparelho lento: rareia o gramado aos poucos até o jogo voltar a fluir. */
-let slow = 0;
-function easeLoad(real) {
-  if (real > 0.25) return; // engasgo isolado ou aba que voltou
-  slow = Math.max(0, slow + (real > 1 / 28 ? real : -real * 0.5));
-  if (slow < 3) return;
-  slow = 0;
-  if (ctx.grass.quality > 0.3) ctx.grass.quality -= 0.25;
-  else if (ctx.renderer.getPixelRatio() > 1) ctx.renderer.setPixelRatio(1);
+/** Menu e chegada: a ilha vive, mas o relógio e o jogador ficam parados (systems e interact não rodam). */
+function tickMenu(dt) {
+  readInput(); // zera a direção
+  ctx.player.update(dt);
+  ctx.npcs.update(dt);
+  ctx.critters.update(dt);
+  ctx.terrain.update(dt);
+  ctx.cam.update(dt);
+  const at = ctx.cam.solta;
+  // Prédios, árvores e sombra seguem o jogador: durante o passeio, seguem o ponto olhado.
+  // Nos props o ponto vai para debaixo da terra, senão as copas abririam um buraco em volta dele.
+  if (at) from(at.x, -50, at.z, () => updateProps(dt));
+  else updateProps(dt);
+  ctx.grass.update(dt);
+  ctx.bag.update(dt);
+  ctx.fishing.update(dt);
+  if (at) from(at.x, at.y, at.z, () => ctx.sky.update(dt));
+  else ctx.sky.update(dt);
+  ctx.audio.update(dt);
+  ctx.ui.update(dt); // o véu das transições mora aqui
 }
 
+/** Roda `fn` como se o jogador estivesse em outro ponto. */
+function from(x, y, z, fn) {
+  const { pos } = ctx.player, px = pos.x, py = pos.y, pz = pos.z;
+  pos.set(x, y, z);
+  try { fn(); } finally { pos.set(px, py, pz); }
+}
+
+/** props.js corta o que não aparece supondo a lente padrão: recebe uma equivalente (ver camera.js). */
+function updateProps(dt) {
+  const cam = ctx.camera;
+  ctx.camera = ctx.cam.lente();
+  try { ctx.props.update(dt); } finally { ctx.camera = cam; }
+}
+
+const render = () => graphics.render(ctx.mode === 'dentro' ? ctx.interior.scene : ctx.scene);
+
+let last = 0;
 function loop(now) {
   if (!running) return;
   requestAnimationFrame(loop); // com a aba oculta o navegador não chama: o jogo pausa sozinho
@@ -350,7 +471,7 @@ function loop(now) {
   try {
     tick(Math.min(MAX_DT, real));
     render();
-    if (!TEST) easeLoad(real);
+    if (!TEST) graphics.ease(real);
     onFrame?.(real);
   } catch (e) {
     showError(e);

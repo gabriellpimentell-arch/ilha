@@ -16,6 +16,10 @@ const BUS = {
   interface: { vol: 0.34, max: 4 },
 };
 
+/** Volumes das Opções: cada grupo junta barramentos. No valor PADRAO tudo soa como sempre soou. */
+const GRUPOS = { musica: ['musica'], efeitos: ['passos', 'efeitos', 'vozes', 'interface'], ambiente: ['ambiente'] };
+const PADRAO = 0.8;
+
 // Camadas de uma receita. t = atraso, a = ataque, d = queda (s), v = volume, f -> to = Hz.
 const tom = (f, to, d, v, x = {}) => ({ o: 'sine', f, to, a: 0.006, d, v, t: 0, ...x });
 const ruido = (tipo, f, to, d, v, x = {}) => ({ n: tipo, f, to, a: 0.006, d, v, t: 0, q: 0.8, ...x });
@@ -164,6 +168,7 @@ export function createAudio(ctx) {
   let saida, filtroAmb, ganhoAmb, ganhoMar, duck, chiado;
   const bus = {};
   const vozes = {};
+  const volume = { musica: 1, efeitos: 1, ambiente: 1 }; // multiplicador de cada grupo
   let total = 0;
   const ultimo = {}; // nome -> instante do último toque
   const ultimoTom = {};
@@ -199,9 +204,11 @@ export function createAudio(ctx) {
   function montar() {
     saida = no('Gain', { gain: 0 }, ac.destination);
     const comp = no('DynamicsCompressor', { threshold: -18, knee: 12, ratio: 4, attack: 0.005, release: 0.2 }, saida);
-    for (const k in BUS) {
-      bus[k] = no('Gain', { gain: BUS[k].vol });
-      vozes[k] = 0;
+    for (const g in GRUPOS) {
+      for (const k of GRUPOS[g]) {
+        bus[k] = no('Gain', { gain: BUS[k].vol * volume[g] });
+        vozes[k] = 0;
+      }
     }
     for (const k of ['passos', 'efeitos', 'vozes', 'interface']) bus[k].connect(comp);
 
@@ -539,19 +546,30 @@ export function createAudio(ctx) {
     },
     play,
     voice,
+    /** O mudo do jogo e a opção de som são uma coisa só. */
     setMuted(b) {
       if (ctx.state) ctx.state.muted = !!b;
       sincronizar();
+      ctx.options?.set('som', !b);
+    },
+    /** grupo: 'musica' | 'efeitos' | 'ambiente'; v: 0..1. */
+    setVolume(grupo, v) {
+      if (!GRUPOS[grupo] || !Number.isFinite(v)) return;
+      volume[grupo] = (clamp(v, 0, 1) / PADRAO) ** 1.6; // o ouvido percebe em curva
+      if (ac) for (const k of GRUPOS[grupo]) bus[k].gain.setTargetAtTime(BUS[k].vol * volume[grupo], ac.currentTime, 0.04);
     },
     update(dt) {
       if (!ac) return;
-      if (ligado === (mudo() || oculta())) sincronizar(); // state.muted mudou por fora
+      if (ligado === (mudo() || oculta())) { // state.muted mudou por fora
+        sincronizar();
+        ctx.options?.set('som', !mudo());
+      }
       if (!ligado || ac.state !== 'running') return;
       const n = noite();
       atualizarAmbiente(dt, n);
       atualizarMusica(n);
     },
     /** Para teste no console: vozes ativas. */
-    info: () => ({ estado: ac?.state ?? 'sem contexto', total, ...vozes }),
+    info: () => ({ estado: ac?.state ?? 'sem contexto', total, ...vozes, volume: { ...volume } }),
   };
 }
