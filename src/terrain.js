@@ -205,6 +205,13 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
   if (uRegra[k].w >= 1.0) c *= mix(vec3(0.89, 0.965, 1.04), vec3(1.12, 1.035, 0.88), mancha.y);
   vec4 n = ruido(q, 0.23), n2 = ruido(vec2(q.y, -q.x) * 0.97 + 3.1, 0.071);
   float h = 0.5;
+  // as contas mais compridas aparecem uma vez só no programa: ele é copiado em cada chamada, e a placa demora a montá-lo
+  vec4 e = vec4(0.0); // pedras encaixadas (7, 12, 13 e 15)
+  if (k == 7 || k == 12 || k == 13 || k == 15) {
+    e = encaixe(k == 7 ? q * 2.0 + 0.12 * (n.rg - 0.5) : k == 12 ? q * 9.5 : k == 13 ? q * vec2(3.6, 4.4) : q * 2.3, k == 7 ? 0.62 : k == 12 ? 0.95 : k == 13 ? 0.55 : 0.42);
+  }
+  bool capim = k == 0 || (k >= 3 && k <= 6);
+  if (capim) c = grama(c, q, n, 0.84);
 
   if (k == 1 || k == ${NK - 1}) { // areia: ondas do vento, manchas, grãos e conchinhas
     bool rosa = k != 1;
@@ -267,15 +274,14 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
     c = mix(c, vec3(0.20, 0.36, 0.07), tufos(q + 0.9, 2.6, 0.5) * (1.0 - smoothstep(0.55, 0.72, w)) * 0.8); // matinho na beira
     h = 0.3 + 0.4 * n.b;
   } else if (k == 3) { // gramado aparado em faixas
-    c = grama(c, q, n, 0.84) * (0.965 + 0.06 * smoothstep(-0.12, 0.12, sin((q.x + q.y) * 2.2214)));
+    c *= (0.965 + 0.06 * smoothstep(-0.12, 0.12, sin((q.x + q.y) * 2.2214)));
     h = 0.6 + 0.4 * n.b;
   } else if (k == 0 || k == 4 || k == 6) {
-    c = grama(c, q, n, 0.84);
     c *= 1.0 - 0.2 * tufos(q, 1.8, 0.4) + 0.12 * tufos(q + 3.7, 2.3, 0.35);
     if (k == 4) c = pedrinhas(c, q * vec2(1.0, 1.4), 2.0, 0.2, 0.12, vec3(0.42, 0.24, 0.07), fina);
     h = 0.6 + 0.4 * n.b;
   } else if (k == 5) {
-    c = grama(c, q, n, 0.84) * (1.0 - 0.15 * tufos(q, 1.8, 0.35));
+    c *= 1.0 - 0.15 * tufos(q, 1.8, 0.35);
     vec2 i = floor(q * 2.4), f = fract(q * 2.4) - 0.5;
     float r = rnd(i + 41.0);
     if (r < 0.62) {
@@ -287,7 +293,6 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
     }
     h = 0.6 + 0.4 * n.b;
   } else if (k == 7) { // pedras encaixadas, com chanfro e musgo na junta
-    vec4 e = encaixe(q * 2.0 + 0.12 * (n.rg - 0.5), 0.62);
     float junta = 1.0 - smoothstep(0.022, 0.04 + px * 2.0, e.z), borda = 1.0 - smoothstep(0.04, 0.15, e.z);
     c = mix(A, B, e.w) * (0.9 + 0.2 * fract(e.w * 7.3)) * mix(vec3(1.04, 1.0, 0.94), vec3(0.95, 1.0, 1.06), fract(e.w * 3.7));
     c *= 1.0 + 0.3 * dot(normalize(e.xy + 0.001), LUZ) * borda + 0.10 * dot(e.xy, LUZ);
@@ -362,7 +367,6 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
     if (a.y < 0.3) c = mix(c, vec3(0.70, 0.52, 0.24), cheio(max(abs(u.x) - 0.16, abs(u.y) - 0.016), 0.008 + px * 2.6) * fina);
     h = 0.3 + 0.3 * o + 0.3 * n.b;
   } else if (k == 12) { // cascalho: pedrinhas miúdas de toda cor
-    vec4 e = encaixe(q * 9.5, 0.95);
     float d = length(e.xy), t = fract(e.w * 5.7), s = min(e.z, 0.32 + 0.3 * fract(e.w * 17.0) - d * 0.55);
     vec3 g = mix(A, B, t) * (0.68 + 0.58 * fract(e.w * 11.3));
     g *= t < 0.25 ? vec3(1.05, 0.88, 0.72) : t > 0.8 ? vec3(0.80, 0.92, 1.05) : vec3(1.0);
@@ -372,7 +376,6 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
     c = pedrinhas(c, q, 2.1, 0.3, 0.15, vec3(0.80, 0.76, 0.70), fina);
     h = smoothstep(0.0, 0.15, s);
   } else if (k == 13) { // seixos de rio: abaulados, lisos, com brilho
-    vec4 e = encaixe(q * vec2(3.6, 4.4), 0.55);
     float d = length(e.xy), t = fract(e.w * 6.1), s = min(e.z - 0.035, 0.56 - d);
     float m = smoothstep(-px * 2.0, px * 2.0 + 0.02, s);
     vec3 g = mix(A, B, fract(e.w * 3.3)) * (0.8 + 0.35 * fract(e.w * 13.1));
@@ -393,7 +396,6 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
     c = mix(c, vec3(0.52, 0.47, 0.40), pc.x * (0.3 + 0.6 * fina)) * (0.95 + 0.1 * n.r);
     h = 1.0 - pc.x;
   } else if (k == 15) { // rodelas de tronco no musgo
-    vec4 e = encaixe(q * 2.3, 0.42);
     float d = length(e.xy), an = atan(e.y, e.x), r = 0.40 + 0.09 * fract(e.w * 9.1) + 0.012 * sin(an * 5.0 + e.w * 30.0);
     float s = min(r - d, e.z * 1.25 - 0.015) - 9.0 * (1.0 - inteira(q - e.xy / 2.3, k)), m = smoothstep(-px * 1.2, px * 1.2 + 0.01, s);
     vec3 chao = B * vec3(0.62, 0.74, 0.5) * (0.75 + 0.5 * n.b) * (1.0 + 0.25 * tufos(q, 3.0, 0.6));
@@ -437,6 +439,44 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
   return vec4(c, h);
 }
 
+/** Quais são os dois pisos que mais pesam no ponto q; r2 = ruído miúdo da emenda, com o quanto a borda se desfaz em a. */
+void emenda(vec2 q, int k, inout int a, inout int b, inout float d, inout vec4 r2) {
+  vec4 r1 = ruido(q, 0.19);
+  r2 = ruido(q.yx + 1.7, 0.62);
+
+  // pisos das 4 células mais próximas, só as do mesmo nível
+  float nivel = max(1.0, floor(vChao.y / ${LEVEL_H.toFixed(1)} + 0.5));
+  vec2 g = q + ${(HALF - 0.5).toFixed(1)}, i0 = floor(g), f = g - i0;
+  vec2 m0 = celula(i0), m1 = celula(i0 + vec2(1.0, 0.0)), m2 = celula(i0 + vec2(0.0, 1.0)), m3 = celula(i0 + 1.0);
+  vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+  // de quanto a borda se desfaz aqui; depois ela se deforma: ondas largas e um desfiado miúdo
+  float solto = clamp(2.0 * dot(w, vec4(uRegra[int(m0.x)].y, uRegra[int(m1.x)].y, uRegra[int(m2.x)].y, uRegra[int(m3.x)].y)), 0.0, 1.0);
+  g += (0.42 * (r1.rg - 0.5) + 0.26 * (r2.rg - 0.5)) * solto;
+  i0 = floor(g); f = g - i0;
+  m0 = celula(i0); m1 = celula(i0 + vec2(1.0, 0.0)); m2 = celula(i0 + vec2(0.0, 1.0)); m3 = celula(i0 + 1.0);
+  ivec4 ks = ivec4(int(m0.x), int(m1.x), int(m2.x), int(m3.x));
+  vec4 ok = vec4(equal(vec4(m0.y, m1.y, m2.y, m3.y), vec4(nivel)));
+  w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y) * ok;
+  float soma = dot(w, vec4(1.0));
+  if (soma < 0.02) return;
+  w /= soma;
+  // na diagonal, o caminho continua ligado
+  float cruz = 16.0 * f.x * (1.0 - f.x) * f.y * (1.0 - f.y) * dot(ok, vec4(0.25));
+  vec4 peso = vec4(uRegra[ks.x].z, uRegra[ks.y].z, uRegra[ks.z].z, uRegra[ks.w].z);
+  if (ks.x == ks.w && ks.y != ks.x && peso.x > max(peso.y, peso.z)) w.x += 0.45 * cruz;
+  if (ks.y == ks.z && ks.y != ks.x && peso.y > max(peso.x, peso.w)) w.y += 0.45 * cruz;
+  // os dois pisos que mais pesam aqui: a (na frente) e b
+  vec4 t4 = vec4(dot(w, vec4(equal(ks, ks.xxxx))), dot(w, vec4(equal(ks, ks.yyyy))), dot(w, vec4(equal(ks, ks.zzzz))), dot(w, vec4(equal(ks, ks.wwww)))) * ok;
+  float wa = max(max(t4.x, t4.y), max(t4.z, t4.w));
+  a = t4.x == wa ? ks.x : t4.y == wa ? ks.y : t4.z == wa ? ks.z : ks.w;
+  t4 *= vec4(notEqual(ks, ivec4(a)));
+  float wb = max(max(t4.x, t4.y), max(t4.z, t4.w));
+  int outro = t4.x == wb ? ks.x : t4.y == wb ? ks.y : t4.z == wb ? ks.z : ks.w;
+  d = wa - wb;
+  if (wb > 0.0 && d <= 0.42) b = outro;
+  r2.a = solto;
+}
+
 vec3 pintaChao(vec3 cor) {
   int k = int(vPiso + 0.5);
   vec2 q = vChao.xz;
@@ -456,46 +496,23 @@ vec3 pintaChao(vec3 cor) {
     cor *= 0.92 + 0.16 * n.r + 0.09 * sin(vChao.y * 26.0 + 5.0 * n.g) * fina;
     return pedrinhas(cor, vec2(x * 0.75, vChao.y), 3.4, 0.3, 0.2, cor * 1.25 + 0.03, fina);
   }
-  if (k >= ${SOLTO}) return desenha(k - ${SOLTO}, q, 1.0, cor.rg).rgb;
+  // Um ou dois pisos neste ponto? a = o da frente, b = o outro; d = 0 na emenda, 1 longe dela.
+  int a = k, b = -1;
+  float d = 1.0;
+  vec4 r2 = vec4(0.5);
+  bool solta = k >= ${SOLTO};
+  if (solta) a = k - ${SOLTO};
   // no meio de um piso só, nada a misturar
-  if (texelFetch(uMapa, clamp(ivec2(floor(q + ${HALF.toFixed(1)})), ivec2(0), ivec2(${N - 1})), 0).g * 255.0 > 9.5) return desenha(k, q, 1.0, cor.rg).rgb;
-  vec4 r1 = ruido(q, 0.19), r2 = ruido(q.yx + 1.7, 0.62);
-
-  // pisos das 4 células mais próximas, só as do mesmo nível
-  float nivel = max(1.0, floor(vChao.y / ${LEVEL_H.toFixed(1)} + 0.5));
-  vec2 g = q + ${(HALF - 0.5).toFixed(1)}, i0 = floor(g), f = g - i0;
-  vec2 m0 = celula(i0), m1 = celula(i0 + vec2(1.0, 0.0)), m2 = celula(i0 + vec2(0.0, 1.0)), m3 = celula(i0 + 1.0);
-  vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
-  // de quanto a borda se desfaz aqui; depois ela se deforma: ondas largas e um desfiado miúdo
-  float solto = clamp(2.0 * dot(w, vec4(uRegra[int(m0.x)].y, uRegra[int(m1.x)].y, uRegra[int(m2.x)].y, uRegra[int(m3.x)].y)), 0.0, 1.0);
-  g += (0.42 * (r1.rg - 0.5) + 0.26 * (r2.rg - 0.5)) * solto;
-  i0 = floor(g); f = g - i0;
-  m0 = celula(i0); m1 = celula(i0 + vec2(1.0, 0.0)); m2 = celula(i0 + vec2(0.0, 1.0)); m3 = celula(i0 + 1.0);
-  ivec4 ks = ivec4(int(m0.x), int(m1.x), int(m2.x), int(m3.x));
-  vec4 ok = vec4(equal(vec4(m0.y, m1.y, m2.y, m3.y), vec4(nivel)));
-  w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y) * ok;
-  float soma = dot(w, vec4(1.0));
-  if (soma < 0.02) return desenha(k, q, 1.0, cor.rg).rgb;
-  w /= soma;
-  // na diagonal, o caminho continua ligado
-  float cruz = 16.0 * f.x * (1.0 - f.x) * f.y * (1.0 - f.y) * dot(ok, vec4(0.25));
-  vec4 peso = vec4(uRegra[ks.x].z, uRegra[ks.y].z, uRegra[ks.z].z, uRegra[ks.w].z);
-  if (ks.x == ks.w && ks.y != ks.x && peso.x > max(peso.y, peso.z)) w.x += 0.45 * cruz;
-  if (ks.y == ks.z && ks.y != ks.x && peso.y > max(peso.x, peso.w)) w.y += 0.45 * cruz;
-  // os dois pisos que mais pesam aqui: a (na frente) e b
-  vec4 t4 = vec4(dot(w, vec4(equal(ks, ks.xxxx))), dot(w, vec4(equal(ks, ks.yyyy))), dot(w, vec4(equal(ks, ks.zzzz))), dot(w, vec4(equal(ks, ks.wwww)))) * ok;
-  float wa = max(max(t4.x, t4.y), max(t4.z, t4.w));
-  int a = t4.x == wa ? ks.x : t4.y == wa ? ks.y : t4.z == wa ? ks.z : ks.w;
-  t4 *= vec4(notEqual(ks, ivec4(a)));
-  float wb = max(max(t4.x, t4.y), max(t4.z, t4.w));
-  int b = t4.x == wb ? ks.x : t4.y == wb ? ks.y : t4.z == wb ? ks.z : ks.w;
-  float d = wa - wb; // 0 na emenda, 1 longe dela
-  vec4 pa = desenha(a, q, 0.5 + 0.5 * d, cor.rg);
-  if (wb <= 0.0 || d > 0.42) return pa.rgb;
-  vec4 pb = desenha(b, q, 0.5 - 0.5 * d, cor.rg);
+  if (!solta && texelFetch(uMapa, clamp(ivec2(floor(q + ${HALF.toFixed(1)})), ivec2(0), ivec2(${N - 1})), 0).g * 255.0 < 9.5) emenda(q, k, a, b, d, r2);
+  vec4 pa = vec4(0.0), pb = pa;
+  for (int j = 0; j < 2; j++) {
+    vec4 p = desenha(j == 0 ? a : b, q, j == 0 ? 0.5 + 0.5 * d : 0.5 - 0.5 * d, cor.rg);
+    if (j == 1) pb = p; else pa = p;
+    if (b < 0) return pa.rgb;
+  }
   float ha = uRegra[a].x, hb = uRegra[b].x, mole = min(uRegra[a].y, uRegra[b].y);
   // quem tem relevo mais alto naquele ponto aparece primeiro: a emenda contorna pedras e torrões
-  float s = d + ((pa.a - pb.a) * 0.24 + (r2.b - 0.5) * 0.16) * solto * (0.3 + 0.7 * smoothstep(0.5, 0.95, max(uRegra[a].y, uRegra[b].y)));
+  float s = d + ((pa.a - pb.a) * 0.24 + (r2.b - 0.5) * 0.16) * r2.a * (0.3 + 0.7 * smoothstep(0.5, 0.95, max(uRegra[a].y, uRegra[b].y)));
   float larga = mix(0.035, 0.1, mole * (1.0 - smoothstep(0.1, 0.5, abs(ha - hb)))) + px * 1.5;
   float t = smoothstep(-larga, larga, s), alto = clamp((ha - hb) * 3.0, -1.0, 1.0);
   // sombra do piso alto sobre o baixo e um fio de luz na quina do alto

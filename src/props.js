@@ -6,17 +6,18 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cellX, cellZ, hash, clamp, damp } from './core.js';
 import { curve, curveUniform, focusUniform } from './material.js';
 import { flatLeaves } from './grass.js';
+import { materialVortice } from './deserto.js';
 import { BUILDINGS, isBuilding } from './data/buildings.js';
 
 const POP = 0.32, SHAKE = 0.6;
-// FAR: raio das luzes no chão; FAR_B: além disso (m da câmera, já na névoa) nada aparece.
-const FAR = 24, FAR_B = 40, STEP = 0.4;
+// FAR: raio das luzes no chão; FAR_B: além disso (m da câmera, já na névoa) nada aparece, e além de FAR_S, nada baixinho.
+const FAR = 24, FAR_B = 40, FAR_S = 33, STEP = 0.4;
 const MARGIN = 0.7; // m de folga em volta de cada objeto: passo entre varreduras, vento e pulinho
 const SHADE = 1; // camada das sombras: a câmera do jogo não a desenha
 const SHADOW_CELL = 0.04; // m: a malha da sombra junta os pontos mais próximos que isso (1 ponto do mapa de sombra = 2 cm)
 // Versões leves: além de `d` m da câmera, pontos a menos de `cell` m (uns 2 pontos da tela) viram um só. Construções usam
 // todos os degraus; peças repetidas, só o primeiro (cada degrau é mais um desenho).
-const LIGHT = [{ d: 20, cell: 0.035 }, { d: 28, cell: 0.05 }], SLACK = 0.6; // folga na troca, para não ficar indo e voltando
+const LIGHT = [{ d: 20, cell: 0.04 }, { d: 28, cell: 0.07 }], SLACK = 0.6; // folga na troca, para não ficar indo e voltando
 const FLOWERS = ['flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
 // Fruta pendurada em cada copa e onde ela fica: [direção em volta do tronco (0 = sul), altura 0..1 da copa] ou [x, y, z] exato.
 // O último número é quanto ela sai da copa (m).
@@ -130,6 +131,7 @@ export function createProps(ctx) {
     );
   };
   water.customProgramCacheKey = () => 'curva-agua';
+  const swirl = materialVortice(uTime); // portal: o mesmo desenho dos dois lados; gira e brilha sozinho no shader
 
   /** Triângulos grandes primeiro no índice: a sombra desenha só eles (telha, tijolo e folha não mudam o contorno). */
   function bigFirst(geo) {
@@ -159,36 +161,39 @@ export function createProps(ctx) {
     geo.userData.sombra = big.length;
   }
   /**
-   * Malha leve: os pontos de cada cubinho de `cell` m vão para a média deles e os triângulos que somem saem. Cor, normal e
-   * brilho só se misturam entre pontos parecidos, então as divisas de cor continuam nítidas. `bare` = só o volume da
-   * sombra, sem cor nem normal.
+   * Malha leve: os pontos de cada cubinho de `cell` m vão para o mais de fora deles (na construção, o mais
+   * virado para a câmera, para friso e pintura não afundarem) e os triângulos que somem saem. Só se juntam
+   * pontos da mesma peça e parecidos (cor, normal, brilho), e peça fina e comprida (friso, fio, cabo) usa cubinhos menores:
+   * nada some nem troca de cor. `bare` = só o volume da sombra, sem cor, sem normal e sem essas delicadezas.
    */
-  function lighten(geo, cell, bare = false) {
+  function lighten(geo, cell, { bare = false, fixed = false } = {}) {
     const p = geo.attributes.position.array, idx = geo.index.array, total = p.length / 3, end = (bare && geo.userData.sombra) || idx.length;
-    const others = bare ? [] : Object.entries(geo.attributes).filter(([k]) => k !== 'position');
-    const cells = new Map(), kinds = new Map(), of = new Uint32Array(total), to = new Uint32Array(total), first = [], sum = [];
-    const at = (v) => Math.round(v / cell) + 512;
+    const others = bare ? [] : Object.entries(geo.attributes).filter(([k]) => k !== 'position')
+      .map(([k, t]) => ({ k, n: t.itemSize, normal: k === 'normal', a: Float32Array.from(t.array, t.normalized ? (_, i) => t.getComponent(Math.floor(i / t.itemSize), i % t.itemSize) : undefined) }));
+    const { piece, cellOf } = bare ? {} : pieces(geo, cell);
+    const cells = new Map(), kinds = new Map(), of = new Uint32Array(total), to = new Uint32Array(total), first = [], best = [], high = [];
     for (let i = 0; i < total; i++) {
-      const key = (at(p[i * 3]) * 1024 + at(p[i * 3 + 1])) * 1024 + at(p[i * 3 + 2]);
+      const e = bare ? 0 : piece[i], c = bare ? cell : cellOf[e], x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
+      const key = ((e * 2048 + Math.round(x / c) + 1024) * 2048 + Math.round(y / c) + 1024) * 2048 + Math.round(z / c) + 1024;
       let q = cells.get(key);
-      if (q === undefined) { cells.set(key, q = cells.size); sum.push(0, 0, 0, 0); }
+      if (q === undefined) { cells.set(key, q = cells.size); high.push(-Infinity); best.push(0); }
       of[i] = q;
-      for (let j = 0; j < 3; j++) sum[q * 4 + j] += p[i * 3 + j];
-      sum[q * 4 + 3]++;
+      const out = 0.7 * y + (fixed ? z : Math.hypot(x, z));
+      if (out > high[q] + 1e-5) { high[q] = out; best[q] = i; }
       let look = 0;
-      for (const [k, t] of others) for (let j = 0; j < t.itemSize; j++) look = look * 8 + Math.round(k === 'normal' ? t.getComponent(i, j) * 1.5 + 1.5 : t.getComponent(i, j) * 5);
-      const kind = q + look / 2 ** 30;
+      for (const { n, a, normal } of others) for (let j = i * n; j < i * n + n; j++) look = look * 8 + Math.round(normal ? a[j] * 1.5 + 1.5 : a[j] * 5);
+      const kind = of[i] * 2 ** 30 + look;
       let v = kinds.get(kind);
       if (v === undefined) { kinds.set(kind, v = kinds.size); first.push(i); }
       to[i] = v;
     }
-    const g = new THREE.BufferGeometry(), out = [], pos = new Float32Array(first.length * 3);
-    first.forEach((i, v) => { for (let j = 0; j < 3; j++) pos[v * 3 + j] = sum[of[i] * 4 + j] / sum[of[i] * 4 + 3]; });
+    const g = new THREE.BufferGeometry(), out = [], count = first.length, pos = new Float32Array(count * 3), many = new Uint32Array(count);
+    for (let v = 0; v < count; v++) for (let j = 0, q = best[of[first[v]]] * 3; j < 3; j++) pos[v * 3 + j] = p[q + j];
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    for (const [k, t] of others) {
-      const n = t.itemSize, mean = new Float32Array(first.length * n), count = new Uint32Array(first.length);
-      for (let i = 0; i < total; i++) { count[to[i]]++; for (let j = 0; j < n; j++) mean[to[i] * n + j] += t.getComponent(i, j); }
-      for (let i = 0; i < mean.length; i++) mean[i] /= count[Math.floor(i / n)];
+    for (let i = 0; i < total; i++) many[to[i]]++;
+    for (const { k, n, a } of others) {
+      const mean = new Float32Array(count * n);
+      for (let i = 0; i < total; i++) for (let j = 0; j < n; j++) mean[to[i] * n + j] += a[i * n + j] / many[to[i]];
       g.setAttribute(k, new THREE.BufferAttribute(mean, n));
     }
     for (let i = 0; i < end; i += 3) {
@@ -198,16 +203,50 @@ export function createProps(ctx) {
     g.setIndex(out);
     return g;
   }
+  /** Separa o modelo em peças soltas (pontos no mesmo lugar são um só) e dá a cada uma o cubinho que não a apaga. */
+  function pieces(geo, cell) {
+    const p = geo.attributes.position.array, idx = geo.index.array, total = p.length / 3, root = new Uint32Array(total), spots = new Map();
+    const find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+    for (let i = 0; i < total; i++) {
+      const key = (Math.round(p[i * 3] * 2e3) * 32768 + Math.round(p[i * 3 + 1] * 2e3)) * 32768 + Math.round(p[i * 3 + 2] * 2e3), j = spots.get(key);
+      if (j === undefined) spots.set(key, i);
+      root[i] = j ?? i;
+    }
+    for (let i = 0; i < idx.length; i += 3) { root[find(idx[i])] = find(idx[i + 1]); root[find(idx[i + 1])] = find(idx[i + 2]); }
+    const piece = new Uint32Array(total), number = new Map(), box = [], area = [], sample = [], mixed = [], thin = [], tone = geo.attributes.color;
+    for (let i = 0; i < total; i++) {
+      const r = find(i);
+      let e = number.get(r);
+      if (e === undefined) { number.set(r, e = number.size); box.push([1e9, 1e9, 1e9, -1e9, -1e9, -1e9]); area.push(0); sample.push(i); mixed.push(false); thin.push(cell); }
+      piece[i] = e;
+      mixed[e] ||= [0, 1, 2].some((j) => Math.abs(tone.getComponent(i, j) - tone.getComponent(sample[e], j)) > 0.25);
+      const b = box[e];
+      for (let j = 0; j < 3; j++) { const v = p[i * 3 + j]; if (v < b[j]) b[j] = v; if (v > b[j + 3]) b[j + 3] = v; }
+    }
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3;
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+      const e = piece[idx[i]], twice = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+      const side = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz));
+      area[e] += twice / 2;
+      if (mixed[e] && side > cell && twice / side > 0.012) thin[e] = Math.min(thin[e], twice / side * 0.6); // faixa pintada estreita
+    }
+    const cellOf = box.map((b, e) => {
+      const long = Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]);
+      return long < cell ? cell : clamp(0.6 * area[e] / (Math.PI * long), cell * 0.25, thin[e]); // área / comprimento = grossura
+    });
+    return { piece, cellOf };
+  }
   const litGeos = new Map();
-  /** Junta numa geometria só as partes do modelo (menos porta e água), com aGlow nas que acendem. */
+  /** Junta numa geometria só as partes do modelo (menos o que se mexe), com aGlow nas que acendem. */
   function litGeo(name) {
     if (litGeos.has(name)) return litGeos.get(name);
     const root = assets.make(name), list = [];
     root.updateMatrixWorld(true);
-    const { door, water: wet, windows, bulb } = root.userData.parts;
+    const { door, water: wet, vortice, windows, bulb } = root.userData.parts, apart = [door, wet, vortice].filter(Boolean);
     const inside = (m, top) => { for (let o = m; o; o = o.parent) if (o === top) return true; return false; };
     root.traverse((m) => {
-      if (!m.isMesh || (door && inside(m, door)) || (wet && inside(m, wet))) return;
+      if (!m.isMesh || apart.some((p) => inside(m, p))) return;
       const g = m.geometry.clone().applyMatrix4(m.matrixWorld);
       const on = (windows && inside(m, windows)) || (bulb && inside(m, bulb)) ? 1 : 0;
       g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(on), 1));
@@ -216,7 +255,7 @@ export function createProps(ctx) {
     const geo = mergeGeometries(list);
     for (const g of list) g.dispose();
     if (isBuilding(name)) {
-      geo.userData.leves = [geo, ...LIGHT.map(({ cell }) => lighten(geo, cell))]; // do mais perto ao mais longe
+      geo.userData.leves = [geo, ...LIGHT.map(({ cell }) => lighten(geo, cell, { fixed: true }))]; // do mais perto ao mais longe
       geo.userData.leves.forEach(bigFirst);
     }
     litGeos.set(name, geo);
@@ -259,12 +298,13 @@ export function createProps(ctx) {
   function getBatch(name) {
     let b = batches.get(name);
     if (!b) {
-      const lamp = name === 'lamp', fruit = name.startsWith('fruit'), geo = lamp ? litGeo(name) : assets.geo(name), mat = lamp ? glow : SWAY.has(kin(name)) ? leafy : still;
+      const { windows, bulb } = assets.make(name).userData.parts, lit = !!(windows || bulb), fruit = name.startsWith('fruit');
+      const geo = lit ? litGeo(name) : assets.geo(name), mat = lit ? glow : SWAY.has(kin(name)) ? leafy : still;
       if (LEAFY.has(kin(name)) && name !== 'tree_banana') volumeFirst(geo);
       b = { name, box: sizeOf(geo), tint: (name === 'tree_cherry' ? 0.45 : TINT[kin(name)]) ?? 0, lots: [] };
       b.lots.push(newLot(name, geo, mat, 'slot', b.tint, !fruit));
       if (!fruit) b.lots.push(newLot(`${name}-longe`, lighten(geo, LIGHT[0].cell), mat, 'far', b.tint, true));
-      if (!NO_SHADOW.has(name)) b.lots.push(newLot(`${name}-sombra`, lighten(geo, SHADOW_CELL, true), mat, 'shade', 0, false));
+      if (!NO_SHADOW.has(name)) b.lots.push(newLot(`${name}-sombra`, lighten(geo, SHADOW_CELL, { bare: true }), mat, 'shade', 0, false));
       batches.set(name, b);
     }
     return b;
@@ -423,7 +463,8 @@ export function createProps(ctx) {
     return !sides;
   }
   const sizeAt = (r, k) => r.batch ? r.batch.box[k] * r.size + MARGIN : r.box[k] + MARGIN;
-  const inView = (r) => onScreen(r.x, r.y, r.z, sizeAt(r, 'rx'), sizeAt(r, 'rz'), sizeAt(r, 'top'));
+  const depth = (r) => -(eye[2] * r.x + eye[6] * r.y + eye[10] * r.z + eye[14]);
+  const inView = (r) => (r.box || r.batch.box.top > 1.5 || depth(r) < FAR_S) && onScreen(r.x, r.y, r.z, sizeAt(r, 'rx'), sizeAt(r, 'rz'), sizeAt(r, 'top'));
   /** Faz sombra que aparece? Precisa caber no quadro da luz e cair (ou bater no próprio objeto) dentro da tela. */
   function shades(r, on) {
     if (!sun) return true;
@@ -456,7 +497,7 @@ export function createProps(ctx) {
   function show(r, on, shade) {
     r.vis = on;
     if (on && known) {
-      const d = -(eye[2] * r.x + eye[6] * r.y + eye[10] * r.z + eye[14]);
+      const d = depth(r);
       while (r.level < LIGHT.length && d > LIGHT[r.level].d + SLACK) r.level++;
       while (r.level > 0 && d < LIGHT[r.level - 1].d - SLACK) r.level--;
     }
@@ -521,15 +562,16 @@ export function createProps(ctx) {
     const { min, max } = geo.boundingBox;
     r.box = { rx: Math.max(-min.x, max.x), rz: Math.max(-min.z, max.z), top: max.y };
     node.add(body);
-    const { door, water: wet } = assets.make(r.model).userData.parts;
-    for (const p of [door, wet]) {
+    const { door, water: wet, vortice } = assets.make(r.model).userData.parts;
+    for (const p of [door, wet, vortice]) {
       if (!p) continue;
-      node.add(p); // porta e água são filhas diretas da raiz do modelo, com o pivô na posição local
+      node.add(p); // porta, água e vórtice são filhos diretos da raiz do modelo, com o pivô na posição local
       p.traverse((m) => {
         if (!m.isMesh) return;
         m.castShadow = m.frustumCulled = false;
         m.receiveShadow = true;
         if (p === wet) m.material = water;
+        if (p === vortice) m.material = swirl;
       });
     }
     if (door) {

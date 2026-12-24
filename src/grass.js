@@ -42,17 +42,18 @@ const FULL = [[0, 0.8], [0.38, 1], [0.74, 0.66]], LEAN = [[0, 0.9], [0.55, 0.95]
 /**
  * Tufo de folhas arqueadas de ponta fina; y vai de 0 (pé) a 1 (ponta). As folhas ficam quase de frente para o sul,
  * que é de onde a câmera olha. `cuts` = alturas dos cortes: 2 cortes = 5 triângulos por folha, 1 corte = 3.
+ * `few` = desenha só as primeiras folhas, mais largas (para longe).
  * `aba` = meia largura da folha, separada para o shader engrossar as que estão longe (senão chiam).
  */
-function tuftGeometry(cuts, blades = 9) {
+function tuftGeometry(cuts, blades = 9, few = blades) {
   const pos = [], aba = [], idx = [];
-  for (let b = 0; b < blades; b++) {
+  for (let b = 0; b < few; b++) {
     // pés espalhados e todas tombando mais ou menos para o mesmo lado: um campo de folhas, não uma roseta
     const e = b * 2.39996, r = 0.125 * Math.sqrt((b + 0.3) / blades), rx = Math.cos(e) * r, rz = Math.sin(e) * r;
     const a = 0.45 + (hash(b, 1, 91) - 0.5) * 2.6 + (b % 4 === 3 ? Math.PI : 0);
     const under = b % 3 === 1; // folhas baixas, largas e escuras: enchem o fundo
     const h = under ? 0.42 + 0.1 * hash(b, 3, 91) : 0.62 + 0.38 * hash(b, 3, 91), lean = (under ? 0.07 : 0.035) + 0.06 * hash(b, 4, 91);
-    const w = under ? 0.03 : 0.0165 + 0.007 * hash(b, 5, 91), cut = under ? LEAN : cuts;
+    const w = (under ? 0.03 : 0.0165 + 0.007 * hash(b, 5, 91)) * (few < blades ? 1.4 : 1), cut = under ? LEAN : cuts;
     const f = (hash(b, 6, 91) - 0.5) * 1.2, first = pos.length / 3;
     // sobe reta e tomba na ponta
     const put = (t, k) => {
@@ -144,7 +145,7 @@ export function createGrass(ctx) {
         float longe = max(0.0, -(modelViewMatrix * vec4(pe, 1.0)).z - 8.0);
         vLonge = smoothstep(2.0, 16.0, longe);
         vOnda = rajada(pe.xz);
-        transformed.xz += aba * uGrossa * (1.0 + 0.05 * longe); }`);
+        transformed.xz += aba * uGrossa * (1.0 + 0.06 * longe); }`);
     // pé na sombra, ponta ao sol; a crista da onda de vento clareia a ponta. De longe o contraste cai, sem chiado
     sh.fragmentShader = 'uniform vec3 uLuz;\nvarying float vLuz;\nvarying float vAlto;\nvarying float vOnda;\nvarying float vLonge;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       { float t = smoothstep(0.0, 0.95, vAlto);
@@ -155,7 +156,7 @@ export function createGrass(ctx) {
       // a luz de poste que props.js soma no chão (menos: a folha já é mais clara que o piso)
       .replace('#include <colorspace_fragment>', '#include <colorspace_fragment>\ngl_FragColor.rgb += sRGBTransferOETF(vec4(uLuz * vLuz * 0.4, 1.0)).rgb;');
   }, 'curva-grama');
-  const tufts = [tuftGeometry(LEAN), tuftGeometry(FULL)]; // longe, perto
+  const tufts = [tuftGeometry(LEAN), tuftGeometry(FULL), tuftGeometry(LEAN, 9, 6)]; // meio, perto, longe
 
   // ---------- tufos, em pedaços de CHUNK x CHUNK ----------
   const chunks = [];
@@ -379,8 +380,8 @@ export function createGrass(ctx) {
       if (!on) continue;
       const d = Math.hypot(clamp(c.x, x - half, x + half) - c.x, c.y - 0.5, Math.min(0, z + half - c.z));
       // longe, menos tufos (mais largos, no shader) e folhas de menos cortes
-      ch.mesh.count = Math.ceil(ch.total * quality * clamp(1.15 - (d - 9) * 0.038, 0.4, 1));
-      ch.mesh.geometry = ch.geos[d < level.perto ? 1 : 0];
+      ch.mesh.count = Math.ceil(ch.total * quality * clamp(1.17 - (d - 9) * 0.046, 0.32, 1));
+      ch.mesh.geometry = ch.geos[d < level.perto ? 1 : d > 21 ? 2 : 0];
     }
     if (showSmall || Math.hypot(c.x - camX, c.y - camY, c.z - camZ) > 1) {
       camX = c.x; camY = c.y; camZ = c.z;
