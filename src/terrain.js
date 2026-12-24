@@ -1,8 +1,8 @@
 // Terreno da ilha: malha em pedaços de 12x12 (cor por vértice, cantos redondos, piso desenhado no shader),
 // mar com espuma, bloco animado ao editar e um pool de partículas.
 import * as THREE from 'three';
-import { N, KINDS, LEVEL_H, WATER_Y, isGrass, cellX, cellZ, toCell, inMap, idx, hash, clamp, lerp } from './core.js';
-import { curve, curveUniform, focusUniform } from './material.js';
+import { N, KINDS, LEVEL_H, WATER_Y, ARADA, isGrass, cellX, cellZ, toCell, inMap, idx, hash, clamp, lerp } from './core.js';
+import { curve, curveUniform, focusUniform, tempoUniforms } from './material.js';
 
 const HALF = N / 2;
 const ARC = 3;          // segmentos por canto redondo
@@ -21,7 +21,7 @@ const isSand = (k) => k === 1 || KINDS[k]?.id === 'areia_rosa';
 const EDGE = {
   areia: ['#dcc48e', '#cba877'], grama_mata: ['#8a6442', '#6d4d33'], grama_seca: ['#c09560', '#99734a'],
   pedra: ['#a3a09a', '#7f7c78'], tijolo: ['#b5694f', '#8b4d3b'], madeira: ['#a5764a', '#7a5434'], lajota: ['#cdbb9c', '#a59377'],
-  terra: ['#84593a', '#634229'], cascalho: ['#b39a7c', '#8a7258'], seixos: ['#a3937c', '#7c6a55'], mosaico: ['#d8ccb4', '#a89a80'],
+  terra: ['#84593a', '#634229'], cascalho: ['#b39a7c', '#8a7258'], seixos: ['#a3937c', '#7c6a55'], mosaico: ['#d8ccb4', '#a89a80'], arada: ['#7a4f31', '#5d3b24'],
   parquet: ['#8f5a34', '#683f24'], folhas: ['#8a6442', '#6d4d33'], areia_rosa: ['#e6bcae', '#cf9f90'],
 };
 const WALL = KINDS.map((k) => (EDGE[k.id] ? EDGE[k.id].map(rgb) : EARTH));
@@ -59,12 +59,18 @@ export const warpZ = (x, z) => z + WA * Math.sin(x * 1.45 + 2.1) + WB * Math.sin
 // O desenho de cada piso sai no shader, a partir da posição. O atributo `piso` diz a peça: índice em KINDS = topo
 // (a cor do vértice leva só [mancha 1, mancha 2, sombra da beirada]); +SOLTO = topo do bloco animado; SIDE = lateral; PLANKS = lateral de tábuas.
 // Na emenda, o shader lê em `uMapa` o piso das 4 células mais próximas e mistura com borda deformada por ruído.
-const SOLTO = 64, PLANKS = 98, SIDE = 99, NK = KINDS.length;
+const SOLTO = 64, PLANKS = 98, SIDE = 99, NK = KINDS.length, ROSA = KINDS.findIndex((k) => k.id === 'areia_rosa');
 // [altura na emenda: o mais alto faz sombra no outro, solto 0..1: quanto a borda se desfaz]
 const RULE = {
   grama: [1, 1], areia: [0.4, 1], caminho: [0.3, 1], grama_clara: [1, 1], grama_mata: [1, 1], grama_florida: [1, 1], grama_seca: [1, 1],
   pedra: [0.7, 0.5], tijolo: [0.75, 0.12], madeira: [0.85, 0], lajota: [0.75, 0], terra: [0.25, 1], cascalho: [0.5, 1], seixos: [0.6, 0.55],
   mosaico: [0.75, 0], rodelas: [0.65, 0.55], parquet: [0.8, 0], pisantes: [1, 1], folhas: [0.9, 1], areia_rosa: [0.4, 1],
+  arada: [0.3, 0.4],
+};
+// Tempo em cada piso: [quanto a neve cobre 0..1, 1 = junta poça na chuva]. O caminho fica mais limpo: dá para ver por onde andar.
+const TEMPO = {
+  grama: [0.86, 0], grama_clara: [0.86, 0], grama_mata: [0.8, 0], grama_florida: [0.86, 0], grama_seca: [0.76, 0], pisantes: [0.6, 0], folhas: [0.62, 0],
+  areia: [0.36, 0], areia_rosa: [0.36, 0], caminho: [0.47, 1], terra: [0.52, 0], arada: [0.5, 0], madeira: [0.5, 0], rodelas: [0.52, 0],
 };
 
 /** Ruído ladrilhado 0..1 feito por conta (não é imagem): r e g = manchas em várias escalas, b = grão, a = veios. */
@@ -103,6 +109,30 @@ function noiseTexture() {
   return tex;
 }
 
+const RND_GLSL = `
+float rnd(vec2 p) { vec3 a = fract(vec3(p.xyx) * 0.1031); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
+vec2 rnd2(vec2 p) { vec3 a = fract(vec3(p.xyx) * vec3(0.1031, 0.103, 0.0973)); a += dot(a, a.yzx + 33.33); return fract((a.xx + a.yz) * a.zy); }
+/** Anéis de pingo na água: cada casa da grade recebe um pingo por vez, num ponto sorteado. e = tamanho do pixel (m). */
+float aneis(vec2 p, float t, float e) {
+  float s = 0.0;
+  for (int j = 0; j < 2; j++) {
+    float z = 1.7 + 0.6 * float(j);
+    vec2 q = p * z + 3.7 * float(j), c = floor(q);
+    float f = t * 1.15 + 9.0 * rnd(c + 0.5), a = fract(f);
+    if (rnd(c + 31.0 + 7.0 * floor(f)) > 0.5) continue; // nem toda casa pinga toda vez
+    float d = length(q - c - 0.5 - 0.42 * (rnd2(c + 17.0 * floor(f)) - 0.5));
+    s += (1.0 - a) * smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.012, 0.045 + e * z, abs(d - 0.26 * a)));
+    s += 0.7 * (1.0 - smoothstep(0.0, 0.12, a)) * (1.0 - smoothstep(0.02, 0.07 + e * z, d));
+  }
+  return s;
+}
+`;
+/** Relevo da neve no chão, 0..1: onde é alto, a neve chega primeiro. O capim (grass.js) usa a mesma conta. */
+export const NEVE_GLSL = `
+float neveAlta(vec2 p) { return textureLod(uRuido, p * 0.11 + 0.37, 1.0).r * 0.62 + textureLod(uRuido, p * 0.43, 1.0).g * 0.38; }
+`;
+export const NEVE_GRAMA = TEMPO.grama[0];
+
 const FLOOR_GLSL = `
 uniform sampler2D uMapa;   // r = piso, g = nível de cada célula (+ 10 se as 8 vizinhas são iguais)
 uniform sampler2D uRuido;
@@ -112,13 +142,22 @@ uniform float uSimples;     // gráficos: 0 alto, 1 médio (sem os grãos), 2 le
 uniform vec3 uCorA[${NK}];
 uniform vec3 uCorB[${NK}];
 uniform vec4 uRegra[${NK}]; // altura, solto, peso na diagonal, quanto a cor varia
+// estações e chuva (ver tempoUniforms, em material.js)
+uniform vec4 uEstacao;
+uniform mat3 uRelva;
+uniform float uNeve;
+uniform float uMolhado;
+uniform float uCai;
+uniform vec3 uCeu;
+uniform vec2 uTempoPiso[${NK}]; // quanto a neve cobre; junta poça
+uniform float uFundo;           // o piso escurece embaixo do capim 3D; sem capim (vista de edição), não
 varying float vPiso;
 varying vec3 vChao;
+vec2 gPiso; // uTempoPiso neste ponto, já misturado na emenda
 const vec2 LUZ = vec2(-0.6, -0.8); // a luz pintada vem do alto, à esquerda
 float px, fina, grao, nitidez; // tamanho do pixel no chão; detalhe médio e miúdo somem de longe, sem chiado
 
-float rnd(vec2 p) { vec3 a = fract(vec3(p.xyx) * 0.1031); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
-vec2 rnd2(vec2 p) { vec3 a = fract(vec3(p.xyx) * vec3(0.1031, 0.103, 0.0973)); a += dot(a, a.yzx + 33.33); return fract((a.xx + a.yz) * a.zy); }
+${RND_GLSL}${NEVE_GLSL}
 /** Ruído: s = repetições por metro (0,25: manchas de 1 m para baixo). */
 vec4 ruido(vec2 q, float s) { return textureLod(uRuido, q * s, nitidez + log2(s)); }
 vec2 celula(vec2 c) { // piso e nível
@@ -199,7 +238,7 @@ vec3 grama(vec3 c, vec2 q, vec4 n, float escuro) {
   // pinceladas curtas; mais escuro por baixo do capim 3D, para as folhas saltarem
   float t = uSimples > 1.5 ? 0.5 : ruido(q * vec2(1.7, 0.7) + n.r * 0.6, 0.6).b;
   c *= escuro * (0.9 + 0.2 * n.g + 0.2 * (t - 0.5) * fina);
-  return c;
+  return uRelva * c;
 }
 /** q = posição (m), w = quanto se está para dentro do piso (0 fora, 0.5 na beira, 1 no meio), alfa = relevo 0..1. */
 vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
@@ -214,9 +253,9 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
     e = encaixe(k == 7 ? q * 2.0 + 0.12 * (n.rg - 0.5) : k == 12 ? q * 9.5 : k == 13 ? q * vec2(3.6, 4.4) : q * 2.3, k == 7 ? 0.62 : k == 12 ? 0.95 : k == 13 ? 0.55 : 0.42);
   }
   bool capim = k == 0 || (k >= 3 && k <= 6);
-  if (capim) c = grama(c, q, n, 0.84);
+  if (capim) c = grama(c, q, n, uFundo);
 
-  if (k == 1 || k == ${NK - 1}) { // areia: ondas do vento, manchas, grãos e conchinhas
+  if (k == 1 || k == ${ROSA}) { // areia: ondas do vento, manchas, grãos e conchinhas
     bool rosa = k != 1;
     // a onda chega, molha e a areia seca de novo (mesmo compasso da espuma)
     float costa = textureLod(uCosta, q / ${(N + 8).toFixed(1)} + 0.5, 0.0).g * ${FAR_D.toFixed(1)}, molhado = 0.0;
@@ -287,7 +326,7 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
     c *= 1.0 - 0.15 * tufos(q, 1.8, 0.35);
     vec2 i = floor(q * 2.4), f = fract(q * 2.4) - 0.5;
     float r = rnd(i + 41.0);
-    if (r < 0.62) {
+    if (r < 0.62 * (1.0 - 0.75 * uEstacao.z - uNeve)) {
       f -= (rnd2(i + 5.0) - 0.5) * 0.55;
       float l = length(f), e = 0.02 + px * 2.4, a = atan(f.y, f.x) * 5.0 + r * 20.0;
       vec3 cor = r < 0.22 ? vec3(1.0, 0.97, 0.9) : r < 0.42 ? vec3(0.98, 0.5, 0.62) : vec3(1.0, 0.78, 0.2);
@@ -438,6 +477,15 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
     c = folha(c, mat2(0.28, 0.96, -0.96, 0.28) * q + 0.7, 2.9, 0.75);
     c *= 0.86 + 0.26 * n2.r;
     h = 0.4 + 0.6 * ruido(q, 0.5).b;
+  } else if (k == ${ARADA}) { // terra arada: leiras fofas (o volume é da malha), com torrões e fundo de sulco escuro
+    float o = 0.5 - 0.5 * cos(q.y * 18.8496 + 0.5 * (n.r - 0.5)); // 0 no sulco, 1 no alto da leira; 3 por célula
+    float t = ruido(q * vec2(0.8, 1.0), 0.5).b, t2 = ruido(q * vec2(0.8, 1.0) + LUZ * 0.018, 0.5).b;
+    c = mix(B, A, 0.35 + 0.5 * o + 0.3 * (n.g - 0.5));
+    c *= mix(0.52, 1.14, smoothstep(0.0, 0.75, o)) * (0.92 + 0.16 * n2.r);
+    c *= 1.0 + (0.5 * (t - 0.5) + 1.1 * clamp(t - t2, -0.16, 0.16)) * fina;
+    c = pedrinhas(c, q, 7.0, 0.5, 0.27, c * 1.18 + 0.01, fina);
+    c = pedrinhas(c, q + 2.3, 4.2, 0.3, 0.22, c * 1.1 + 0.01, fina);
+    h = 0.25 + 0.4 * o + 0.3 * n.b;
   }
   return vec4(c, h);
 }
@@ -513,6 +561,7 @@ vec3 pintaChao(vec3 cor) {
   for (int j = 0; j < 2; j++) {
     vec4 p = desenha(j == 0 ? a : b, q, j == 0 ? 0.5 + 0.5 * d : 0.5 - 0.5 * d, cor.rg);
     if (j == 1) pb = p; else pa = p;
+    gPiso = uTempoPiso[a];
     if (b < 0) return pa.rgb;
   }
   float ha = uRegra[a].x, hb = uRegra[b].x, mole = min(uRegra[a].y, uRegra[b].y);
@@ -524,7 +573,41 @@ vec3 pintaChao(vec3 cor) {
   pa.rgb *= 1.0 - 0.34 * max(0.0, -alto) * (1.0 - smoothstep(0.0, 0.24, s));
   pb.rgb *= 1.0 - 0.34 * max(0.0, alto) * smoothstep(-0.24, 0.0, s);
   pa.rgb *= 1.0 + 0.10 * max(0.0, alto) * (1.0 - smoothstep(0.02, 0.14, s));
+  gPiso = mix(uTempoPiso[b], uTempoPiso[a], t);
   return mix(pb.rgb, pa.rgb, t);
+}
+/** Outono, chuva e neve por cima do piso já desenhado. */
+vec3 tempoNoChao(vec3 c) {
+  vec2 q = vChao.xz;
+  bool topo = vPiso < ${PLANKS}.0 - 0.5;
+  if (uMolhado > 0.0) {
+    c *= 1.0 - (topo ? 0.24 : 0.18) * uMolhado * vec3(1.0, 0.94, 0.86);
+    if (topo && gPiso.y > 0.0) { // poças rasas: refletem o céu
+      float f = ruido(q + 4.0, 0.075).r * 0.75 + ruido(q, 0.31).g * 0.25, s = f - 1.0 + 0.34 * uMolhado * gPiso.y;
+      float poca = smoothstep(0.0, 0.025 + px, s);
+      if (poca > 0.0) {
+        float o = 0.5 + 0.5 * sin(q.x * 3.1 + 2.0 * sin(q.y * 2.3) + uTempo * 0.7);
+        vec3 agua = mix(c * 0.62, uCeu * (0.82 + 0.1 * o), 0.42 + 0.12 * smoothstep(0.0, 0.1, s));
+        if (uCai > 0.0) agua += 0.3 * uCai * aneis(q, uTempo, px) * fina;
+        c = mix(c * (1.0 - 0.2 * smoothstep(-0.05, 0.0, s)), agua, poca);
+      }
+    }
+  }
+  if (uNeve > 0.0 && topo) {
+    float alta = neveAlta(q), s = alta - 1.0 + gPiso.x * uNeve, fofa = smoothstep(0.0, 0.05 + px, s);
+    // geada: um branquinho ralo nos grãos, mesmo onde a neve não firmou
+    c = mix(c, vec3(0.70, 0.78, 0.88), uNeve * (0.14 + 0.26 * smoothstep(0.4, 0.75, ruido(q, 0.9).b) * (0.4 + 0.6 * fina)));
+    c *= 1.0 - 0.22 * smoothstep(-0.07, 0.0, s) * (1.0 - fofa);
+    if (fofa > 0.0) {
+      float luz = clamp((alta - neveAlta(q + LUZ * 0.09)) * 5.0, -1.0, 1.0);
+      vec3 neve = mix(vec3(0.74, 0.82, 0.94), vec3(0.93, 0.95, 0.97), 0.5 + 0.5 * luz);
+      neve = mix(neve * vec3(0.86, 0.92, 0.98), neve, smoothstep(0.0, 0.09, s)); // a beirada desce, azulada
+      vec2 b = floor(q * 26.0);
+      neve += 0.16 * step(0.988, rnd(b)) * grao; // um brilhinho aqui e ali
+      c = mix(c, neve, fofa * 0.96);
+    }
+  }
+  return c;
 }
 `;
 /** Material do chão: cor por vértice (laterais) + desenho do piso (topos). */
@@ -545,7 +628,9 @@ function makeLandMaterial(uniforms) {
     )}`;
     sh.fragmentShader = FLOOR_GLSL + sh.fragmentShader.replace(
       '#include <color_fragment>',
-      `diffuseColor.rgb *= pintaChao(vColor.rgb) * (vPiso < ${PLANKS}.0 - 0.5 ? 1.0 - 0.3 * vColor.b : 1.0);`,
+      `{ vec3 chao = pintaChao(vColor.rgb);
+        if (uEstacao.z > 0.01 && vPiso < ${PLANKS}.0 - 0.5) chao = mix(chao, folha(chao, vChao.xz + 0.6, 1.55, 0.3 * uEstacao.z), 0.3 + 0.7 * fina); // folhas caídas do outono
+        diffuseColor.rgb *= tempoNoChao(chao) * (vPiso < ${PLANKS}.0 - 0.5 ? 1.0 - 0.3 * vColor.b : 1.0); }`,
     );
   };
   mat.customProgramCacheKey = () => 'curva-chao';
@@ -734,7 +819,8 @@ function makeWater() {
       vSea = transformed.xz;
       transformed.y += 0.014 * sin(vSea.x * 0.8 + uTime * 1.1) + 0.012 * sin(vSea.y * 0.65 - uTime * 0.8);`,
     );
-    sh.fragmentShader = `uniform float uTime;\nuniform sampler2D uCoast;\nuniform sampler2D uNoise;\nuniform vec3 uBed;
+    Object.assign(sh.uniforms, tempoUniforms);
+    sh.fragmentShader = `${RND_GLSL}uniform vec4 uEstacao;\nuniform float uMolhado;\nuniform float uCai;\nuniform float uTime;\nuniform sampler2D uCoast;\nuniform sampler2D uNoise;\nuniform vec3 uBed;
       uniform vec3 uShallow;\nuniform vec3 uMid;\nuniform vec3 uDeep;\nuniform vec3 uFoam;\nvarying vec2 vSea;\n`
       + sh.fragmentShader.replace(
         '#include <color_fragment>',
@@ -763,7 +849,10 @@ function makeWater() {
           foam = max(foam, (1.0 - smoothstep(0.02, 0.05, abs(onda))) * p * (1.0 - p) * 3.2);
           foam = max(foam, smoothstep(0.0, 0.05, onda) * (1.0 - smoothstep(0.05, 0.38, onda)) * smoothstep(0.45, 0.65, renda) * p * (1.0 - p) * 1.7);
           float g = sin(vSea.x * 0.9 + 1.5 * sin(vSea.y * 0.7 + uTime * 0.4)) * sin(vSea.y * 2.6 + sin(vSea.x * 0.8) - uTime * 0.5);
-          foam = max(foam, smoothstep(0.92, 0.97, g) * 0.32 * smoothstep(0.8, 1.6, d));
+          foam = max(foam, smoothstep(0.92, 0.97, g) * (0.08 + 0.24 * longe) * smoothstep(0.8, 1.6, d));
+          sea *= mix(vec3(1.0), vec3(0.88, 0.93, 0.99), uEstacao.w) * (1.0 - 0.1 * uMolhado); // no frio e na chuva, o mar esfria
+          sea = mix(sea, vec3(dot(sea, vec3(0.25, 0.6, 0.15))), 0.22 * uMolhado + 0.1 * uEstacao.w);
+          if (uCai > 0.0) sea += 0.34 * uCai * aneis(vSea, uTime, fwidth(vSea.x)) * longe; // pingos
           diffuseColor.rgb = mix(sea, uFoam, foam);
         }`,
       );
@@ -891,8 +980,10 @@ export function createTerrain(ctx) {
   const cells = new Uint8Array(N * N * 2), cellTex = new THREE.DataTexture(cells, N, N, THREE.RGFormat);
   const water = makeWater();
   const uSimples = { value: 0 };
+  const uFundo = { value: 0.84 };
   const landMat = makeLandMaterial({
-    uSimples,
+    ...tempoUniforms, uSimples, uFundo,
+    uTempoPiso: { value: KINDS.map((k) => new THREE.Vector2(...(TEMPO[k.id] ?? [0.44, 1]))) },
     uMapa: { value: cellTex }, uRuido: { value: water.uniforms.uNoise.value }, uCosta: water.uniforms.uCoast, uTempo: water.uniforms.uTime,
     uCorA: { value: TOP.map((c) => new THREE.Vector3(...c[0])) }, uCorB: { value: TOP.map((c) => new THREE.Vector3(...c[1])) },
     uRegra: { value: KINDS.map((k, i) => new THREE.Vector4(...(RULE[k.id] ?? [0.5, 0.5]), WEIGHT[i], NATURAL[i] ? 1 : 0)) },
@@ -980,6 +1071,33 @@ export function createTerrain(ctx) {
     }
   }
 
+  /** Terra arada: três leiras fofas por célula, por cima do chão liso. Vão emendando nas células aradas ao lado (leste e oeste). */
+  const LEIRA = 0.085, CORTES = [[0, 0], [0.2, 0.62], [0.5, 1], [0.8, 0.62], [1, 0]]; // perfil: [de lado a lado, altura]
+  function leiras(cx, cz) {
+    const L = H(cx, cz), y = L * LEVEL_H + 0.002, segue = (dx) => H(cx + dx, cz) === L && K(cx + dx, cz) === ARADA;
+    const x0 = cx - HALF, z0 = cz - HALF, a = segue(-1) ? 0 : 0.09, d = segue(1) ? 1 : 0.91, M = 5;
+    b.piso = ARADA;
+    for (let j = 0; j < 3; j++) {
+      const rows = [];
+      for (let i = 0; i <= M; i++) {
+        const x = x0 + lerp(a, d, i / M);
+        // a ponta solta fecha redonda
+        const fim = Math.min(a ? i / M : 1, d < 1 ? 1 - i / M : 1), f = Math.sqrt(1 - (1 - Math.min(1, fim * 3)) ** 2);
+        const alto = LEIRA * f * (0.82 + 0.36 * noise(x * 2.3 + 7, (z0 + j) * 5.1)), largo = 0.158 * (0.35 + 0.65 * f), meio = z0 + (j + 0.5) / 3;
+        rows.push(CORTES.map(([t, k]) => {
+          const z = meio + (t * 2 - 1) * largo, incl = Math.cos(t * Math.PI) * alto / largo * 1.7;
+          const n = [i === 0 && a ? -0.7 : i === M && d < 1 ? 0.7 : 0, 1, -incl], m = Math.hypot(...n);
+          return { p: [warpX(x, z), y + alto * k, warpZ(x, z)], n: n.map((v) => v / m), c: blotch(x, z) };
+        }));
+      }
+      for (let i = 0; i < M; i++) for (let t = 0; t + 1 < CORTES.length; t++) {
+        const p = rows[i][t], q = rows[i + 1][t], r = rows[i + 1][t + 1], s = rows[i][t + 1];
+        b.tri(p.p, p.n, p.c, q.p, q.n, q.c, r.p, r.n, r.c);
+        b.tri(p.p, p.n, p.c, r.p, r.n, r.c, s.p, s.n, s.c);
+      }
+    }
+  }
+
   let coast = null; // lista do pedaço em construção
   const onCoast = (x1, z1, x2, z2) => { coast.push(x1, z1, x2, z2); };
 
@@ -1053,6 +1171,7 @@ export function createTerrain(ctx) {
       for (let cx = ch.ox; cx < ch.ox + CHUNK; cx++) {
         const h = H(cx, cz);
         if (h > 0) topFace(cx, cz);
+        if (h > 0 && K(cx, cz) === ARADA) leiras(cx, cz);
         // só há lateral onde esta célula ou alguma vizinha tem o nível e outra não tem
         let lo = h, hi = h;
         for (let i = 0; i < 9; i++) {
@@ -1138,6 +1257,9 @@ export function createTerrain(ctx) {
     }
   }
 
+  /** Altura desenhada: a ponte é água para o terreno (as tábuas são de pontes.js). */
+  const altura = (cx, cz) => (world.isBridge(cx, cz) ? 0 : world.h(cx, cz));
+
   let pending = null; // { cx, cz, h, k } que está subindo
   let t = 0, mode = 0, baseY = 0; // mode: 0 nada, 1 sobe, -1 afunda
 
@@ -1149,7 +1271,7 @@ export function createTerrain(ctx) {
   function rebuild() {
     for (let cz = 0; cz < N; cz++) {
       for (let cx = 0; cx < N; cx++) {
-        hs[idx(cx, cz)] = world.h(cx, cz);
+        hs[idx(cx, cz)] = altura(cx, cz);
         ks[idx(cx, cz)] = world.kind(cx, cz);
       }
     }
@@ -1163,10 +1285,20 @@ export function createTerrain(ctx) {
     shore = null;
   }
 
-  events.on('terrain', ({ cx, cz }) => {
-    if (!inMap(cx, cz)) { rebuild(); return; }
+  let tarde = false; // há células trocadas em lote esperando o próximo quadro
+  events.on('terrain', ({ cx, cz, cells: lote }) => {
+    if (!lote && !inMap(cx, cz)) { rebuild(); return; }
     commit();
-    const i = idx(cx, cz), h0 = hs[i], k0 = ks[i], h = world.h(cx, cz), k = world.kind(cx, cz);
+    if (lote || ctx.editor?.ativo) { // de uma vez, sem animação: só os pedaços tocados se refazem, uma vez por quadro
+      for (const [x, z] of lote ?? [[cx, cz]]) {
+        const i = idx(x, z), h = altura(x, z), k = world.kind(x, z);
+        if (hs[i] !== h || ks[i] !== k) setCell(x, z, h, k);
+      }
+      if (mode) { mode = 0; block.visible = false; }
+      tarde = true;
+      return;
+    }
+    const i = idx(cx, cz), h0 = hs[i], k0 = ks[i], h = altura(cx, cz), k = world.kind(cx, cz);
     const x = cellX(cx), z = cellZ(cz);
     const dust = isGrass(k) ? DUST : KINDS[k].cor[0];
     block.visible = false;
@@ -1204,9 +1336,13 @@ export function createTerrain(ctx) {
     setLevel(id) { uSimples.value = { leve: 2, medio: 1 }[id] ?? 0; },
     /** Extra: partículas para outros efeitos (folhas, poeira, respingo). */
     puff: parts.puff,
+    /** Para clima.js e grass.js: piso (r) e nível (g, + 10 onde as vizinhas são iguais) de cada célula, e o ruído ladrilhado. */
+    mapa: cellTex, ruido: water.uniforms.uNoise.value,
     update(dt) {
       water.uniforms.uTime.value += dt;
       parts.update(dt);
+      uFundo.value = ctx.editor?.ativo ? 0.98 : 0.84;
+      if (tarde) { tarde = false; flush(); }
       cull();
       if (!mode) return;
       t += dt;
