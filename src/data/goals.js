@@ -2,9 +2,10 @@
 // filtro: { caminho: valor } ou { caminho: [valores aceitos] }; o caminho pode ter ponto ('obj.type').
 // distinto (opcional): caminho do campo que não pode repetir (ex.: vizinhos diferentes).
 // dica: cita o botão da tela e a tecla entre parênteses, para servir no celular e no computador.
-// Dados dos eventos: 'shake' traz `fruta` (o item que caiu); 'terrain' ganha `piso` (id em KINDS) no progress.js.
+// Dados dos eventos: 'plant' traz `item` (o que saiu da mochila); 'visit' com ponto 'placa' = abriu a edição da ilha; 'shake' traz `fruta` (o item que caiu); 'terrain' ganha `piso` (id em KINDS) no progress.js.
 // Os ids ficam nos saves: não mude nem reaproveite.
 const PLANTAS = ['tree', 'flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
+const MUDAS = ['muda_tree', 'muda_orange', 'muda_pear', 'muda_cherry', 'muda_peach', 'muda_banana', 'muda_pine', 'muda_palm', 'muda_bush'];
 const FRUTAS_NOVAS = ['orange', 'pear', 'cherry', 'peach', 'banana'];
 const PISOS_NOVOS = ['cascalho', 'seixos', 'mosaico', 'rodelas', 'parquet', 'pisantes', 'folhas', 'areia_rosa'];
 const LOJAS_VILA = ['farmacia', 'floricultura', 'hortifruti', 'pesca', 'lanches'];
@@ -21,7 +22,7 @@ export const GOALS = [
     id: 'sacudir_arvore',
     titulo: 'Sacuda uma árvore',
     dica: 'Pare de frente para uma árvore e toque em Agir (E).',
-    evento: 'shake', alvo: 1,
+    evento: 'shake', filtro: { 'obj.type': ['tree', 'pine', 'palm'] }, alvo: 1,
     premio: { inv: { shell: 1 } }, // garante algo para vender em seguida
   },
   {
@@ -81,6 +82,20 @@ export const GOALS = [
     premio: { inv: { seed_blue: 1 } },
   },
   {
+    id: 'arar_terra',
+    titulo: 'Prepare a terra',
+    dica: 'Pegue a enxada, vire para a grama e toque em Usar (Espaço). Na terra arada tudo cresce mais rápido!',
+    evento: 'terrain', filtro: { op: 'till' }, alvo: 3,
+    premio: { inv: { muda_pine: 1 } }, // muda para o próximo objetivo
+  },
+  {
+    id: 'plantar_muda',
+    titulo: 'Plante uma muda',
+    dica: 'Às vezes cai uma muda ao sacudir uma planta. Segure a muda pela mochila (I) e toque em Usar (Espaço).',
+    evento: 'plant', filtro: { item: MUDAS }, alvo: 1,
+    premio: { coins: 60 },
+  },
+  {
     id: 'visitar_vila',
     titulo: 'Conheça a vila',
     dica: 'Siga os caminhos até a praça do chafariz, ao lado da sua ilha.',
@@ -90,7 +105,7 @@ export const GOALS = [
   {
     id: 'falar_prefeito',
     titulo: 'Conheça o prefeito',
-    dica: 'O Prefeito Barnabé atende dentro da prefeitura, ao norte da praça, das 7h às 19h. Entre e toque em Agir (E).',
+    dica: 'O Prefeito Barnabé atende dentro da prefeitura, ao norte da praça, dia e noite. Entre e toque em Agir (E).',
     evento: 'talk', filtro: { 'npc.id': 'capivara' }, alvo: 1,
     premio: { inv: { isca: 5 } },
   },
@@ -123,6 +138,13 @@ export const GOALS = [
     premio: { inv: { flowerpot: 1 } },
   },
   {
+    id: 'editar_ilha',
+    titulo: 'Veja a ilha do alto',
+    dica: 'A plaquinha perto da sua casa abre a edição da ilha. Pare na frente dela e toque em Agir (E).',
+    evento: 'visit', filtro: { ponto: 'placa' }, alvo: 1,
+    premio: { inv: { fence_white: 4 } },
+  },
+  {
     id: 'trocar_visual',
     titulo: 'Mude o visual',
     dica: 'No guarda-roupa da sua casa, toque em Agir (E) e troque os olhos, o cabelo ou a roupa.',
@@ -139,7 +161,7 @@ export const GOALS = [
   {
     id: 'dois_vizinhos', // id antigo; hoje são quatro
     titulo: 'Converse com 4 vizinhos diferentes',
-    dica: 'De dia, os lojistas ficam na vila. Chegue perto e toque em Agir (E).',
+    dica: 'Os lojistas estão sempre na vila, de dia e de noite. Chegue perto e toque em Agir (E).',
     evento: 'talk', distinto: 'npc.id', alvo: 4,
     premio: { coins: 100, inv: { bench: 1 } },
   },
