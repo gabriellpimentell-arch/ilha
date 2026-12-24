@@ -729,8 +729,8 @@ def portal():
         cunha(m, cz, .8, 1.165 + k, a, a + math.tau / n, -.25 + k, .25, tom_hex(c, .9), tom_hex(c, 1.05))
     # aro liso por dentro das pedras: fecha as frestas e emoldura a luz
     F = girar((0, 0, cz), 90)
-    m.gira([(.86, -.215, .7), (.79, -.2, .9), (.765, -.1), (.765, .1), (.79, .2, 1.1), (.86, .215, .8)], 40, '#c99b3a', '#ffe08a', M=F, tampa=False, var=0)
-    m.gira([(1.09, -.21, .6), (1.09, .21, .6)], 28, '#8f7468', M=F, tampa=False, var=0)
+    m.gira([(.86, -.215, .7), (.79, -.2, .9), (.765, -.1), (.765, .1), (.79, .2, 1.1), (.86, .215, .8)], 32, '#c99b3a', '#ffe08a', M=F, tampa=False, var=0)
+    m.gira([(1.09, -.21, .6), (1.09, .21, .6)], 20, '#8f7468', M=F, tampa=False, var=0)
     # contrafortes com lanterna de pedra
     for s in (1, -1):
         z = .09
@@ -747,7 +747,11 @@ def portal():
     m.gira([(.138, .33), (.0, .335)], 24, TURQ, M=F2, var=0, tampa=False)
     raio = [(.118 if i % 2 else .078) for i in range(20)]  # sol em relevo
     m.recorte([(raio[i] * math.cos(math.tau * i / 20), 2.42 + raio[i] * math.sin(math.tau * i / 20)) for i in range(20)], -.352, -.325, '#f2b63c', '#ffe48f', .006)
-    m.bola((0, -.35, 2.42), (.056, .022, .056), '#ffd257', '#fff3b0', 14, 7)
+    m.bola((0, -.35, 2.42), (.056, .022, .056), '#ffd257', '#fff3b0', 10, 5)
+    # verso da pedra-chave: medalhao liso com um sol menor (a camera da' a volta inteira)
+    m.gira([(.15, .27, .75), (.15, .31), (.125, .325, 1.1), (0, .315, .9)], 16, DOURADO, None, M=girar((0, 0, 2.42), -90), var=0, tampa=False)
+    raio = [(.1 if i % 2 else .062) for i in range(16)]
+    m.recorte([(raio[i] * math.cos(math.tau * i / 16), raio[i] * math.sin(math.tau * i / 16)) for i in range(16)], -.34, -.31, '#f2b63c', '#ffe48f', .006, Matrix.Translation((0, 0, 2.42)) @ Matrix.Rotation(math.pi, 4, 'Z'), fundo=False)
     m.bloco((0, -.01, 2.66), (.46, .66, .07), '#e3bba2', '#f8e2cc', .025)
     m.gira([(.1, 2.69, .8), (.085, 2.72), (.1, 2.75, 1.05), (.075, 2.8, 1.05), (0, 2.82, 1.05)], 14, ROSA[2], ROSA[3])
     m.alvo()
@@ -763,10 +767,17 @@ def portal():
         q = (.105, .08, .09, .07, .08, .055)[i]
         lobos.append((1.14 * math.cos(t), -.2, cz + 1.14 * math.sin(t), q, .1, q))
     lobos += [(1.2, -.27, .24, .15, .12, .13), (1.33, -.2, .4, .08, .11, .12)]
-    m.copa(lobos, 720, .115, .048, ('#2f7d3a', '#57ab47', '#a9e06b'), fundo=-.95)
+    nf = len(lobos)  # daqui em diante, o verso: hera no pe' de um lado e um ramo no alto do outro
+    lobos += [(1.14, .27, .26, .16, .11, .14), (1.27, .25, .46, .1, .09, .12)]
+    for i in range(7):
+        t = math.radians(118 + 7 * i)
+        q = (.07, .09, .11, .09, .1, .08, .06)[i]
+        lobos.append((1.13 * math.cos(t), .2, cz + 1.13 * math.sin(t), q, .09, q))
+    m.copa(lobos, 700, .115, .048, ('#2f7d3a', '#57ab47', '#a9e06b'), fundo=-.95)
     for i, (x, y, z, q, *_) in enumerate(lobos):
         if i % 2 == 0 and not (abs(x) < .45 and z > 2):
-            m.florzinha((x + r.uniform(-.04, .04), y - .12, z + r.uniform(-.03, .05)), ('#ff86ac', '#ffd257', '#fffaf0')[i // 2 % 3], .06, (r.uniform(-.3, .3), -.8, .5))
+            s = -1 if i < nf else 1
+            m.florzinha((x + r.uniform(-.04, .04), y + s * .12, z + r.uniform(-.03, .05)), ('#ff86ac', '#ffd257', '#fffaf0')[i // 2 % 3], .06, (r.uniform(-.3, .3), s * .8, .5))
     m.tufo(-1.36, -.55, 5, .2, .06)
     m.tufo(1.36, -.5, 5, .17, .06, '#ffd257')
     m.pe(.1, .8)
@@ -780,16 +791,17 @@ def portal():
         if 80 < gr < 100:
             continue
         p = Vector((.945 * math.cos(a), 0, cz + .945 * math.sin(a)))
-        w.quadro(p, (0, -1, 0), (math.cos(a), 0, math.sin(a)))
-        if w.bvh.ray_cast(p + Vector((0, -3, 0)), Y)[0].y < -.29:  # coberto de hera
-            continue
-        sinal(w, SINAIS[i % 6], .1, RUNA, .15, .008)
+        for s in (-1, 1) if i % 2 else (-1,):  # no verso, um sinal sim, outro nao
+            w.quadro(p, (0, s, 0), (math.cos(a), 0, math.sin(a)))
+            if w.bvh.ray_cast(p + Vector((0, 3 * s, 0)), Y * -s)[0].y * s > .29:  # coberto de hera
+                continue
+            sinal(w, SINAIS[i % 6], .1, RUNA, .15, .008)
     for s in (1, -1):
         w.gira([(.05, .0, .9), (.105, .07, 1), (.09, .14, 1.05), (.035, .23, 1.1), (0, .26, 1.1)], 9, '#ffb43a', '#fff3a6', (s * 1.2, -.02, 1.27))
     no('windows', w, pai=g)
     # disco de luz em espiral
     v = Toy(63, 0)
-    R, N, K = .76, 60, 14
+    R, N, K = .76, 48, 11
     c0, c1, c2, c3 = rgb('#0f8f95'), rgb('#2fd3c9'), rgb('#c8fff0'), rgb('#fff3b0')
     vs, cs = [Vector((0, .1, cz))], [rgb('#fffbe0')]
     for k in range(1, K + 1):

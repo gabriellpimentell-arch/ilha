@@ -81,19 +81,19 @@ def fruta():
 
 # ---------- pomar ----------
 def copa_frutifera(nome, lobos, folhas, cores, semente, pecas, comp=.24, larg=.085, k=.88, flores=0, petala=('#ffffff', '#ffffff'), rf=.055, miolo=('#f2a52c', '#ffe38a')):
-    """Copa como a da macieira, com florzinhas pousadas na metade de cima e de frente para a camera."""
+    """Copa como a da macieira, com florzinhas pousadas em toda a volta, da metade para cima."""
     m = Malha(semente).copa(lobos, folhas, comp, larg, cores)
     r = m.r
     pontos = []
     while len(pontos) < flores:
         l = lobos[r.randrange(len(lobos))]
         c, q = Vector(l[:3]), Vector(l[3:])
-        u = Vector((r.uniform(-1, 1), r.uniform(-1, .45), r.uniform(-.25, 1))).normalized()
+        u = Vector((r.uniform(-1, 1), r.uniform(-1, 1), r.uniform(-.25, 1))).normalized()
         p = c + Vector((u.x * q.x, u.y * q.y, u.z * q.z)) * 1.1
         if any(sum(((p[a] - o[a]) / o[a + 3]) ** 2 for a in range(3)) < 1.15 for o in lobos if o is not l) or any((p - o).length < .2 for o in pontos):
             continue
         pontos.append(p)
-        m.flor(p, u + Vector((0, -.35, .35)), 5, rf * 1.15, rf * .52, *petala, 18, -22, miolo, rf * .32, .014, giro=p.x * 9)
+        m.flor(p, u + Vector((0, -.08, .35)), 5, rf * 1.15, rf * .52, *petala, 18, -22, miolo, rf * .32, .014, giro=p.x * 9)
     modelo(nome, [*pecas, *miolos(lobos, cores[0], cores[1], k, 2), m.obj()])
 
 
@@ -414,8 +414,9 @@ def vaso_flor():
          *moita([(0, 0, .42, .27, .27, .17), (-.13, -.1, .43, .15, .15, .12), (.14, -.08, .43, .15, .15, .12)], 210, .14, .05, 6)]
     m = Malha(8)
     for x, y, z, cor, luz in ((-.18, -.2, .54, '#ff6f61', '#ffb3a1'), (.14, -.24, .53, '#ffb52e', '#ffe38a'), (0, -.06, .63, '#ff6fa8', '#ffc4dc'),
-                              (.23, .02, .56, '#efe4cf', '#fffdf6'), (-.22, .07, .57, '#9b6bd8', '#dcc0f7'), (.06, .19, .58, '#ff6f61', '#ffb3a1')):
-        e = Vector((x, y - .12, .3))
+                              (.23, .02, .56, '#efe4cf', '#fffdf6'), (-.23, .05, .56, '#9b6bd8', '#dcc0f7'), (.13, .22, .54, '#ff6f61', '#ffb3a1'),
+                              (-.1, .23, .55, '#ffb52e', '#ffe38a')):
+        e = Vector((x, y - .03, .3))
         m.flor((x, y, z), e, 7, .1, .037, cor, luz, 18, -28, ('#f0a22e', '#ffe38a'), .026, .022, giro=x * 13, camadas=2)
     modelo('flowerpot', c + [m.obj()])
 
