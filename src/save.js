@@ -1,14 +1,14 @@
 // Salvar e carregar no navegador. Dado estragado nunca derruba o jogo: volta ao início.
-// O save da versão 0.2 (v1) é migrado: a ilha antiga entra no mapa novo, em OLD_OFFSET.
+// Saves antigos são migrados para o mapa novo: o da 0.6 (v2, 48x48) entra em OFFSET_V2 e o da 0.2 (v1, 24x24) em OLD_OFFSET.
 import { N, KINDS, idx, inMap, isGrass, toCell } from './core.js';
 import { ITEMS, START } from './data/items.js';
 import { isBuilding } from './data/buildings.js';
-import { MAP, NEW_OBJECTS, OLD_OFFSET, OLD_ROWS } from './data/map.js';
+import { MAP, OFFSET_V2, OLD_OFFSET, OLD_ROWS, V2_OBJECTS, V2_ROWS, V3_OBJECTS } from './data/map.js';
 import { LETTERS, createWorld, validWorld } from './world.js';
 import { DEFAULT_LOOK, validLook } from './outfit.js';
 
-export const SAVE_VERSION = 2; // mude junto com o formato do state
-const KEY = `ilha-prototipo-v${SAVE_VERSION}`, KEY_V1 = 'ilha-prototipo-v1';
+export const SAVE_VERSION = 3; // mude junto com o formato do state
+const KEY = `ilha-prototipo-v${SAVE_VERSION}`, KEY_V2 = 'ilha-prototipo-v2', KEY_V1 = 'ilha-prototipo-v1';
 const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod'];
 const SHOVEL = ['raise', 'lower', 'floor'];
 const WAIT = 1000;      // salva 1 s depois da última mudança...
@@ -18,11 +18,19 @@ const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const num = (v, min, max, def) => (Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def);
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
+const isItem = (id) => typeof id === 'string' && Object.hasOwn(ITEMS, id);
+/** Itens que já passaram pela mochila: { id: true }. */
+function seen(...lists) {
+  const out = {};
+  for (const list of lists) if (isObj(list)) for (const [id, n] of Object.entries(list)) if (isItem(id) && (n === true || n > 0)) out[id] = true;
+  return out;
+}
+
 export function newState() {
   return {
     v: SAVE_VERSION, minutes: 480, day: 1, coins: START.coins, inv: { ...START.inv },
     tool: 'hand', shovel: 'raise', floor: 2, hold: null, friendship: {}, talkedDay: {}, goals: {}, stats: {},
-    room: {}, album: {}, prizes: {}, buff: {},
+    room: {}, album: {}, prizes: {}, buff: {}, visto: seen(START.inv),
     world: null, pos: null, muted: false, look: { ...DEFAULT_LOOK },
   };
 }
@@ -38,8 +46,6 @@ function numbers(src, min, max, accept = () => true) {
   return out;
 }
 
-const isItem = (id) => typeof id === 'string' && Object.hasOwn(ITEMS, id);
-
 /** Confere campo a campo; devolve um state completo ou null se não der para aproveitar. */
 export function validState(raw) {
   if (!isObj(raw) || raw.v !== SAVE_VERSION || !validWorld(raw.world)) return null;
@@ -53,6 +59,7 @@ export function validState(raw) {
   s.floor = KINDS[raw.floor] ? raw.floor : 2;
   s.hold = isItem(raw.hold) && s.inv[raw.hold] > 0 ? raw.hold : null;
   s.album = numbers(raw.album, 0, 1e6, isItem);
+  s.visto = seen(raw.visto, s.inv, s.album); // save antigo começa com a mochila e o álbum
   if (isObj(raw.buff)) {
     for (const [k, v] of Object.entries(raw.buff)) if (v > 0 && Number.isFinite(v)) s.buff[k] = Math.min(v, 1440);
   }
@@ -82,8 +89,8 @@ export function validState(raw) {
   return copy(s);
 }
 
-// ---------- migração do save v1 (mapa de 24x24) ----------
-const OLD_N = 24;
+// ---------- migração dos saves antigos ----------
+const N_V1 = 24, N_V2 = 48;
 /** O que não couber no mapa novo volta para o inventário. */
 const REFUND = {
   fence: 'fence', lamp: 'lamp', bench: 'bench', tree: 'seed_tree',
@@ -93,78 +100,101 @@ const V1_TOOLS = {
   raise: { tool: 'shovel', shovel: 'raise' }, lower: { tool: 'shovel', shovel: 'lower' },
   path: { tool: 'shovel', shovel: 'floor' }, can: { tool: 'can' },
 };
-const oldLetter = (cx, cz) => LETTERS[OLD_ROWS[cz][cx]];
+const v1Letter = (cx, cz) => LETTERS[OLD_ROWS[cz][cx]];
+const v2Letter = (cx, cz) => LETTERS[V2_ROWS[cz][cx]];
 
-function validV1World(w) {
+function validOldWorld(w, n, kinds) {
   return isObj(w) && Array.isArray(w.objects)
-    && typeof w.heights === 'string' && w.heights.length === OLD_N * OLD_N && /^[0-3]+$/.test(w.heights)
-    && typeof w.kinds === 'string' && w.kinds.length === OLD_N * OLD_N && /^[0-2]+$/.test(w.kinds);
+    && typeof w.heights === 'string' && w.heights.length === n * n && /^[0-3]+$/.test(w.heights)
+    && typeof w.kinds === 'string' && w.kinds.length === n * n && [...w.kinds].every((k) => parseInt(k, 36) < kinds);
 }
 
-/** Põe o terreno e os objetos da ilha antiga no mapa novo. `refund(id)` recebe o que não coube. */
-function migrateWorld(old, refund) {
-  const { x: ox, z: oz } = OLD_OFFSET;
-  const base = createWorld(MAP, null);
-  // Célula que o mapa novo fez questão de ocupar: construção, frente de porta ou caminho novo.
-  const taken = (cx, cz) => {
-    const nx = cx + ox, nz = cz + oz;
-    if (isBuilding(base.objectAt(nx, nz)?.type)) return true;
-    if (base.buildings.some(({ def, door }) => def.acao && nz === door.cz && Math.abs(nx - door.cx) <= 1)) return true;
-    const [h, k] = oldLetter(cx, cz), kind = base.kind(nx, nz);
-    return base.h(nx, nz) > 0 && (h !== base.h(nx, nz) || k !== kind) && !isGrass(kind) && kind !== 1;
-  };
-
-  // Terreno: só o que o jogador mudou em relação ao mapa antigo.
-  for (let cz = 1; cz < OLD_N - 1; cz++) {
-    for (let cx = 1; cx < OLD_N - 1; cx++) {
-      const i = cz * OLD_N + cx, h = +old.heights[i], k = +old.kinds[i], was = oldLetter(cx, cz);
-      if ((h === was[0] && (k === was[1] || h === 0)) || taken(cx, cz)) continue;
-      const at = idx(cx + ox, cz + oz);
+/**
+ * Põe o terreno e os objetos de um mundo antigo de n x n no mapa novo.
+ * letter: terreno original daquela versão (só o que o jogador mudou é levado). taken: célula que o mapa novo reservou.
+ * extras: objetos que surgiram depois, postos onde sobrou lugar. keep: célula do jogador, que fica livre.
+ */
+function migrateWorld(old, { n, offset, letter, taken = () => false, extras, keep = -1, refund = () => {} }) {
+  const base = createWorld(MAP, null), edited = new Set();
+  const cell = (o) => idx(o.cx, o.cz);
+  for (let cz = 1; cz < n - 1; cz++) {
+    for (let cx = 1; cx < n - 1; cx++) {
+      const i = cz * n + cx, h = +old.heights[i], k = parseInt(old.kinds[i], 36), was = letter(cx, cz);
+      if ((h === was[0] && (k === was[1] || h === 0)) || taken(cx, cz, base)) continue;
+      const at = idx(cx + offset.x, cz + offset.z);
+      if (isBuilding(base.objectAt(cx + offset.x, cz + offset.z)?.type)) continue;
       base.heights[at] = h;
       base.kinds[at] = h === 0 ? 1 : k;
+      edited.add(at);
     }
   }
 
   // Objetos: construções, depois os do jogador, depois os novos onde sobrou lugar.
-  const objects = base.buildings.map(({ obj }) => obj);
-  const used = new Set();
-  const cell = (o) => idx(o.cx, o.cz);
+  const objects = base.buildings.map(({ obj }) => obj), used = new Set();
   for (const o of old.objects) {
-    if (!isObj(o) || o.type === 'house' || o.type === 'path') continue; // piso antigo não é objeto
-    const ok = Number.isInteger(o.cx) && Number.isInteger(o.cz) && o.cx >= 0 && o.cz >= 0 && o.cx < OLD_N && o.cz < OLD_N;
+    if (!isObj(o) || isBuilding(o.type) || o.type === 'path') continue; // piso antigo não é objeto
+    const ok = Number.isInteger(o.cx) && Number.isInteger(o.cz) && o.cx >= 0 && o.cz >= 0 && o.cx < n && o.cz < n;
     const { id, ...rest } = o;
-    const moved = { ...rest, cx: o.cx + ox, cz: o.cz + oz };
-    if (ok && !taken(o.cx, o.cz) && base.heights[cell(moved)] > 0 && !used.has(cell(moved))) {
+    const moved = { ...rest, cx: o.cx + offset.x, cz: o.cz + offset.z };
+    if (ok && !taken(o.cx, o.cz, base) && base.heights[cell(moved)] > 0 && !used.has(cell(moved))) {
       used.add(cell(moved));
       objects.push(moved);
     } else if (Object.hasOwn(REFUND, o.type)) refund(REFUND[o.type]);
   }
+  if (keep >= 0) used.add(keep);
   const essential = base.objects.filter((o) => (o.type === 'sellbox' || o.type === 'mailbox') && !objects.some((p) => p.type === o.type));
-  for (const o of [...essential, ...NEW_OBJECTS]) {
-    if (isBuilding(o.type) || used.has(cell(o)) || !(base.heights[cell(o)] > 0)) continue;
+  for (const o of [...essential, ...extras]) {
+    if (isBuilding(o.type) || used.has(cell(o)) || edited.has(cell(o)) || !(base.heights[cell(o)] > 0)) continue;
     used.add(cell(o));
     objects.push(o);
   }
-  objects.forEach((o, i) => { objects[i] = { ...o, id: i + 1 }; });
-  return createWorld(MAP, { ...base.serialize(), objects }).serialize();
+  return createWorld(MAP, { ...base.serialize(), objects: objects.map((o, i) => ({ ...o, id: i + 1 })) }).serialize();
 }
 
-/** Save v1 -> state atual, ou null se não der para aproveitar. */
+/** Posição em metros no mapa novo. As grades são centradas na origem: desconta a diferença de tamanho. */
+function migratePos(pos, n, offset) {
+  if (!isObj(pos) || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return null;
+  const grow = (N - n) / 2;
+  return { x: pos.x + offset.x - grow, z: pos.z + offset.z - grow };
+}
+const cellOf = (pos) => (pos && inMap(toCell(pos.x), toCell(pos.z)) ? idx(toCell(pos.x), toCell(pos.z)) : -1);
+/** Sem lugar para ficar em pé, volta ao início (null). */
+function standing(pos, world) {
+  if (cellOf(pos) < 0) return null;
+  const w = createWorld(MAP, world), cx = toCell(pos.x), cz = toCell(pos.z);
+  return w.h(cx, cz) === 0 || w.blocked(cx, cz) ? null : pos;
+}
+
+/** Save v1 (0.2, ilha de 24x24) -> state atual, ou null se não der para aproveitar. */
 export function migrateV1(raw) {
-  if (!isObj(raw) || raw.v !== 1 || !validV1World(raw.world)) return null;
+  if (!isObj(raw) || raw.v !== 1 || !validOldWorld(raw.world, N_V1, 3)) return null;
   const inv = isObj(raw.inv) ? { ...raw.inv } : {};
-  const world = migrateWorld(raw.world, (id) => { inv[id] = (Number.isFinite(inv[id]) ? inv[id] : 0) + 1; });
-  // As duas grades são centradas na origem: o deslocamento em metros desconta a diferença de tamanho.
-  let pos = null;
-  if (isObj(raw.pos) && Number.isFinite(raw.pos.x) && Number.isFinite(raw.pos.z)) {
-    const grow = (N - OLD_N) / 2;
-    pos = { x: raw.pos.x + OLD_OFFSET.x - grow, z: raw.pos.z + OLD_OFFSET.z - grow };
-    const w = createWorld(MAP, world), cx = toCell(pos.x), cz = toCell(pos.z);
-    if (!inMap(cx, cz) || w.h(cx, cz) === 0 || w.blocked(cx, cz)) pos = null; // sem lugar: volta ao início
-  }
+  const in2 = { x: OLD_OFFSET.x - OFFSET_V2.x, z: OLD_OFFSET.z - OFFSET_V2.z }; // onde a ilha antiga ficava na 0.6
+  // Célula que a vila fez questão de ocupar: construção, frente de porta ou caminho novo.
+  const taken = (cx, cz, base) => {
+    const nx = cx + OLD_OFFSET.x, nz = cz + OLD_OFFSET.z;
+    if (isBuilding(base.objectAt(nx, nz)?.type)) return true;
+    if (base.buildings.some(({ def, door }) => def.acao && nz === door.cz && Math.abs(nx - door.cx) <= 1)) return true;
+    const [h, k] = v1Letter(cx, cz), [h2, k2] = v2Letter(cx + in2.x, cz + in2.z);
+    return h2 > 0 && (h !== h2 || k !== k2) && !isGrass(k2) && k2 !== 1;
+  };
+  const moved = migratePos(raw.pos, N_V1, OLD_OFFSET);
+  const world = migrateWorld(raw.world, {
+    n: N_V1, offset: OLD_OFFSET, letter: v1Letter, taken, keep: cellOf(moved),
+    extras: [...V2_OBJECTS.map((o) => ({ ...o, cx: o.cx + OFFSET_V2.x, cz: o.cz + OFFSET_V2.z })), ...V3_OBJECTS],
+    refund(id) { inv[id] = (Number.isFinite(inv[id]) ? inv[id] : 0) + 1; },
+  });
   const tools = V1_TOOLS[raw.tool] ?? { tool: 'hand' };
   const hold = tools.tool === 'hand' ? raw.seed : null; // segurar item e ferramenta ao mesmo tempo não dá
-  return validState({ ...raw, v: SAVE_VERSION, inv, world, pos, shovel: 'raise', ...tools, hold });
+  return validState({ ...raw, v: SAVE_VERSION, inv, world, pos: standing(moved, world), shovel: 'raise', ...tools, hold });
+}
+
+/** Save v2 (0.3 a 0.6, ilha de 48x48) -> state atual, ou null se não der para aproveitar. */
+export function migrateV2(raw) {
+  if (!isObj(raw) || raw.v !== 2 || !validOldWorld(raw.world, N_V2, KINDS.length)) return null;
+  const moved = migratePos(raw.pos, N_V2, OFFSET_V2);
+  const world = migrateWorld(raw.world, { n: N_V2, offset: OFFSET_V2, letter: v2Letter, extras: V3_OBJECTS, keep: cellOf(moved) });
+  return validState({ ...raw, v: SAVE_VERSION, world, pos: standing(moved, world) });
 }
 
 function storage() {
@@ -183,11 +213,11 @@ function read(store, key, convert) {
 }
 
 export function loadState(store = storage()) {
-  return read(store, KEY, validState) ?? read(store, KEY_V1, migrateV1);
+  return read(store, KEY, validState) ?? read(store, KEY_V2, migrateV2) ?? read(store, KEY_V1, migrateV1);
 }
 
 export function clearSave(store = storage()) {
-  try { store?.removeItem(KEY); store?.removeItem(KEY_V1); } catch (e) { console.warn('Não deu para apagar o save:', e); }
+  try { for (const key of [KEY, KEY_V2, KEY_V1]) store?.removeItem(key); } catch (e) { console.warn('Não deu para apagar o save:', e); }
 }
 
 const CHANGES = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy',

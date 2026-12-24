@@ -1,5 +1,5 @@
 // Constantes e utilidades comuns. Sem THREE nem DOM (roda também nos testes em Node).
-export const N = 48;
+export const N = 64;
 export const LEVEL_H = 0.5;
 export const WATER_Y = 0.3;
 
