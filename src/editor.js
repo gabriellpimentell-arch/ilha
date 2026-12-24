@@ -661,7 +661,7 @@ export function createEditor(ctx) {
     mapa.addEventListener('wheel', (e) => {
       e.preventDefault();
       const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
-      ctx.cam.zoomEdicao(Math.exp(clamp(d, -120, 120) * 0.0016));
+      ctx.cam.zoomEdicao(Math.exp(clamp(d, -120, 120) * 0.0016), e.clientX, e.clientY);
     }, { passive: false });
   }
   const vaoDosDedos = () => { const [a, b] = [...dedos.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, vao: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), rumo: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
@@ -742,7 +742,7 @@ export function createEditor(ctx) {
     if (dedos.size < 2) return;
     const g = gesto, n = vaoDosDedos();
     arrastaVista(g.x, g.y, n.x, n.y);
-    ctx.cam.zoomEdicao(g.vao / n.vao);
+    ctx.cam.zoomEdicao(g.vao / n.vao, n.x, n.y);
     const vira = Math.atan2(Math.sin(n.rumo - g.rumo), Math.cos(n.rumo - g.rumo));
     g.torceu += vira;
     if (Math.abs(g.torceu) > TORCE) ctx.cam.gira(vira); // a ilha acompanha os dedos
