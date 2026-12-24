@@ -177,7 +177,7 @@ export function createFazenda(ctx) {
       list.push({
         tipo, t, nome: t.nome, id: tipo + i, group: malha, ossos, pos: malha.position, rot: rand(-3, 3), quer: 0, raio: t.raio, meio: t.meio,
         cx: 0, cz: 0, nx: 0, nz: 0, modo: 'parado', espera: 1, rota: [], andou: 0, dist: 1, para: 0, semLugar: false, surge: 1,
-        passo: rand(0, 1), anda: 0, deita: 0, sono: 0, come: 0, alvo: 0, feliz: 9, aperto: 0, cede: false, olha: 0, olhaX: 0, fecha: 0, pisca: rand(1, 4), fase: rand(0, 6), bico: 0, hora: rand(-0.6, 0.6), fala: rand(8, 40),
+        passo: rand(0, 1), anda: 0, deita: 0, sono: 0, come: 0, alvo: 0, feliz: 9, aperto: 0, cede: false, sumido: true, olha: 0, olhaX: 0, fecha: 0, pisca: rand(1, 4), fase: rand(0, 6), bico: 0, hora: rand(-0.6, 0.6), fala: rand(8, 40),
       });
       list[list.length - 1].quer = list[list.length - 1].rot;
     }
@@ -301,6 +301,7 @@ export function createFazenda(ctx) {
     if (!b.group.visible) { b.sumido = true; return; }
     if (b.sumido) { // voltou à vista: já na pose da hora, sem se levantar do nada
       b.sumido = false;
+      if (gente(b.pos.x, b.pos.z, t.alcance)) muda(b); // alguém surgiu bem aqui (jogo carregado, saída de uma porta)
       if (noite(b) && !indo(b)) { b.modo = 'dorme'; b.espera = rand(3, 8); b.rota.length = 0; b.deita = b.sono = 1; } else if (b.modo === 'dorme') { b.modo = 'parado'; b.deita = b.sono = 0; }
     }
     b.feliz += dt;
