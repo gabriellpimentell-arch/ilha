@@ -108,10 +108,11 @@ function ajudantes() {
 
 let browser, erros = []; // erros: console do cenário em curso
 /** Abre o jogo num contexto limpo. `antes`: conteúdo inicial do localStorage. */
-async function abrir({ antes = {}, vivo = false, ...opcoes } = {}) {
+async function abrir({ antes = {}, vivo = false, url = '', ...opcoes } = {}) {
   const contexto = await browser.newContext({ viewport: { width: 1024, height: 640 }, ...opcoes });
   const page = await contexto.newPage();
   page.setDefaultTimeout(15000);
+  page.setDefaultNavigationTimeout(45000); // o arquivo tem 18 MB e a máquina pode estar cheia
   erros = [];
   page.on('pageerror', (e) => erros.push(`exceção: ${e.message}`));
   page.on('console', (m) => {
@@ -130,7 +131,7 @@ async function abrir({ antes = {}, vivo = false, ...opcoes } = {}) {
     js: (fn, arg) => page.evaluate(fn, arg),
     passo: (s) => page.evaluate((v) => window.__passo(v), s),
     async carregar() {
-      await page.goto(URL_JOGO);
+      await page.goto(URL_JOGO + url);
       await page.waitForFunction(() => !document.getElementById('erro').hidden || (window.__jogo?.ui && document.getElementById('carregando').hidden), null, { timeout: 60000, polling: 100 });
       const erro = await page.evaluate(() => (document.getElementById('erro').hidden ? '' : document.getElementById('erroTexto').textContent));
       deve(!erro, `o jogo não abriu: ${erro}`);
@@ -220,8 +221,8 @@ async function abrir({ antes = {}, vivo = false, ...opcoes } = {}) {
 }
 
 // ---------- cenários ----------
-const HUD = ['#relogio', '#moedas', '#btMochila', '#btColecao', '#btSom', '#btAjuda', '#objetivo', '#dica', '#direcional', '#btUsar', '#btAgir',
-  '#pisos', '#naMao', '#modosPa', '#painelFerramentas', '#btFerramentas', '#btEditar', '#editor'];
+const HUD = ['#relogio', '#dica', '#btUsar', '#btAgir', '#btModo', '#btEditar', '#editor']; // #direcional é só uma área: fica atrás de tudo
+const ABAS = ['Mochila', 'Colecao', 'Mapa', 'Objetivos', 'Opcoes'];
 const CENARIOS = {
   async carregar() {
     const j = await abrir({ vivo: true });
@@ -229,8 +230,9 @@ const CENARIOS = {
     const s = await j.js(() => ({ calls: __jogo.renderer.info.render.calls, min: __jogo.state.minutes, npcs: __jogo.npcs.list.length, bichos: __jogo.critters.list.length }));
     deve(s.calls > 0 && s.min > 480, `o laço não está rodando: ${JSON.stringify(s)}`);
     deve(s.npcs === 9 && s.bichos >= 10 && s.bichos <= 18, `${s.npcs} vizinhos e ${s.bichos} criaturas`);
-    for (const id of ['#btUsar', '#btAgir', '#direcional', '#btFerramentas', '#btMochila']) deve(await j.vis(id), `${id} não aparece no computador`);
-    for (const id of ['#modosPa', '#pisos', '#painelFerramentas', '#btEditar', '#editor']) deve(!(await j.vis(id)), `${id} aparece sem precisar`);
+    // Tela limpa: de fixo, só o relógio
+    deve(await j.vis('#relogio') && await j.vis('#astro') && /^\d\d:\d\d$/.test(await j.page.textContent('#hora')), 'falta a hora ou o sol e a lua');
+    for (const id of ['#btUsar', '#btAgir', '#btModo', '#btEditar', '#editor', '#fundo']) deve(!(await j.vis(id)), `${id} aparece sem precisar`);
     await j.foto('01-inicio');
     return j;
   },
@@ -239,39 +241,40 @@ const CENARIOS = {
     const j = await abrir();
     await j.js(() => { __jogo.state.inv = { fruit: 3, shell: 2, seed_red: 1, fence: 1 }; const [x, z] = T.lugar(); T.ir(x, z); });
     await j.passo(0.3);
-    await j.page.click('#btMochila');
+    await j.page.click('#relogio');
     await j.passo(0.1);
-    const s = await j.js(() => ({ blocos: document.querySelectorAll('#corpo .bloco').length, cheios: document.querySelectorAll('#corpo button.bloco').length }));
+    deve(await j.titulo() === 'Mochila', 'o relógio não abriu a mochila');
+    const s = await j.js(() => ({ blocos: document.querySelectorAll('#corpo .bloco').length, cheios: document.querySelectorAll('#corpo [data-item]').length }));
     deve(s.blocos >= 24 && s.cheios === 4, `grade com ${s.blocos} blocos, ${s.cheios} com item`);
     await j.foto('02-mochila');
-    await j.page.click('#corpo .bloco[title^="Maçã"]');
+    await j.page.click('#corpo [data-item=fruit]');
     await j.passo(0.1);
     await j.botao('Comer');
     deve(await j.js(() => __jogo.state.inv.fruit) === 2, 'comer não gastou 1 maçã');
     deve(await j.js(() => __jogo.systems.buff('correr')), 'maçã não deu o efeito de correr');
     await j.passo(2.5);
     await j.livre('depois de comer');
-    await j.page.click('#btMochila');
+    await j.page.keyboard.press('KeyI');
     await j.passo(0.1);
-    await j.page.dblclick('#corpo .bloco[title^="Maçã"]');
+    await j.page.dblclick('#corpo [data-item=fruit]');
     deve(await j.js(() => __jogo.state.inv.fruit) === 1, 'duplo clique não usou a maçã');
     await j.passo(2.5);
     // semente: vai para a mão e é plantada
     await j.page.keyboard.press('KeyI');
     await j.passo(0.1);
-    await j.page.click('#corpo .bloco[title*="vermelha"]');
+    await j.page.click('#corpo [data-item=seed_red]');
     await j.passo(0.1);
     await j.botao('Segurar');
-    deve(await j.js(() => __jogo.state.hold) === 'seed_red' && await j.vis('#naMao'), 'a semente não foi para a mão');
+    deve(await j.js(() => __jogo.state.hold) === 'seed_red', 'a semente não foi para a mão');
     await j.js(() => { const [x, z] = T.lugar((a, b) => __jogo.world.kind(a, b + 1) === 0); T.ir(x, z, 0); });
     await j.passo(0.2);
     await j.foto('02-semente-na-mao');
-    await j.page.click('#btUsar');
+    await j.page.keyboard.press('Space');
     await j.passo(1.5);
     deve(await j.js(() => !__jogo.state.inv.seed_red && __jogo.world.objects.some((o) => o.type === 'flower_red' && o.stage === 0)), 'a semente não foi plantada');
-    deve(!(await j.vis('#naMao')), 'a mão devia ficar vazia quando a semente acaba');
+    deve(!(await j.js(() => __jogo.state.hold)), 'a mão devia ficar vazia quando a semente acaba');
     for (const fechar of [() => j.page.click('#fechar'), () => j.page.keyboard.press('Escape')]) {
-      await j.page.click('#btMochila');
+      await j.page.keyboard.press('KeyI');
       deve(await j.titulo() === 'Mochila', 'a mochila não abriu');
       await fechar();
       await j.passo(0.1);
@@ -285,33 +288,36 @@ const CENARIOS = {
     const j = await abrir();
     const alvo = await j.js(() => { const [x, z] = T.lugar((a, b) => __jogo.world.kind(a, b + 1) === 0); T.ir(x, z, 0); return [x, z + 1]; });
     const celula = () => j.js(([x, z]) => [__jogo.world.h(x, z), __jogo.world.kind(x, z)], alvo);
-    const usar = async () => { await j.page.click('#btUsar'); await j.passo(1); };
-    await j.page.click('#btFerramentas');
-    await j.passo(0.2);
-    deve(await j.page.locator('#painelFerramentas button:visible').count() === 5, 'o painel devia ter 5 ferramentas');
+    const usar = async () => { await j.page.keyboard.press('Escape'); await j.passo(0.2); await j.page.keyboard.press('Space'); await j.passo(1); };
+    const abrirPa = async () => { await j.page.keyboard.press('KeyI'); await j.passo(0.1); };
+    await abrirPa();
+    deve(await j.page.locator('[data-tool]:visible').count() === 5, 'a mochila devia ter 5 ferramentas');
+    deve(await j.page.locator('[data-shovel]:visible').count() === 0, 'os modos da pá aparecem sem a pá');
     await j.foto('03-ferramentas');
-    await j.page.click('#painelFerramentas button[aria-label="Pá"]');
+    await j.page.click('[data-tool=shovel]');
     await j.passo(0.2);
-    deve(await j.js(() => __jogo.state.tool) === 'shovel' && await j.vis('#modosPa') && !(await j.vis('#painelFerramentas')), 'a pá não abriu a barrinha');
-    deve(await j.page.locator('#modosPa button:visible').count() === 3, 'a barrinha devia ter 3 botões');
+    deve(await j.js(() => __jogo.state.tool) === 'shovel' && await j.page.locator('[data-shovel]:visible').count() === 3, 'a pá devia abrir 3 modos');
     await usar();
     deve((await celula())[0] === 2, `Subir deixou o nível ${(await celula())[0]}`);
-    await j.botao('Abaixar', '#modosPa');
+    await abrirPa();
+    await j.page.click('[data-shovel=lower]');
     await usar();
     deve((await celula())[0] === 1, `Abaixar deixou o nível ${(await celula())[0]}`);
-    await j.botao('Piso', '#modosPa');
+    await abrirPa();
+    await j.page.click('[data-shovel=floor]');
     await j.passo(0.2);
-    deve(await j.page.locator('#pisos button:visible').count() === 20, 'deviam aparecer 20 pisos');
+    deve(await j.page.locator('[data-floor]').count() === 20, 'deviam aparecer 20 pisos');
     await j.foto('03-pisos');
-    for (const [nome, k] of [['Pedra', 7], ['Grama florida', 5], ['Deque de madeira', 9]]) {
-      await j.page.click(`#pisos button[aria-label="Piso: ${nome}"]`);
+    for (const [nome, k] of [['Pedra', 7], ['Mosaico', 14], ['Areia rosa', 19], ['Deque de madeira', 9]]) {
+      if (!(await j.titulo())) await abrirPa();
+      await j.page.click(`[data-floor="${k}"]`);
       await j.passo(0.2);
       await usar();
       deve((await celula())[1] === k, `piso ${nome} deu ${(await celula())[1]}`);
     }
     await j.page.keyboard.press('Digit1');
     await j.passo(0.2);
-    deve(!(await j.vis('#modosPa')) && !(await j.vis('#pisos')), 'a barrinha da pá ficou com a mão vazia');
+    deve(await j.js(() => __jogo.state.tool) === 'hand', 'a tecla 1 não esvaziou a mão');
     await j.recarregar();
     deve((await celula())[1] === 9, 'o piso não voltou depois de recarregar');
     return j;
@@ -677,7 +683,7 @@ const CENARIOS = {
       return v.project(c), [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight];
     }, id);
     await entrar();
-    deve(await j.vis('#btEditar') && !(await j.vis('#ferragem')), 'dentro de casa: falta "Editar casa" ou sobram as ferramentas');
+    deve(await j.vis('#btEditar'), 'dentro de casa: falta "Editar casa"');
     await j.foto('09-casa');
     const inicial = await j.js(() => JSON.stringify(__jogo.interior.colliders));
     await j.page.click('#btEditar');
@@ -833,6 +839,87 @@ const CENARIOS = {
   celular: () => telas({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '13-celular'),
   celular_deitado: () => telas({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '14-deitado'),
   computador: () => telas({ viewport: { width: 1280, height: 720 } }, '15-computador'),
+  tablet: () => telas({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '16-tablet'),
+  celular_pequeno: () => telas({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '17-pequeno'),
+
+  async menu() {
+    const j = await abrir({ url: '&menu' });
+    const nomes = () => j.page.locator('#inicio button:visible').allTextContents();
+    deve(await j.js(() => document.getElementById('ui').hidden), 'a interface do jogo aparece no menu');
+    deve(!(await nomes()).some((n) => n.includes('Continuar')), 'Continuar aparece sem jogo salvo');
+    const hora = await j.js(() => __jogo.state.minutes);
+    await j.passo(5);
+    deve(await j.js(() => __jogo.state.minutes) === hora, 'o tempo corre no menu');
+    await j.foto('18-menu');
+    await j.botao('Novo jogo', '#inicio');
+    deve(await j.ate(() => !document.getElementById('ui').hidden, 8) >= 0, 'o jogo não começou');
+    await j.js(() => { __jogo.state.coins = 77; __jogo.save.saveNow(); });
+    await j.livre('depois do menu');
+    await j.carregar();
+    deve((await nomes()).some((n) => n.includes('Continuar') && n.includes('77')), `Continuar devia mostrar 77 moedas: ${await nomes()}`);
+    await j.foto('18-menu-continuar');
+    await j.botao('Continuar', '#inicio');
+    deve(await j.ate(() => !document.getElementById('ui').hidden, 8) >= 0, 'Continuar não começou');
+    deve(await j.js(() => __jogo.state.coins) === 77, 'Continuar perdeu as moedas');
+    await j.livre('depois de continuar');
+    return j;
+  },
+
+  async janela() {
+    const j = await abrir();
+    const teclas = { KeyI: 'Mochila', KeyB: 'Coleção', KeyN: 'Mapa', KeyO: 'Objetivos', KeyH: 'Opções' };
+    for (const [t, nome] of Object.entries(teclas)) {
+      await j.page.keyboard.press(t);
+      await j.passo(0.1);
+      deve(await j.titulo() === nome, `${t} abriu "${await j.titulo()}"`);
+      await j.foto(`19-${nome}`);
+      await j.page.keyboard.press('Escape');
+      await j.passo(0.1);
+      deve(!(await j.titulo()), `Esc não fechou ${nome}`);
+    }
+    await j.page.keyboard.press('Tab');
+    await j.passo(0.1);
+    deve(await j.titulo() === 'Opções', 'Tab não lembrou a última aba');
+    await j.page.keyboard.press('KeyB');
+    await j.page.click('#corpo [data-aba=itens]');
+    await j.passo(0.1);
+    const itens = await j.js(() => [document.querySelectorAll('#corpo .bloco').length, __jogo.systems.catalog().length]);
+    deve(itens[0] >= itens[1], `o catálogo mostra ${itens[0]} de ${itens[1]} itens`);
+    await j.foto('19-catalogo');
+    await j.page.keyboard.press('Escape');
+    await j.livre('depois da janela');
+    return j;
+  },
+
+  async frutas() {
+    const j = await abrir();
+    const r = await j.js(async () => {
+      const c = __jogo, ruins = [];
+      for (const f of ['orange', 'pear', 'cherry', 'peach', 'banana']) {
+        const o = c.world.objects.find((a) => a.type === 'tree' && a.fruta === f && a.stage === 2 && a.fruit);
+        if (!o) { ruins.push(`sem árvore de ${f}`); continue; }
+        const v = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([x, z]) => [o.cx + x, o.cz + z]).find(([x, z]) => c.world.h(x, z) === c.world.h(o.cx, o.cz) && !c.world.blocked(x, z));
+        T.ir(v[0], v[1], Math.atan2(o.cx - v[0], o.cz - v[1]));
+        const antes = c.state.inv[f] ?? 0;
+        await __passo(0.3);
+        c.interact.act();
+        for (let i = 0; i < 40 && (c.state.inv[f] ?? 0) === antes; i++) await __passo(0.1);
+        if (!((c.state.inv[f] ?? 0) > antes)) ruins.push(`sacudir não deu ${f}`);
+        await __passo(2);
+      }
+      const [x, z] = T.lugar((a, b) => c.world.kind(a, b + 1) === 0);
+      c.state.inv.seed_cherry = 1;
+      T.ir(x, z, 0);
+      c.interact.useItem('seed_cherry');
+      await __passo(0.3);
+      c.interact.useTool();
+      await __passo(1.5);
+      if (c.world.objectAt(x, z + 1)?.fruta !== 'cherry') ruins.push('a semente de cerejeira não virou cerejeira');
+      return ruins;
+    });
+    deve(!r.length, r.join('; '));
+    return j;
+  },
 };
 
 /** Passa pelas telas principais procurando controles sobrepostos, fora da tela ou tapados. */
@@ -849,15 +936,25 @@ async function telas(opcoes, nome) {
   };
   await j.js(() => { __jogo.state.inv = { fruit: 9, seed_tree: 12, bouquet: 1, med_cha: 1 }; const { door } = __jogo.world.house; T.ir(door.cx, door.cz, Math.PI); });
   await conferir('andando');
-  for (const id of ['#btUsar', '#btAgir', '#direcional', '#btFerramentas']) if (!(await j.vis(id))) ruins.push(`${id} não aparece`);
-  await tocar('#btFerramentas');
-  await conferir('ferramentas');
-  await tocar('#painelFerramentas button[aria-label="Pá"]');
-  await conferir('pa');
-  await tocar('#modosPa button[aria-label="Piso"]');
-  await conferir('pisos');
+  for (const id of ['#btAgir', '#direcional']) if (await j.vis(id) !== toque) ruins.push(`${id} ${toque ? 'não aparece' : 'aparece sem toque'}`);
+  if (await j.vis('#btUsar')) ruins.push('#btUsar aparece com a mão vazia');
+  await tocar('#relogio');
+  for (const aba of ABAS) {
+    await tocar(`#aba${aba}`);
+    await conferir(`aba ${aba}`, ['#fechar', '#marcadores', '#corpo', ...ABAS.map((a) => `#aba${a}`)]);
+    const cabe = await j.js(() => { const c = document.getElementById('corpo'); return c.scrollWidth - c.clientWidth; });
+    if (cabe > 1) ruins.push(`aba ${aba}: o conteúdo passa ${cabe} px para o lado`);
+  }
+  await tocar('#abaMochila');
+  await tocar('[data-tool=shovel]');
+  await conferir('pa', ['#fechar', '[data-tool=hand]', '[data-tool=rod]', '[data-shovel=raise]', '[data-shovel=floor]']);
+  await tocar('[data-shovel=floor]');
+  await conferir('pisos', ['#fechar', '[data-floor="0"]', '[data-floor="1"]']);
+  await tocar('#fechar');
+  await conferir('com a pa');
+  if (toque) for (const id of ['#btUsar', '#btModo']) if (!(await j.vis(id))) ruins.push(`${id} não aparece com a pá`);
   if (toque) { // andar com o direcional
-    const a = await j.js(() => { T.ir(...T.lugar(), 0); const r = document.getElementById('direcional').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, pz: __jogo.player.pos.z }; });
+    const a = await j.js(() => { T.ir(...T.lugar(), 0); const r = document.getElementById('direcional').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height * 0.6, pz: __jogo.player.pos.z }; });
     const cdp = await j.contexto.newCDPSession(j.page);
     const dedo = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: a.x, y }] });
     await dedo('touchStart', a.y);
@@ -870,8 +967,8 @@ async function telas(opcoes, nome) {
   }
   await j.js(() => { __jogo.state.tool = 'hand'; __jogo.state.hold = 'seed_tree'; });
   await conferir('item na mao');
-  await tocar('#btGuardar');
-  await tocar('#btMochila');
+  await tocar('#relogio');
+  await tocar('#abaMochila');
   await conferir('mochila', ['#fechar', '#corpo .rola', '#corpo .detalhe', '#corpo .detalhe button']);
   await tocar('#fechar');
   await j.js(() => __jogo.shop.open('floricultura'));
@@ -879,7 +976,7 @@ async function telas(opcoes, nome) {
   await tocar('#fechar');
   await j.js(() => { __jogo.ui.say({ name: 'Prefeito Barnabé', lines: ['Uma fala bem comprida para ver se ela cabe inteira na caixa de conversa sem passar da borda da tela, certo?'], choices: [{ texto: 'Ver coleção' }, { texto: 'Conversar' }] }); });
   await tocar('#fala');
-  await conferir('conversa', ['#conversa', '#relogio', '#moedas']);
+  await conferir('conversa', ['#conversa', '#relogio']);
   await tocar('#escolhas button');
   await j.js(() => { __jogo.enterHouse(); }); // sem esperar: só anda com __passo
   deve(await j.ate((c) => c.mode === 'dentro' && !c.switching && !c.ui.isOpen, 4) >= 0, 'não entrou em casa');
