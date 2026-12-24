@@ -2,8 +2,8 @@
 // look: piso ('tabuas' ou 'ladrilho' com size, xadrez, flor), papel de parede (paper: motif, colors, stripe, wide, force),
 // meia-parede (wainscot: 'lambri' | 'almofadas' | 'azulejo') e lamps (arandelas: [parede, posição, altura]); ver interior.js.
 // size: metade da largura (x) e da profundidade (z), em metros; a porta fica no meio do lado sul (+z).
-// keeper: onde o dono atende, atrás do balcão. trail: caminho dele, da porta até lá.
-// service: lugar do cliente no balcão; vale quando o dono não está.
+// keeper: onde o dono atende, atrás do balcão, dia e noite. trail: caminho livre da porta até lá.
+// service: lugar do cliente no balcão (o jogo fala com o dono; estes dois servem para os testes conferirem a sala).
 // props: [modelo, x, z, quartos de volta, w, d] com w x d = pegada JÁ GIRADA que bloqueia (sem ela, não bloqueia).
 // walls: [modelo, parede ('n' | 'o' | 'l'), posição ao longo dela, altura].
 // spots: pontos de curiosidade; coleta: true abre a coleção.
