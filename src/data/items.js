@@ -2,6 +2,7 @@
 // tipo: fruta | lanche | remedio | achado | semente | enfeite | isca | peixe | bicho.
 // venda/compra: moedas (compra null = nenhuma loja vende). planta: tipo do objeto que nasce. coloca: vai para o chão.
 // nasce: nome do que a semente vira. fruta: o que a árvore dá (sem o campo = maçã, item `fruit`).
+// muda: true = nasce no estágio 1. areia: true = também pega na areia.
 // efeito: [tipo do buff, minutos de jogo] (2 minutos de jogo = 1 s real). amizade: quanto vale como presente.
 // peixe: onde 'mar' | 'lago' | 'tudo'; horas [início, fim) ou null (pode virar a noite); raro 0 (comum) a 1 (raríssimo).
 //
@@ -9,12 +10,15 @@
 // Catar rende 8 a 12 (maçã, flor, concha); peixe e bicho rendem de 14 (comum) a 160 (tubarão), conforme a raridade.
 // Semente de árvore custa de 4 a 5 dias de colheita (3 frutas por dia), fora os 2 de rega: quem dá fruta mais cara custa mais.
 // Um dia de jogo dura 12 min. Remédio e lanche custam 1 ou 2 peixes comuns: dá para usar sem dó.
+// Muda não se compra: cai de 1 em cada 4 plantas sacudidas, uma tentativa por planta por dia. Vale o mesmo que a semente da
+// mesma árvore (guardar e replantar nunca rende) e soma uns 10% ao que a árvore já dá em fruta. As sem fruta valem menos que uma maçã.
 // Adubo (25) numa flor (10) não se paga: é para quem tem pressa ou quer uma árvore logo.
 // Isca (4): morde mais rápido e melhora o sorteio; rende mais à noite. Semente de flor só compensa replantando.
 const fruta = (nome, venda, compra, desc) => ({ nome, tipo: 'fruta', venda, compra, desc, efeito: ['correr', 60], amizade: 4 });
 const lanche = (nome, venda, compra, minutos, desc) => ({ nome, tipo: 'lanche', venda, compra, desc, efeito: ['correr', minutos], amizade: 6 });
 const flor = (cor, nome, desc) => ({ nome: `Semente de flor ${nome}`, tipo: 'semente', venda: 4, compra: 40, planta: `flower_${cor}`, nasce: `flor ${nome}`, desc });
-const muda = (fruta, nome, venda, compra, desc) => ({ nome: `Semente de ${nome}`, tipo: 'semente', venda, compra, planta: 'tree', nasce: nome, fruta, desc });
+const semente = (fruta, nome, venda, compra, desc) => ({ nome: `Semente de ${nome}`, tipo: 'semente', venda, compra, planta: 'tree', nasce: nome, fruta, desc });
+const muda = (planta, nome, venda, desc, mais) => ({ nome: `Muda de ${nome}`, tipo: 'semente', venda, compra: null, planta, muda: true, nasce: nome, ...mais, desc });
 const enfeite = (nome, venda, compra, desc) => ({ nome, tipo: 'enfeite', venda, compra, coloca: true, desc });
 const peixe = (nome, venda, onde, horas, raro, desc) => ({ nome, tipo: 'peixe', venda, compra: null, onde, horas, raro, desc });
 const bicho = (modelo, nome, venda, desc) => ({ nome, tipo: 'bicho', venda, compra: null, modelo, desc });
@@ -59,17 +63,28 @@ export const ITEMS = {
 
   // Sementes
   seed_tree: { nome: 'Semente de macieira', tipo: 'semente', venda: 10, compra: 100, planta: 'tree', nasce: 'macieira', desc: 'Regue por 2 dias e ela dá maçãs para sempre.' },
-  seed_orange: muda('orange', 'laranjeira', 12, 120, 'Regue por 2 dias e colha laranjas todo dia.'),
-  seed_pear: muda('pear', 'pereira', 12, 120, 'Regue por 2 dias e colha peras todo dia.'),
-  seed_cherry: muda('cherry', 'cerejeira', 15, 150, 'Copa cor-de-rosa e cerejas todo dia.'),
-  seed_peach: muda('peach', 'pessegueiro', 15, 150, 'Regue por 2 dias e colha pêssegos todo dia.'),
-  seed_banana: muda('banana', 'bananeira', 11, 110, 'Folhas enormes e bananas todo dia.'),
+  seed_orange: semente('orange', 'laranjeira', 12, 120, 'Regue por 2 dias e colha laranjas todo dia.'),
+  seed_pear: semente('pear', 'pereira', 12, 120, 'Regue por 2 dias e colha peras todo dia.'),
+  seed_cherry: semente('cherry', 'cerejeira', 15, 150, 'Copa cor-de-rosa e cerejas todo dia.'),
+  seed_peach: semente('peach', 'pessegueiro', 15, 150, 'Regue por 2 dias e colha pêssegos todo dia.'),
+  seed_banana: semente('banana', 'bananeira', 11, 110, 'Folhas enormes e bananas todo dia.'),
   seed_red: flor('red', 'vermelha', 'Um pontinho de cor para o jardim.'),
   seed_yellow: flor('yellow', 'amarela', 'Alegre como um dia de sol.'),
   seed_blue: flor('blue', 'azul', 'Da cor do céu de manhã.'),
   seed_pink: flor('pink', 'rosa', 'Delicada e cheia de charme.'),
   seed_white: flor('white', 'branca', 'Clarinha como nuvem.'),
   seed_purple: flor('purple', 'roxa', 'Misteriosa e elegante.'),
+
+  // Mudas: caem ao sacudir a planta adulta e já nascem no estágio 1.
+  muda_tree: muda('tree', 'macieira', 10, 'Caiu de uma macieira. Plante e regue: logo ela dá maçãs.'),
+  muda_orange: muda('tree', 'laranjeira', 12, 'Já tem cheirinho de laranja. Falta só um pouco de água.', { fruta: 'orange' }),
+  muda_pear: muda('tree', 'pereira', 12, 'Pequenina, mas cheia de vontade de crescer.', { fruta: 'pear' }),
+  muda_cherry: muda('tree', 'cerejeira', 15, 'Um raminho que sonha em ficar cor-de-rosa.', { fruta: 'cherry' }),
+  muda_peach: muda('tree', 'pessegueiro', 15, 'Folhinhas macias. Os pêssegos vêm depois.', { fruta: 'peach' }),
+  muda_banana: muda('tree', 'bananeira', 11, 'Logo as folhas ficam maiores que você!', { fruta: 'banana' }),
+  muda_pine: muda('pine', 'pinheiro', 5, 'Um pinheirinho de bolso. Espeta só um pouquinho.'),
+  muda_palm: muda('palm', 'coqueiro', 6, 'Gosta de grama e também da areia da praia.', { areia: true }),
+  muda_bush: muda('bush', 'arbusto', 4, 'Uma bolinha verde para deixar o jardim fofinho.'),
 
   // Enfeites
   fence: enfeite('Cerca', 6, 24, 'Separa o jardim com estilo.'),
@@ -105,6 +120,9 @@ export const ITEMS = {
   bicho_caracol: bicho('caracol', 'Caracol', 14, 'Sem pressa nenhuma, e com a casa nas costas.'),
   bicho_abelha: bicho('abelha', 'Abelha', 22, 'Trabalhadora e fofinha. Zum!'),
 };
+
+/** Objetos com frente e costas: dá para girar antes de pôr e depois de postos. */
+export const GIRAM = new Set(['fence', 'fence_white', 'bench', 'parasol', 'sign', 'placa_ilha', 'porteira', 'cocho', 'feno', 'crate', 'mailbox', 'sellbox']);
 
 /** Lojas, com os itens na ordem em que aparecem. Em qualquer uma dá para vender. */
 export const SHOPS = {

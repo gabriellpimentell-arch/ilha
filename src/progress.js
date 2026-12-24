@@ -78,6 +78,7 @@ export function createProgress(ctx) {
   for (const evento of new Set(GOALS.map((g) => g.evento))) {
     const doEvento = GOALS.filter((g) => g.evento === evento);
     ctx.events.on(evento, (dados) => {
+      if (dados?.pulo) return; // o painel de testes pulou a hora: não conta para nada
       // O aviso do terreno não diz qual piso ficou: olha no mundo.
       if (evento === 'terrain') dados = { piso: KINDS[ctx.world?.kind?.(dados.cx, dados.cz)]?.id, ...dados };
       for (const goal of doEvento) contar(goal, dados);
