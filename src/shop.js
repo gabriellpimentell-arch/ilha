@@ -5,7 +5,7 @@ const validQty = (n) => Number.isSafeInteger(n) && n > 0;
 const getItem = (id) => (Object.hasOwn(ITEMS, id) ? ITEMS[id] : null);
 
 const KEEP = ['semente', 'enfeite', 'remedio', 'isca']; // "vender tudo" não mexe nestes, nem no buquê (igual em ui.js)
-const isLoot = (id) => !KEEP.includes(getItem(id)?.tipo) && id !== 'bouquet';
+const isLoot = (id) => !KEEP.includes(getItem(id)?.tipo) && id !== 'bouquet' && !getItem(id)?.cidade;
 
 export function createShop(ctx) {
   /** Vende n unidades (em qualquer loja). Retorna false, sem mudar nada, se não puder. */

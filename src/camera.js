@@ -10,6 +10,7 @@ const PITCH = 42 * RAD;
 const ZOOM_MIN = 7, ZOOM_MAX = 18;
 const ROOM_TOP = 2.1; // altura da sala que precisa aparecer
 const LOOK_Y = 0.6;
+const EM_PE = 0.68; // sala em tela em pé: fração da distância que mostraria a largura toda
 
 /** Passeio do menu: mais baixa que no jogo, para o céu aparecer. Lugares por nome em world.points (os que não existem são pulados). */
 const PASSEIO = {
@@ -36,11 +37,12 @@ export function createCam(ctx) {
   let abalo = 0, abaloT = 0;    // tremida: m e s
   const solto = () => mode !== 'dentro' || !!ctx.interior?.aberto; // segue o jogador (na ilha e no deserto)
 
-  /** Distância mínima para os 8 cantos da sala caberem na tela. */
+  /** Distância mínima para os 8 cantos da sala caberem na tela. Em pé, chega mais perto e corta os lados: a câmera acompanha o jogador. */
   function roomDistance() {
     const { x: rx, z: rz } = ctx.interior.size; // até as paredes
     const tv = Math.tan((cam.fov * RAD) / 2), th = tv * cam.aspect;
     const SIN = Math.sin(PITCH), COS = Math.cos(PITCH);
+    const corte = cam.aspect < 0.8 ? EM_PE : 1;
     let d = 0;
     for (let i = 0; i < 8; i++) {
       const px = (rx + 0.15) * (i & 1 ? 1 : -1);
@@ -48,7 +50,7 @@ export function createCam(ctx) {
       const pz = i & 4 ? rz : -rz - 0.15;
       const depth = -py * SIN - pz * COS; // positivo = mais longe da câmera
       const up = py * COS - pz * SIN;
-      d = Math.max(d, Math.abs(px) / th - depth, Math.abs(up) / tv - depth);
+      d = Math.max(d, (Math.abs(px) / th - depth) * corte, Math.abs(up) / tv - depth);
     }
     return d * 1.04;
   }
@@ -57,10 +59,12 @@ export function createCam(ctx) {
   function aim() {
     const p = ctx.player.pos;
     if (!solto()) {
-      target.x = 0;
+      target.dist = Math.max(cam.aspect < 0.8 ? 7 : 9.5, roomDistance());
+      const vista = Math.tan((cam.fov * RAD) / 2) * cam.aspect * target.dist; // metade da largura que aparece no meio da sala
+      const sobra = Math.max(0, ctx.interior.size.x + 0.15 - vista);
+      target.x = clamp(p.x, -sobra, sobra);
       target.y = LOOK_Y;
       target.z = 0;
-      target.dist = Math.max(9.5, roomDistance());
     } else {
       target.x = p.x + aheadX;
       target.y = p.y + LOOK_Y;

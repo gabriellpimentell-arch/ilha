@@ -220,11 +220,11 @@ export function createInteract(ctx) {
       if (loja || mayor) {
         const i = await ui.say({
           ...who, lines: [HELLO[npc.id] ?? 'Olá! Como posso ajudar?'],
-          choices: [{ texto: mayor ? 'Ver coleção' : 'Ver a loja' }, { texto: 'Conversar' }],
+          choices: [{ texto: mayor ? 'Ver coleção' : 'Ver a loja' }, { texto: 'Conversar' }, ...(mayor ? [{ texto: 'Melhorar a vila' }] : [])],
         });
         if (i === null) return;
-        if (i === 0) {
-          after = () => (mayor ? ui.collection() : ctx.shop.open(loja));
+        if (i !== 1) {
+          after = () => (i === 2 ? ui.melhorias() : mayor ? ui.collection() : ctx.shop.open(loja));
           ctx.events.emit('talk', { npc });
           return;
         }
