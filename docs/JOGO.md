@@ -1,6 +1,6 @@
 # Ilha: tudo o que existe no jogo (versão 0.6)
 
-> **Aviso:** este documento descreve a versão 0.6. O que mudou na 0.7 está no fim de `HISTORICO.md` e em `docs/contrato-0.7.md`.
+> **Aviso:** daqui para baixo o texto descreve a versão 0.6. O que mudou depois está em `HISTORICO.md` (0.7 e 0.8), `docs/contrato-0.7.md` e `docs/contrato-0.8.md`.
 
 Este documento descreve o jogo como ele está hoje. As tabelas de itens, preços, horários, objetivos, falas, mapa e modelos foram tiradas direto dos arquivos do jogo. No fim há anexos com o mapa completo e todas as conversas.
 

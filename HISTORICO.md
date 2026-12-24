@@ -136,3 +136,13 @@ Entradas novas vão no fim. Nunca apague as antigas.
 5. Testar em celular, tablet e computador fraco de verdade; ouvir os sons.
 
 **Lições:** cada agente numa cópia (git worktree) com arquivos próprios juntou sem nenhum conflito. Com os quadros parados no teste, o navegador engole o toque logo depois de um arrasto: esperar antes de tocar.
+
+## Versão 0.8: personagem novo, deserto e móveis (2026-12-24)
+**Pedido do criador:** personagem mais humanoide (foto de referência), para todos; jogo um pouco maior, com um portal na vila para uma região de deserto, monstrinhos e um "bate e defende" simples e refinado; móveis internos melhores. Ajuste depois: mobs "bem infantis", jogo calmo, o foco é a cidade. Contrato: `docs/contrato-0.8.md`.
+- **Navegador ou migrar?** Ficou no navegador: a lógica usa ~0,4 ms por quadro; o que pesa é o desenho, e ele pesaria em qualquer motor.
+- **Personagens:** jogador e 9 vizinhos com ~1,3 m, cabeça menor, tronco e membros finos, joelho e cotovelo que dobram; guarda-roupa refeito para o corpo novo.
+- **Deserto Dourado:** sala aberta (`src/deserto.js`) com oásis, ruínas, vasos, baú; 5 a 7 monstrinhos distraídos e o Tatuzão dorminhoco (`src/monstros.js`); bater, defender e corações (`src/combate.js`). Perder não tira nada.
+- **A cidade ganha:** o Prefeito Barnabé troca os achados por canteiros, varais e estátua (`src/data/vila.js`, `state.vila`).
+- **Interiores:** todos os móveis e salas refeitos; no celular em pé a sala aparece maior e a câmera acompanha.
+- **Testes:** cenários `portal` e `combate` (`tests/robo-deserto.js`); `andar` mede o ponto da sola que toca o chão (desliza 0,1% andando, 11% correndo).
+- **Lição:** deslize do pé medido num ponto rígido da perna engana quando o joelho dobra.

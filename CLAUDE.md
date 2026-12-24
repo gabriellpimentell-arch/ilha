@@ -1,8 +1,8 @@
 # Ilha — protótipo (contrato do projeto)
 
-> **Versão 0.8 (em andamento):** `docs/contrato-0.8.md` vale acima de tudo.
+> **Versão 0.8 (atual):** `docs/contrato-0.8.md` vale acima de tudo; nele, o "Ajuste do criador" vale primeiro (jogo calmo, a cidade é o foco).
 >
-> **Versão 0.7 (jogável, com pendências no fim de `HISTORICO.md`):** `docs/contrato-0.7.md` vale acima de tudo.
+> **Versão 0.7:** `docs/contrato-0.7.md` vale no que a 0.8 não mudou.
 >
 > **Versão 0.3:** leia também `docs/contrato-0.3.md` (mapa 48x48, vila, itens, ferramentas, pesca, bolsa, edição da casa). Onde os dois diferirem, vale o 0.3. Versão 0.4 (salas das lojas e bolsa nas costas): `docs/contrato-0.4.md`, que vale sobre os dois. Testes: `node tests/check.mjs` (regras e modelos) e, depois de `node tools/build.mjs`, `node tests/jogo.cjs [pasta-fotos] [cenários]` (navegador).
 
@@ -26,7 +26,7 @@ Jogo casual de vida numa ilha minúscula, inspirado no gênero de Animal Crossin
 - 1 unidade = 1 m. Y para cima. Frente de TODO modelo = **+Z** no jogo (= **-Y** no Blender). Esquerda do personagem = +X.
 - Mapa `N=24` células de 1 m (máximo); ilha inicial ~16x16 no centro. Célula `(cx,cz)`, índice `cz*N+cx`, cz cresce para +Z (para perto da câmera, "sul").
 - Altura por nível: `LEVEL_H=0.5`. Nível 0 = água (fundo), 1 = chão, 2 e 3 = platôs. Topo da célula = `nivel*0.5`. Superfície da água `WATER_Y=0.3`.
-- Jogador e vizinhos ~1,1 m (cabeça ~52% da altura). Raio de colisão 0,28. Passagem livre ≥1 m.
+- Jogador e vizinhos ~1,3 m (cabeça ~44% da altura; referência em `docs/fotos/referencia_personagem.png`). Joelho, cotovelo e tornozelo dobram na malha (`makeLimb` em `anim.js`). Raio de colisão 0,28. Passagem livre ≥1 m.
 - Casa: 5x4 células, porta no centro da face sul (+Z), ~1,3 m de altura e 0,9 de largura. Altura total ~3,2 m.
 - Sobe/desce 1 nível com pulinho automático. Diferença ≥2 bloqueia. Nível 0 bloqueia.
 
@@ -36,7 +36,7 @@ Não pode: anel externo do mapa (0 e N-1), célula com objeto, casa e as 3 célu
 Água que sobe vira nível 1 de areia. `kinds`: 0 grama, 1 areia, 2 caminho.
 
 ## Orçamento de leveza
-**Vegetação sem limite apertado (pedido do criador, 0.5):** árvore ≤ 8000 tri, arbusto ≤ 5500, pinheiro e palmeira ≤ 3500, flor ≤ 2500. Vista mais cheia com sombra e gramado: ver `LIMITE`/`LONGE` em `tests/jogo.cjs`. Para o resto: Jogador ≤ 2600 tri (visual inicial), vizinho ≤ 2200, criatura ≤ 300, **prédio ≤ 21 mil (casa e floricultura 27 mil) e pedra ≤ 5000 (0.6, também a pedido)**, móvel ≤ 600.
+**Vegetação sem limite apertado (pedido do criador, 0.5):** árvore ≤ 8000 tri, arbusto ≤ 5500, pinheiro e palmeira ≤ 3500, flor ≤ 2500. Vista mais cheia com sombra e gramado: ver `LIMITE`/`LONGE` em `tests/jogo.cjs`. Para o resto: Jogador ≤ 5000 tri (visual inicial), vizinho ≤ 4500, criatura ≤ 300, **prédio ≤ 21 mil (casa e floricultura 27 mil) e pedra ≤ 5000 (0.6, também a pedido)**, móvel ≤ 600.
 Suavidade (em `blender/lib.py`): esferas, cones e tornos ganham `LADOS`x lados; na exportação toda malha fica suave até `SUAVE` graus entre faces, com normal ponderada pela área (faces grandes continuam retas).
 Sem texturas de imagem nos GLB: cor por vértice e o material `toon`. Única exceção: o material do rosto (`src/face.js`), com um atlas desenhado por código. Uma única luz com sombra (mapa 1024).
 
