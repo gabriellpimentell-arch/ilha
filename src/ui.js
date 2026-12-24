@@ -96,7 +96,7 @@ export function createUI(ctx) {
     const b = e.target.closest('button');
     if (!b) return;
     b.blur();
-    if (b.id !== 'btUsar' && b.id !== 'btDefender') play('ui_select'); // usar já tem o som da própria ação
+    if (!['btUsar', 'btDefender', 'btVirar'].includes(b.id)) play('ui_select'); // estes já têm o som da própria ação
   });
 
   // ---------- forma da tela ----------
