@@ -2,6 +2,11 @@
 Frente = -Y, esquerda = +X. Quem anda tem a sola em z=0; quem voa tem a origem no centro do corpo.
 """
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from lib import *
+import lib
+_suaviza = lib.suaviza
+import personagens as P   # a "argila" dos vizinhos (campos de distancia); nao monta nem exporta nada
+lib.suaviza = _suaviza
+from personagens import bola as campo, gomo, funde, recorta, tira, cresce, plano, massa, torno, curva, espelha, T, G, np
 
 ESCURO, OLHO, BOCA = '#4a3a35', '#2b201e', '#9c4a3e'
 
@@ -559,6 +564,46 @@ def pa():
     return raiz
 
 
+def enxada():
+    """Irma da pa': mesmo cabo de madeira com punho coral. Origem na ponta do cabo; a lamina sai para a frente (-Y) e recurva para o cabo."""
+    raiz = group('hoe')
+    aco, fio, claro = '#93a5b0', '#eaf1f4', '#cfdbe1'
+    # punho redondo e haste com barriguinha
+    ps = tubo(CORAL, [((0, 0, z), r, r) for z, r in ((.034, 0), (.031, .012), (.020, .0205), (.004, .0215), (-.020, .0195), (-.052, .0190), (-.058, .015))], 9, ref=(1, 0, 0), top=CORAL2)
+    ps += tubo(MADEIRA, [((0, 0, z), r, r) for z, r in ((-.050, .0165), (-.12, .0195), (-.19, .0178), (-.30, .0195), (-.42, .0185), (-.55, .0185), (-.625, .0175))], 9, True, top='#e8bd88')
+    ps += tubo(OURO, [((0, 0, z), r, r) for z, r in ((-.056, .017), (-.058, .0225), (-.070, .0225), (-.072, .017))], 9, ref=(1, 0, 0))
+    # olho da enxada: argola de aco que abraca a haste, e o pescoco que desce para a lamina
+    ps += tubo(aco, [((0, 0, z), r, r) for z, r in ((-.560, .0185), (-.563, .0265), (-.578, .0275), (-.584, .0240), (-.640, .0255), (-.654, .0235), (-.660, .010), (-.660, 0))], 10, ref=(1, 0, 0), top=claro)
+    ps += tubo(aco, [((0, y, z), a, b) for y, z, a, b in ((-.010, -.615, .024, .022), (-.030, -.622, .023, .018), (-.052, -.622, .024, .012), (-.085, -.617, .018, .008), (-.112, -.611, .004, .004))], 8, ref=(1, 0, 0), top=claro)
+    ps += [ball(OURO, (.0055, .0065, .0065), (s * .0255, 0, -.612), seg=6, rings=4) for s in (1, -1)]
+    # lamina arredondada, concava para o lado do cabo
+    ALT, E = .175, .0075
+    def meia(v):
+        ombro = .034 + .058 * math.sin(min(1, v / .42) * math.pi / 2)
+        return ombro * (1 if v < .62 else math.sqrt(max(0, 1 - ((v - .62) / .38) ** 2.6)))
+    def linha(v, d, us=[k / 6 - 1 for k in range(13)]):
+        w = max(.005, meia(v))
+        return [Vector((u * w, -.032 - v * ALT * (1 - .06 * u * u), -.626 + .050 * v * v + .013 * u * u * min(1, w / .07) + d)) for u in us]
+    vs = [0, .06, .14, .25, .38, .52, .64, .75, .84, .91, .96, .99]
+    ps.append(grade(aco, [linha(v, E) for v in vs], None, True))
+    ps.append(grade(aco, [linha(v, 0) for v in vs]))
+    for g_, cima in zip(ps[-2:], (1, -1)):  # vira para fora
+        me = g_.data
+        if sum(q.normal.z for q in me.polygons) * cima < 0:
+            me.flip_normals()
+    borda = [(linha(v, 0)[0], linha(v, E)[0]) for v in vs] + [(linha(v, 0)[-1], linha(v, E)[-1]) for v in vs[::-1]]
+    borda.append(borda[0])
+    ps.append(virada(fio, [p for par in borda for p in par], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(borda) - 1)],
+                     lambda c: Vector((c.x, c.y + .032 + .5 * ALT, 0))))
+    # fio claro, gasto de capinar, nas duas faces
+    for d, lado in ((E + .0012, 1), (-.0012, -1)):
+        ls = [linha(v, d) for v in (.70, .78, .86, .92, .96, .99)]
+        ps.append(virada(fio, [q for l in ls for q in l], [(i * 13 + k, i * 13 + k + 1, (i + 1) * 13 + k + 1, (i + 1) * 13 + k) for i in range(5) for k in range(12)], lambda c, l=lado: Vector((0, 0, l))))
+    part('body', ps, (0, 0, 0), raiz)
+    group('tip', (0, -.032 - ALT, -.576), raiz)
+    return raiz
+
+
 def clamp01(v):
     return max(0.0, min(1.0, v))
 
@@ -711,6 +756,257 @@ def bolsa():
     return raiz
 
 
+# ---------- bichos da fazenda (0.9) ----------
+# Feitos na argila de personagens.py: formas que se fundem, poucos triangulos e normal exata.
+# Partes: body, head (olhos em `eyes`, orelhas earL/earR), quatro pernas legFL/legFR/legBL/legBR (ou legL/legR), tail,
+# wingL/wingR e bell. O jogo gira cada uma em volta do pivo (fazenda.js) e junta tudo num desenho so'.
+
+FRENTE_Y = -1.0  # de onde se olha para a cara
+
+
+def argila(nome, pecas, pivo=(0, 0, 0), pai=None):
+    """Junta pecas (V, N, C, F) numa malha com pivo; as normais exatas seguem em `nalvo` (ver lib.suaviza)."""
+    V, N, C, F = P.junta(pecas)
+    me = bpy.data.meshes.new(nome)
+    me.from_pydata((V - np.array(pivo, float)).tolist(), [], F.tolist())
+    me.update()
+    at = me.color_attributes.new('Col', 'FLOAT_COLOR', 'POINT')
+    lin = np.vectorize(lib._lin)(np.clip(C, 0, 1))
+    at.data.foreach_set('color', np.hstack([lin, np.ones((len(V), 1))]).astype(np.float32).ravel())
+    me.color_attributes.active_color = at
+    al = me.attributes.new('nalvo', 'FLOAT_VECTOR', 'POINT')
+    al.data.foreach_set('vector', N.astype(np.float32).ravel())
+    me.materials.append(bpy.data.materials['toon'])
+    o = bpy.data.objects.new(nome, me)
+    bpy.context.collection.objects.link(o)
+    o.location = Vector(pivo)
+    if pai:
+        o.parent = pai
+        o.location = Vector(pivo) - pai.matrix_world.translation
+    bpy.context.view_layer.update()
+    return o
+
+
+def disco(f, x, z, rx, rz, cor, topo=None, off=.004, n=12, giro=0.0, mole=None, raso=False):
+    """Botao oval deitado na superficie f, visto de frente em (x, z). topo: cor de cima (degrade'). mole: cor da borda (bochecha).
+    raso: so' a face, sem borda (brilho, narina)."""
+    a0, V, N, C = math.radians(giro), [], [], []
+    c0, c1 = P.cor(cor), P.cor(topo or cor)
+    niveis = ((0, off), (1, off)) if raso else ((0, off), (.55, off), (1.0, off * .3)) if mole else ((0, off), (.9, off), (1.0, -.004))
+    for k, (e, o) in enumerate(niveis):
+        for i in range(1 if k == 0 else n):
+            t = 2 * math.pi * i / n
+            u, v = e * rx * math.cos(t), e * rz * math.sin(t)
+            p, g = P.frente(f, x + u * math.cos(a0) - v * math.sin(a0), z + u * math.sin(a0) + v * math.cos(a0), o, FRENTE_Y)
+            V.append(p)
+            N.append(g)
+            C.append(P.cor(mole) if mole and k == 2 else c0 + (c1 - c0) * ((e * math.sin(t) + 1) / 2))
+    F = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n)]
+    for k in range(len(niveis) - 2):
+        a, b = 1 + k * n, 1 + (k + 1) * n
+        for i in range(n):
+            j = (i + 1) % n
+            F += [(a + i, b + i, b + j), (a + i, b + j, a + j)]
+    return np.array(V), np.array(N), np.array(C), np.array(F)
+
+
+def olhos(f, x, z, r, cilios=False, giro=8):
+    """Par de olhos escuros com brilho (e dois cilios). Vai na parte `eyes`: o jogo achata para piscar."""
+    ps = []
+    for s in (1, -1):
+        ps.append(disco(f, s * x, z, r, r * 1.28, '#7a4a35', '#2b201e', .004, 13, s * giro))
+        ps.append(disco(f, s * x + r * .28, z + r * .48, r * .36, r * .42, '#ffffff', None, .0065, 8, raso=True))
+        ps.append(disco(f, s * x - r * .30, z - r * .52, r * .17, r * .19, '#ffffff', None, .0065, 6, raso=True))
+        if cilios:
+            for a, d in ((38, 1.62), (64, 1.58)):
+                a = math.radians(a)
+                p0 = P.frente(f, s * (x + r * .85 * math.cos(a)), z + r * 1.12 * math.sin(a), .003, FRENTE_Y)[0]
+                p1 = P.frente(f, s * (x + r * d * math.cos(a)), z + r * d * 1.02 * math.sin(a), .008, FRENTE_Y)[0]
+                ps.append(P.tubo('#2b201e', [(*p0, r * .13), (*p1, r * .05)], 3, 2))
+    return ps
+
+
+def risinho(f, z, w, sobe, cor='#9c4a4a', r=.0055, x=0.0):
+    """Sorriso colado em f, com os cantos para cima."""
+    return P.tubo(cor, [(*P.frente(f, x + w * t, z + sobe * t * t, .001, FRENTE_Y)[0], r * (1 - .45 * t * t)) for t in np.linspace(-1, 1, 7)], 4, 6)
+
+
+def pata_casco(x, y, topo, r0, r1, pelo, casco, alto=.075, meia=None):
+    """Perna roliça com casco, mais larga em cima e com ombro redondo. Centrada em (x, y), do chao a topo."""
+    m = meia or pelo
+    h = topo - alto
+    an_ = [(0, 0, 0), (.0, r0 * .98, r0 * .98), (.016, r0 * 1.12, r0 * 1.12), (alto, r0 * 1.02, r0 * 1.02),
+           (alto + h * .55, r0 + (r1 - r0) * .30, r0 + (r1 - r0) * .30), (topo, r1, r1), (topo + r1 * .62, r1 * .72, r1 * .72), (topo + r1 * .85, 0, 0)]
+    return torno(an_, [casco, casco, casco, m, pelo, pelo, pelo], 9, T(x, y, 0))
+
+
+def raio_em(f, M, a):
+    """Do eixo Z de M ate' a superficie de f, no rumo a (rad; 0 = -Y)."""
+    lo, hi = 0.0, .45
+    for _ in range(24):
+        m = (lo + hi) / 2
+        lo, hi = (m, hi) if f(np.array([M @ Vector((m * math.sin(a), -m * math.cos(a), 0))])) < 0 else (lo, m)
+    return lo
+
+
+def cinta(f, M, meia, cor, n=16, alto=.013):
+    """Coleira que acompanha a forma f no plano XY de M."""
+    ps, V = [raio_em(f, M, 2 * math.pi * i / n) for i in range(n)], []
+    for dz, o in ((-meia, -.012), (-meia * .8, alto), (meia * .8, alto), (meia, -.012)):
+        V.append([M @ Vector(((q + o) * math.sin(2 * math.pi * i / n), -(q + o) * math.cos(2 * math.pi * i / n), dz)) for i, q in enumerate(ps)])
+    fs = [(k * n + i, k * n + (i + 1) % n, k * n + n + (i + 1) % n, k * n + n + i) for k in range(3) for i in range(n)]
+    return P.monta(np.array([v for q in V for v in q]), fs, [cor] * len(fs))
+
+
+def dobra(p, z0, k):
+    """Curva para a frente (-Y) tudo que passa da altura z0: k rad por metro."""
+    V, N, C, F = p
+    t = np.maximum(V[:, 2] - z0, 0)
+    a, sn, cs = t * k, np.sin(t * k), np.cos(t * k)
+    V2, N2 = V.copy(), N.copy()
+    V2[:, 1] = np.where(t > 0, -(1 - cs) / k + V[:, 1] * cs, V[:, 1])
+    V2[:, 2] = np.where(t > 0, z0 + sn / k + V[:, 1] * sn, V[:, 2])
+    N2[:, 1] = N[:, 1] * cs - N[:, 2] * sn
+    N2[:, 2] = N[:, 1] * sn + N[:, 2] * cs
+    return V2, N2, C, F
+
+
+def quadrupede(nome, corpo, cab, piv_cab, olho, pernas, rabo, piv_rabo, orelha, piv_orelha, sino=None, escala=1.0, y0=0.0):
+    """Monta um bicho de quatro patas. pernas: {nome: (pecas, pivo)} so' da esquerda (F e B); orelha da esquerda. y0: centraliza."""
+    M = Matrix.Scale(escala, 4) @ T(0, y0, 0)
+    lev = lambda ps: [P.move(p, M) for p in ps]
+    pv = lambda p: tuple(M @ Vector(p))
+    raiz = group(nome)
+    c = argila('body', lev(corpo), pv((0, .05, .34)), raiz)
+    h = argila('head', lev(cab), pv(piv_cab), c)
+    argila('eyes', lev(olho[0]), pv(olho[1]), h)
+    for s, l in ((1, 'L'), (-1, 'R')):
+        vira = (lambda ps: ps) if s > 0 else (lambda ps: [espelha(p) for p in ps])
+        argila('ear' + l, lev(vira(orelha)), pv((s * piv_orelha[0], *piv_orelha[1:])), h)
+        for k, (ps, p) in pernas.items():
+            argila('leg' + k + l, lev(vira(ps)), pv((s * p[0], *p[1:])), raiz)
+    argila('tail', lev(rabo), pv(piv_rabo), c)
+    if sino:
+        argila('bell', lev(sino[0]), pv(sino[1]), c)
+    return raiz
+
+
+def cabeca_boi(pelo, foc_c, f, foc, narina, tampa=None, rubor='#f4a79d'):
+    """Cara comum de vaca e boi: focinho largo, narinas, sorriso e bochechas."""
+    ps = [massa(pelo, f, 330, .013, .14, tampa and (lambda q: tampa(q) + .014), sim=not tampa), massa(foc_c, foc, 150, .010, .08, cresce(f, -.002), sim=True)]
+    ps += [disco(foc, s * .058, .800, .017, .013, narina, None, .003, 8, s * 24, raso=True) for s in (1, -1)]
+    ps.append(risinho(foc, .712, .052, .020))
+    return ps + [disco(funde(0, f, foc), s * .172, .822, .036, .025, rubor, None, .004, 9, 0, pelo) for s in (1, -1)]
+
+
+def orelha_boi(pts, fora, dentro):
+    """Orelha em folha, deitada para o lado. pts: (x, z, raio) da base a ponta."""
+    of = P.achata(gomo(curva([(x, -.340, z, r) for x, z, r in pts], 9)), -.34, 1.9)
+    od = P.achata(gomo(curva([(x + .012, 0, z - .004, r * .62) for x, z, r in pts[:3]], 7)), 0, 1)
+    return [massa(fora, of, 84, .010, .1), massa(dentro, recorta(.003, cresce(of, .008), lambda q: od(q * (1, 0, 1)), plano((0, 1, 0), -.345)), 34, .008, 0, of)]
+
+
+def rabo_boi(x, pelo, tufo, r=.018):
+    rf = gomo(curva([(0, .435, .660, r * 1.4), (x * .5, .490, .600, r * 1.1), (x, .508, .490, r), (x, .510, .400, r)], 8))
+    return [massa(pelo, rf, 56, .010, 0), massa(tufo, gomo(curva([(x, .510, .410, r), (x, .516, .355, r * 2.4), (x, .510, .285, .012)], 7)), 54, .010, .1)]
+
+
+def vaca():
+    """Malhada, com coleira e sininho."""
+    pelo, malha, rosa, casco = '#fff6e8', '#6d4f45', '#f8bdb2', '#5b4640'
+    corpo_f = funde(.12, campo((0, .070, .480), (.265, .335, .240)), campo((0, -.150, .520), (.228, .195, .210)), campo((0, .260, .500), (.238, .180, .225)),
+                    gomo([(0, -.17, .570, .165), (0, -.31, .725, .130)]))
+    f = funde(.09, campo((0, -.370, .900), (.222, .200, .198)), campo((0, -.430, .800), (.172, .165, .122)))
+    foc = funde(.02, campo((0, -.525, .770), (.146, .115, .094)), campo((0, -.505, .735), (.118, .108, .071)))
+    manchas = [((.25, .08, .60), (.13, .155, .13)), ((-.25, .22, .60), (.13, .145, .13)), ((-.17, -.07, .72), (.12, .11, .09)), ((.12, .40, .60), (.13, .12, .10))]
+    reg = funde(.02, *[campo(c, r) for c, r in manchas])
+    corpo = [massa(pelo, corpo_f, 370, .014, .18, lambda q: reg(q) + .012), massa(malha, recorta(.005, cresce(corpo_f, .012), reg), 190, .012, 0, corpo_f)]
+    corpo.append(massa('#f6aca6', campo((0, .19, .262), (.105, .105, .062)), 50, .010, .15, corpo_f))
+    # coleira em volta do pescoco e sininho
+    eixo = T(0, -.250, .655) @ G('X', 43)
+    corpo.append(cinta(corpo_f, eixo, .021, '#d9574f'))
+    lado = campo((.200, -.315, .990), (.115, .165, .125))
+    chifre = [massa('#f3dcae', gomo([(s * .105, -.360, 1.060, .034), (s * .138, -.372, 1.120, .026), (s * .142, -.390, 1.160, .012)]), 34, .010, 0) for s in (1, -1)]
+    franja = massa(pelo, funde(.024, campo((0, -.37, 1.082), (.082, .078, .040)), gomo([(0, -.42, 1.082, .044), (.008, -.500, 1.062, .038), (.014, -.545, 1.012, .018)]),
+                               gomo([(-.03, -.40, 1.080, .042), (-.064, -.475, 1.055, .034), (-.078, -.520, 1.006, .015)]), gomo([(.03, -.40, 1.080, .042), (.080, -.468, 1.050, .032), (.098, -.508, 1.002, .014)])), 84, .010, .22, f, alcance=.02)
+    cab = [massa(malha, recorta(.004, cresce(f, .009), lado), 56, .011, 0, f), *cabeca_boi(pelo, rosa, f, foc, '#c26f69', lado), *chifre, franja]
+    pernas = {'F': ([pata_casco(.150, -.165, .285, .060, .094, pelo, casco)], (.150, -.165, .310)), 'B': ([pata_casco(.156, .290, .285, .062, .100, pelo, casco)], (.156, .290, .310))}
+    q = eixo @ Vector((0, -raio_em(corpo_f, eixo, 0), 0))
+    x, y, z = q.x, q.y - .022, q.z - .008
+    sino = ([torno([(-.094, 0, 0), (-.094, .036, .036), (-.092, .050, .050), (-.080, .051, .051), (-.044, .037, .037), (-.018, .026, .026), (-.004, .010, .010), (.008, 0, 0)],
+                   ['#8a5a2c', '#e9b23c', '#ffd76a', '#ffcf5a', '#ffcf5a', '#ffe08a', '#e9b23c'], 9, T(x, y, z)),
+             massa('#a8702c', campo((x, y, z - .098), .016), 20, .008, 0)], (x, y, z))
+    return quadrupede('vaca', corpo, cab, (0, -.250, .780), (olhos(f, .100, .925, .038, True), (0, -.55, .925)), pernas, rabo_boi(.010, pelo, malha), (0, .425, .660),
+                      orelha_boi([(.170, .970, .038), (.250, .972, .058), (.335, .935, .038), (.372, .912, .014)], malha, '#f6b3aa'), (.185, -.345, .970), sino, 1.0, .05)
+
+
+def boi():
+    """Marrom, maior e mais largo, cupim macio e chifres curtinhos."""
+    pelo, claro, escuro, casco = '#b0713f', '#f0d5ac', '#7c4a2d', '#4a3830'
+    corpo_f = funde(.13, campo((0, .080, .490), (.285, .335, .250)), campo((0, -.130, .545), (.280, .220, .245)), campo((0, .260, .500), (.248, .180, .228)),
+                    campo((0, -.10, .750), (.120, .140, .070)), gomo([(0, -.17, .590, .195), (0, -.31, .725, .155)]))
+    f = funde(.09, campo((0, -.370, .895), (.236, .203, .198)), campo((0, -.440, .800), (.188, .168, .127)))
+    foc = funde(.02, campo((0, -.528, .770), (.163, .117, .099)), campo((0, -.508, .735), (.132, .110, .075)))
+    corpo = [massa(pelo, corpo_f, 480, .014, .18)]
+    corpo.append(massa(escuro, funde(.03, *[campo((0, y, z), (.064, .062, .050)) for y, z in ((-.285, .912), (-.205, .878), (-.125, .842), (-.045, .806))]), 90, .012, .25, corpo_f))
+    chifre = [massa('#f7e6c2', gomo(curva([(s * .130, -.355, 1.020, .048), (s * .215, -.360, 1.060, .042), (s * .262, -.375, 1.115, .031), (s * .262, -.388, 1.160, .013)], 8)), 70, .010, 0) for s in (1, -1)]
+    franja = massa(escuro, funde(.022, campo((0, -.36, 1.065), (.108, .092, .052)), *[gomo([(x * .5, -.42, 1.080, .048), (x, -.518, 1.045, .038), (x * 1.2, -.558, z, .013)]) for x, z in ((-.075, .985), (-.012, .965), (.062, .980))]), 150, .010, .28, f)
+    cab = [*cabeca_boi(pelo, claro, f, foc, '#8a5638', rubor='#e5906f'), *chifre, franja]
+    pernas = {'F': ([pata_casco(.168, -.150, .285, .068, .108, pelo, casco, meia=claro)], (.168, -.150, .310)), 'B': ([pata_casco(.164, .290, .285, .066, .106, pelo, casco, meia=claro)], (.164, .290, .310))}
+    return quadrupede('boi', corpo, cab, (0, -.250, .780), (olhos(f, .112, .918, .036), (0, -.55, .918)), pernas, rabo_boi(-.012, pelo, escuro, .020), (0, .425, .660),
+                      orelha_boi([(.190, .930, .040), (.270, .915, .056), (.350, .868, .038), (.382, .842, .014)], pelo, claro), (.205, -.345, .930), None, 1.15, .05)
+
+
+def porquinho():
+    """Rosa e redondo, quatro patinhas curtas, orelhas dobradas e rabo de mola."""
+    pelo, foci, casco = '#fbc3bd', '#f2949a', '#c96f7c'
+    corpo_f = funde(.09, campo((0, .060, .262), (.200, .222, .180)), campo((0, .150, .268), (.184, .140, .170)))
+    f = funde(.07, campo((0, -.190, .365), (.192, .168, .168)), campo((0, -.225, .305), (.172, .145, .116)))
+    foc = recorta(.018, campo((0, -.340, .330), (.080, .085, .060)), plano((0, -1, .10), .430))
+    cab = [massa(pelo, f, 420, .010, .14, sim=True), massa(foci, foc, 130, .008, .08, f, sim=True)]
+    cab += [disco(foc, s * .030, .336, .012, .019, '#b4535f', None, .003, 8, raso=True) for s in (1, -1)]
+    cab.append(risinho(f, .248, .040, .016, '#a84f58', .0050))
+    cab += [disco(f, s * .138, .318, .034, .024, '#f58f95', None, .004, 9, 0, pelo) for s in (1, -1)]
+    folha = P.achata(gomo(curva([(0, 0, -.020, .050), (0, 0, .040, .060), (0, 0, .100, .040), (0, 0, .150, .010)], 9)), 0, 2.8)
+    orelha = [P.move(dobra(massa(pelo, folha, 120, .009, .05), .045, 15.0), T(.118, -.165, .478) @ G('Z', 14) @ G('Y', 30) @ G('X', 6))]
+    t = np.linspace(0, 1, 16)
+    rabo = [P.tubo(foci, [(.028 * math.sin(a * 11.5), .268 + a * .085, .320 + .028 * math.cos(a * 11.5) + a * .02, .0150 - .006 * a) for a in t], 6, 17)]
+    pernas = {'F': ([pata_casco(.098, -.070, .130, .044, .066, pelo, casco, .040)], (.098, -.070, .145)), 'B': ([pata_casco(.102, .165, .130, .045, .070, pelo, casco, .040)], (.102, .165, .145))}
+    return quadrupede('porquinho', [massa(pelo, corpo_f, 430, .011, .18)], cab, (0, -.110, .320), (olhos(f, .088, .388, .030), (0, -.35, .388)), pernas, rabo, (0, .270, .330), orelha, (.115, -.165, .480), None, 1.10, .03)
+
+
+def galinha():
+    """Gordinha, crista e papada vermelhas, rabo em leque."""
+    pena, asa_c, bico, crista = '#fff4e0', '#f6dfb8', '#f5a63c', '#e2574f'
+    corpo_f = funde(.06, campo((0, .020, .190), (.130, .160, .118)), campo((0, .115, .245), (.085, .095, .090)), gomo([(0, -.070, .225, .088), (0, -.095, .310, .066)]))
+    leque = funde(.012, *[gomo([(x * .4, .135, .270, .040), (x, .205, z, .036), (x * 1.15, .222, z + .038, .014)]) for x, z in ((0, .385), (.045, .360), (-.045, .360), (.078, .315), (-.078, .315))])
+    corpo = [massa(pena, corpo_f, 220, .008, .15), massa(asa_c, leque, 130, .008, .25, corpo_f)]
+    f = funde(.04, campo((0, -.105, .390), (.086, .082, .082)), campo((0, -.100, .340), (.074, .072, .060)))
+    cab = [massa(pena, f, 150, .0065, .1, sim=True)]
+    cab.append(massa(crista, P.achata(funde(.006, gomo([(0, -.150, .462, .020), (0, -.050, .462, .020)]), campo((0, -.150, .482), .022), campo((0, -.106, .500), .027), campo((0, -.058, .486), .023)), 0, 1.0), 72, .006, .2, f))
+    cab.append(massa(bico, funde(.006, campo((0, -.188, .378), (.027, .036, .017)), gomo([(0, -.190, .376, .015), (0, -.222, .368, .006)])), 40, .006, .05, f))
+    cab.append(massa(crista, funde(.004, campo((.013, -.178, .335), (.014, .012, .023)), campo((-.013, -.178, .335), (.014, .012, .023))), 40, .005, .15, f))
+    cab += [disco(f, s * .062, .362, .015, .011, '#f59a94', None, .003, 8, 0, pena) for s in (1, -1)]
+    asa = massa(asa_c, P.achata(funde(.010, campo((.130, .010, .222), (.032, .085, .062)), gomo([(.128, .050, .205, .045), (.128, .118, .200, .018)]), gomo([(.130, .040, .178, .032), (.130, .092, .165, .014)])), 0, 1), 76, .007, .25)
+    pe = [torno([(.012, .009, .009), (.05, .010, .010), (.095, .013, .013), (.120, .010, .010)], bico, 6, T(.052, .010, 0))]
+    pe += [P.tubo(bico, [(.052, .010, .012, .011), (.052 + x, .010 + y, .007, .007)], 5, 2) for x, y in ((0, -.062), (.036, -.044), (-.036, -.044), (0, .034))]
+    raiz = group('galinha')
+    M = Matrix.Scale(1.06, 4) @ T(0, -.01, 0)
+    lev = lambda ps: [P.move(p, M) for p in ps]
+    pv = lambda p: tuple(M @ Vector(p))
+    c = argila('body', lev(corpo), pv((0, .02, .11)), raiz)
+    h = argila('head', lev(cab), pv((0, -.090, .285)), c)
+    argila('eyes', lev(olhos(f, .042, .402, .0165)), pv((0, -.18, .402)), h)
+    for s, l in ((1, 'L'), (-1, 'R')):
+        vira = (lambda p: p) if s > 0 else espelha
+        argila('wing' + l, lev([vira(asa)]), pv((s * .118, -.020, .255)), c)
+        argila('leg' + l, lev([vira(p) for p in pe]), pv((s * .052, .010, .110)), raiz)
+    return raiz
+
+
+FAZENDA = {'galinha': (galinha, 1200), 'vaca': (vaca, 2500), 'boi': (boi, 2500), 'porquinho': (porquinho, 2500)}
+
+
 # ---------- montagem ----------
 
 def modelos():
@@ -720,12 +1016,15 @@ def modelos():
         borboleta('borboleta', '#7a4a6e', '#ff9ec4', '#ffc46b', '#fffdf8'),
         borboleta('borboleta_azul', '#2f3f73', '#5ec3f2', '#8f9cf0', '#fff6c2', cauda=True),
         caranguejo(), joaninha(), besouro(), sapo(), caracol(), libelula(), vagalume(), abelha(),
-        pa(), rede(), vara(), boia(), bolsa()]
+        pa(), enxada(), rede(), vara(), boia(), bolsa(), *[f() for f, _ in FAZENDA.values()]]
 
 
 if __name__ == '__main__':
     reset()
-    todos = modelos()
+    so = os.environ.get('SO')  # conferencia rapida: SO=vaca,boi python bichos.py (sai em $SAIDA)
+    if so:
+        lib.OUT = os.environ['SAIDA']
+    todos = [globals()[n]() for n in so.split(',')] if so else modelos()
     for i, raiz in enumerate(todos):
         n = 0
         for o in raiz.children_recursive:
@@ -734,6 +1033,10 @@ if __name__ == '__main__':
                 n += len(o.data.loop_triangles)
         if i < 12 and n > 350:
             print(f'ATENCAO {raiz.name}: {n} triangulos, limite 350')
+        if raiz.name == 'hoe' and n > 1500:
+            print('ATENCAO hoe:', n)
+        if raiz.name in FAZENDA and n > FAZENDA[raiz.name][1]:
+            print(f'ATENCAO {raiz.name}: {n} triangulos, limite {FAZENDA[raiz.name][1]}')
         raiz.location.x = i * .8   # assets.js zera a posicao
     bpy.context.view_layer.update()
     export('bichos')
