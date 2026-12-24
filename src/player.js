@@ -92,6 +92,7 @@ export function createPlayer(ctx) {
       } else {
         // Vizinhos primeiro; as paredes por último, para nunca empurrar para dentro de uma.
         for (const n of ctx.npcs?.list ?? []) {
+          if (n.sala) continue; // está dentro de um prédio: a posição dele é a da sala
           const dx = p2.x - n.pos.x, dz = p2.z - n.pos.z, d = Math.hypot(dx, dz);
           if (d < NPC_GAP && d > 1e-4) { p2.x = n.pos.x + dx / d * NPC_GAP; p2.z = n.pos.z + dz / d * NPC_GAP; }
         }
