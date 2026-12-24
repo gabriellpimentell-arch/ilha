@@ -21,6 +21,8 @@ import { createShop } from './shop.js';
 import { createProgress } from './progress.js';
 import { createInterior } from './interior.js';
 import { createRooms } from './rooms.js';
+import { createDesert } from './deserto.js';
+import { createCombate } from './combate.js';
 import { createInteract } from './interact.js';
 import { createBag } from './bag.js';
 import { createFishing } from './fishing.js';
@@ -128,7 +130,7 @@ async function start() {
   };
   ctx.options = createOptions(ctx);
   ctx.device = createDevice(ctx);
-  graphics = createGraphics(ctx, () => [ctx.scene, ctx.home?.scene, ...(ctx.rooms?.list ?? []).map((r) => r.scene)].filter(Boolean));
+  graphics = createGraphics(ctx, () => [ctx.scene, ctx.home?.scene, ctx.deserto?.scene, ...(ctx.rooms?.list ?? []).map((r) => r.scene)].filter(Boolean));
   resize();
   ctx.device.on(resize);
 
@@ -153,6 +155,8 @@ async function start() {
   ctx.interior = ctx.home; // a sala em que o jogador está (ou esteve por último)
   ctx.bag = createBag(ctx);
   ctx.fishing = createFishing(ctx);
+  ctx.deserto = createDesert(ctx); // sala aberta do outro lado do portal
+  ctx.combate = createCombate(ctx);
   ctx.interact = createInteract(ctx);
 
   ctx.player.setTool(state.tool);
@@ -170,7 +174,7 @@ async function start() {
 
   // Prepara os shaders das salas já na carga, para a primeira entrada não engasgar.
   renderer.compile(ctx.home.scene, ctx.camera);
-  for (const r of ctx.rooms.list) renderer.compile(r.scene, ctx.camera);
+  for (const r of [...ctx.rooms.list, ctx.deserto]) renderer.compile(r.scene, ctx.camera);
   ctx.cam.snap();
   if (TEST) startTestMode();
 
@@ -253,8 +257,8 @@ function takeFlag() {
 /** Posição guardada no save: sempre do lado de fora. */
 function savedPos() {
   if (ctx.mode === 'fora') return { x: ctx.player.pos.x, z: ctx.player.pos.z };
-  const { door } = ctx.world.building(ctx.interior.id);
-  return { x: cellX(door.cx), z: cellZ(door.cz) };
+  const { cx, cz } = ctx.world.building(ctx.interior.id)?.door ?? ctx.world.spawn;
+  return { x: cellX(cx), z: cellZ(cz) };
 }
 
 // ---------- entrar, sair, voltar para casa ----------
@@ -272,23 +276,25 @@ async function transition(change) {
 }
 
 function setMode(mode, x, z, rot) {
-  const inside = mode === 'dentro';
+  const inside = mode === 'dentro', antes = ctx.mode === 'dentro' ? ctx.interior : null;
   ctx.mode = mode;
-  curveUniform.value = inside ? 0 : CURVE;
+  curveUniform.value = inside && !ctx.interior.aberto ? 0 : CURVE; // o deserto também é curvo
   (inside ? ctx.interior.scene : ctx.scene).add(ctx.player.group);
+  if (antes?.aberto && !inside) ctx.combate.sai();
+  if (inside && ctx.interior.aberto) { ctx.interior.entra(); ctx.combate.entra(); }
   ctx.player.teleport(x, z, rot);
   ctx.cam.snap();
 }
 
 const enterHouse = () => enter(ctx.home);
-/** Loja ou prefeitura: `type` é o tipo do prédio. */
-const enterRoom = (type) => enter(ctx.rooms.get(type));
+/** Loja, prefeitura ou portal: `type` é o tipo do prédio. */
+const enterRoom = (type) => enter(type === ctx.deserto.id ? ctx.deserto : ctx.rooms.get(type));
 
 async function enter(room) {
   if (ctx.mode === 'dentro' || ctx.switching || !room) return;
   const home = room === ctx.home; // só a porta da casa tem animação
   if (home) ctx.props.openDoor(true);
-  ctx.audio.play('door');
+  ctx.audio.play(room.aberto ? 'portal' : 'door');
   await transition(() => {
     const s = room.spawn;
     ctx.interior = room;
@@ -298,17 +304,19 @@ async function enter(room) {
   });
 }
 
-async function leaveHouse() {
+/** desmaio: ficou sem corações no deserto e acorda na frente do portal. */
+async function leaveHouse({ desmaio = false } = {}) {
   if (ctx.mode !== 'dentro' || ctx.switching) return;
-  const home = ctx.interior === ctx.home;
-  ctx.audio.play('door');
+  const home = ctx.interior === ctx.home, { id, aberto } = ctx.interior;
+  if (!desmaio) ctx.audio.play(aberto ? 'portal' : 'door');
   await transition(() => {
     if (home) ctx.props.openDoor(true);
     const p = savedPos();
     setMode('fora', p.x, p.z, 0);
-    ctx.events.emit('exit');
+    ctx.events.emit('exit', { onde: id });
   });
   if (home) ctx.props.openDoor(false);
+  if (desmaio) ctx.ui.toast('Que sono! Você acordou na vila, com tudo o que tinha.');
 }
 
 /** Botão "Voltar para casa": tira o jogador de qualquer aperto. */
@@ -328,6 +336,10 @@ async function goHome() {
 
 // ---------- teclado, mouse e toque ----------
 const keys = new Set();
+const mouse = new Set();             // botões apertados sobre o jogo: valem só no deserto
+const DEFENDE = ['KeyF', 'KeyK'];
+const noDeserto = () => running && stage === 'jogo' && ctx.combate.armado;
+const defesa = () => ctx.combate?.defender(noDeserto() && (mouse.has(2) || DEFENDE.some((k) => keys.has(k))));
 
 function bindInput() {
   window.addEventListener('keydown', (e) => {
@@ -341,10 +353,19 @@ function bindInput() {
     keys.add(e.code);
     if (e.code === 'KeyE' || e.code === 'Enter') ctx.interact.act();
     else if (e.code === 'Space') ctx.interact.useTool();
+    else if (DEFENDE.includes(e.code)) defesa();
   });
+  $('tela').addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || !noDeserto() || ctx.ui.isOpen) return;
+    mouse.add(e.button);
+    if (e.button === 0) ctx.interact.useTool();
+    else if (e.button === 2) defesa();
+  });
+  window.addEventListener('pointerup', (e) => { if (mouse.delete(e.button) && e.button === 2) defesa(); });
+  $('tela').addEventListener('contextmenu', (e) => { if (noDeserto()) e.preventDefault(); });
   bindPinch();
-  window.addEventListener('keyup', (e) => keys.delete(e.code));
-  const release = () => { keys.clear(); ctx.ui.releaseTouch(); };
+  window.addEventListener('keyup', (e) => { if (keys.delete(e.code) && DEFENDE.includes(e.code)) defesa(); });
+  const release = () => { keys.clear(); mouse.clear(); ctx.combate?.defender(false); ctx.ui.releaseTouch(); };
   window.addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   // O som só pode ligar depois de um gesto (em alguns celulares, só ao soltar o dedo).
@@ -395,7 +416,7 @@ function readInput() {
       z = touch.z;
       if (Math.hypot(x, z) > 0.92) input.run = true;
     }
-    input.use = keys.has('Space') || touch.use;
+    input.use = keys.has('Space') || mouse.has(0) || touch.use;
   }
   input.x = x;
   input.z = z;
@@ -405,14 +426,19 @@ function readInput() {
 function tick(dt) {
   if (stage !== 'jogo') { tickMenu(dt); return; }
   readInput();
-  ctx.player.update(dt);
+  const aberto = ctx.mode === 'dentro' && ctx.interior.aberto;
+  const jogo = aberto ? ctx.combate.tempo(dt) : dt; // no deserto, um golpe certeiro congela tudo por um instante
+  ctx.player.update(jogo);
   ctx.npcs.update(dt);          // sabe quando o jogador está dentro de casa
   if (ctx.mode === 'fora') {
     ctx.critters.update(dt);
     ctx.terrain.update(dt);
     updateProps(dt);
     ctx.grass.update(dt);
-  } else ctx.interior.update(dt); // depois do jogador: segura a pose no sofá e na cama
+  } else {
+    ctx.interior.update(jogo); // depois do jogador: segura a pose no sofá e na cama
+    if (aberto) ctx.combate.update(jogo);
+  }
   ctx.bag.update(dt);
   ctx.fishing.update(dt);
   ctx.systems.update(dt);
