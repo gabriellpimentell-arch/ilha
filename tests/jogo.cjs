@@ -522,9 +522,14 @@ const CENARIOS = {
       const pe = (nome) => {
         const l = p.rig.parts[nome], g = l.geometry.attributes.position;
         p.group.updateMatrixWorld(true);
-        let y = 9;
-        for (let i = 0; i < g.count; i++) y = Math.min(y, v.fromBufferAttribute(g, i).applyMatrix4(l.matrixWorld).y);
-        return [y - p.pos.y, v.set(0, -0.13, 0).applyMatrix4(l.matrixWorld).x];
+        let y = 9, qual = 0;
+        const xs = []; // a perna dobra na malha: o deslize é o do ponto da sola que toca o chão
+        for (let i = 0; i < g.count; i++) {
+          v.fromBufferAttribute(g, i).applyMatrix4(l.matrixWorld);
+          xs.push(v.x);
+          if (v.y < y) { y = v.y; qual = i; }
+        }
+        return [y - p.pos.y, xs, qual];
       };
       const passo = async () => { const x = p.pos.x, z = p.pos.z; await __passo(dt); return [(p.pos.x - x) / dt, (p.pos.z - z) / dt]; };
       for (const [nome, fx, ate] of [['anda', 0.91, 50], ['corre', 1, 70]]) {
@@ -535,10 +540,10 @@ const CENARIOS = {
           c.touch.x = fx;
           vel = (await passo())[0];
           if (i < 15) continue;
-          const L = pe('legL'), R = pe('legR'), k = L[0] < R[0] ? 'L' : 'R', [y, x] = k === 'L' ? L : R;
+          const L = pe('legL'), R = pe('legR'), k = L[0] < R[0] ? 'L' : 'R', [y, xs, qual] = k === 'L' ? L : R;
           min = Math.min(min, y); max = Math.max(max, y);
-          if (antes?.[0] === k && y < 0.015) { soma += (x - antes[1]) / dt; n++; }
-          antes = [k, x];
+          if (antes?.[0] === k && y < 0.015) { soma += Math.abs(xs[qual] - antes[1][qual]) / dt; n++; }
+          antes = [k, xs];
         }
         o[nome] = { vel, desliza: soma / n / vel, min, max };
         c.touch.x = 0;
@@ -563,7 +568,7 @@ const CENARIOS = {
     for (const [nome, vel] of [['anda', 1.91], ['corre', 3.9]]) {
       const m = r[nome];
       deve(Math.abs(m.vel - vel) < 0.15, `${nome} a ${m.vel}`);
-      deve(m.desliza < 0.42, `${nome}: o pé de apoio desliza ${Math.round(m.desliza * 100)}%`);
+      deve(m.desliza < 0.25, `${nome}: o pé de apoio desliza ${Math.round(m.desliza * 100)}%`);
       deve(m.min > -0.03 && m.max < 0.09, `${nome}: sola entre ${m.min} e ${m.max}`);
       deve(m.para < 0.5, `${nome}: leva ${m.para} s para parar`);
     }
