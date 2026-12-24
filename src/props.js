@@ -19,7 +19,7 @@ const SHADOW_CELL = 0.04; // m: a malha da sombra junta os pontos mais próximos
 // Versões leves: além de `d` m da câmera, pontos a menos de `cell` m (uns 2 pontos da tela) viram um só. Construções usam
 // todos os degraus; peças repetidas, o primeiro e o último (cada degrau é mais um desenho). O último só existe na vista de
 // edição, onde 1 ponto da tela passa de 5 cm; é feito na primeira vez que precisa.
-const LIGHT = [{ d: 20, cell: 0.04 }, { d: 28, cell: 0.07 }, { d: 44, cell: 0.14 }], ALTO = LIGHT.length, SLACK = 0.6; // folga na troca, para não ficar indo e voltando
+const LIGHT = [{ d: 19, cell: 0.04 }, { d: 26, cell: 0.07 }, { d: 44, cell: 0.14 }], ALTO = LIGHT.length, SLACK = 0.6; // folga na troca, para não ficar indo e voltando
 const FLOWERS = ['flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
 // Fruta pendurada em cada copa e onde ela fica: [direção em volta do tronco (0 = frente), altura 0..1 da copa] ou [x, y, z] exato.
 // O último número é quanto ela sai da copa (m). A copa repete o desenho nos quatro lados e só pinta os que a câmera vê.
