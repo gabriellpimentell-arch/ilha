@@ -135,6 +135,7 @@ export function createGraphics(ctx, cenas) {
   function set(novo) {
     nivel = novo;
     teto = Infinity;
+    zera();
     const g = atual();
     sizes();
     for (const cena of cenas()) {
@@ -150,15 +151,26 @@ export function createGraphics(ctx, cenas) {
     else if (ctx.grass) ctx.grass.quality = GRAMA[g.grama];
   }
 
-  /** Aparelho lento (só no Automático): rareia o gramado aos poucos, depois baixa a resolução. */
-  let lento = 0;
+  /**
+   * Aparelho lento (só no Automático): mede janelas de 1,5 s e alivia um passo por vez, do que menos se nota ao que mais se nota.
+   * Se os dois primeiros passos não ajudarem em nada, quem limita é o aparelho (economia de bateria a 30 quadros, por exemplo): devolve o visual.
+   */
+  let t = 0, n = 0, passo = 0, inicio = 0, dados = 0, parado = false;
+  const zera = () => { t = n = passo = inicio = dados = 0; parado = false; };
+  const resolucao = (r) => () => { if (ctx.renderer.getPixelRatio() <= r) return false; teto = r; sizes(); return true; };
+  const relva = (q) => () => { if (!ctx.grass || ctx.grass.quality <= q) return false; ctx.grass.quality = q; return true; }; // leva o piso junto
+  const PASSOS = [resolucao(1.25), resolucao(1), relva(0.75), relva(0.5), () => { ctx.renderer.shadowMap.autoUpdate = false; return true; }, resolucao(0.8), relva(0.3)];
   function ease(real) {
-    if (nivel !== 'auto' || real > 0.25) return; // engasgo isolado ou aba que voltou
-    lento = Math.max(0, lento + (real > 1 / 28 ? real : -real * 0.5));
-    if (lento < 3) return;
-    lento = 0;
-    if (ctx.grass.quality > 0.3) ctx.grass.quality -= 0.25;
-    else if (ctx.renderer.getPixelRatio() > 1) { teto = 1; sizes(); } // continua baixo ao girar a tela
+    if (nivel !== 'auto' || parado || real > 0.6) return; // aba que voltou
+    t += real;
+    n++;
+    if (t < 1.5) return;
+    const media = t / n;
+    t = n = 0;
+    if (media < 1 / 42) return;
+    if (dados === 2 && media > inicio * 0.95) { set('auto'); parado = true; return; }
+    if (!dados) inicio = media;
+    while (passo < PASSOS.length) if (PASSOS[passo++]()) { dados++; break; }
   }
 
   return {
