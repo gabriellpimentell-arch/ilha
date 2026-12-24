@@ -12,18 +12,35 @@ const POP = 0.32, SHAKE = 0.6;
 const FAR = 24, FAR_B = 38, SOUTH = 15, STEP = 0.8;
 const MARGIN = 3.5; // m de folga em volta da tela: sombras que entram, copas altas e o passo entre varreduras
 const FLOWERS = ['flower_red', 'flower_yellow', 'flower_blue', 'flower_pink', 'flower_white', 'flower_purple'];
+// Fruta pendurada em cada copa e onde ela fica: [direção em volta do tronco (0 = sul), altura 0..1 da copa] ou [x, y, z] exato.
+// O último número é quanto ela sai da copa (m).
+const FRUITS = {
+  tree: ['fruit', [[-0.8, 0.56], [0.75, 0.52], [0.05, 0.68]]],
+  tree_orange: ['fruit_orange', [[-0.75, 0.56], [0.7, 0.52], [0, 0.68]]],
+  tree_pear: ['fruit_pear', [[-0.6, 0.44], [0.65, 0.52], [-0.05, 0.64]]],
+  tree_cherry: ['fruit_cherry', [[-0.8, 0.7], [0.75, 0.72], [0, 0.76]], 0.11],
+  tree_peach: ['fruit_peach', [[-1.1, 0.64], [0.95, 0.62], [0, 0.66]]],
+  tree_banana: ['fruit_banana', [[-0.17, 1.2, 0.3], [0.17, 1.13, 0.33], [-0.01, 0.95, 0.37]]],
+};
+const isTree = (model) => model in FRUITS;
 const SWAY = new Set(['tree', 'sapling', 'sprout', 'bush', 'palm', 'pine', ...FLOWERS]);
 const NATURAL = new Set(['sapling', 'sprout', 'bush', 'rock', 'shell', 'palm', 'pine', ...FLOWERS]);
 const JITTER = new Set(['sapling', 'sprout', 'shell', ...FLOWERS]);      // saem um pouco do centro da célula
-const NO_SHADOW = new Set(['sprout', 'shell', 'fruit', 'fence', 'fence_white', 'sign', 'flowerpot', 'mailbox', 'crate', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
+const NO_SHADOW = new Set(['sprout', 'shell', ...Object.values(FRUITS).map(([f]) => f), 'fence', 'fence_white', 'sign', 'flowerpot', 'mailbox', 'crate', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
 // Desenhos alternativos do mesmo tipo (escolhidos pela célula) e quanto a cor varia de planta para planta.
 const LOOKS = { tree: ['tree', 'tree_b'], bush: ['bush', 'bush_b'], rock: ['rock', 'rock_b', 'rock_c'] };
+const LEAFY = new Set(['tree', 'bush', 'pine']); // folhas soltas sobre um volume cheio
 const TINT = { tree: 1, sapling: 0.7, bush: 0.8, pine: 0.8, palm: 0.6, rock: 0.25 };
-const LEAF = { tree: '#7cc65a', palm: '#7cc65a', pine: '#5aa866' };
+const LEAF = { palm: '#7cc65a', pine: '#5aa866', tree: '#7cc65a', tree_orange: '#4f9c4a', tree_pear: '#a5cf62', tree_cherry: '#ffb3cb', tree_peach: '#b5d45e', tree_banana: '#8fd05e' };
+/** Família do desenho: tree_b e tree_orange são 'tree', rock_c é 'rock'. */
+const kin = (name) => (name.startsWith('tree') ? 'tree' : name.replace(/_[bc]$/, ''));
 
 /** Modelo a desenhar conforme tipo e estágio. */
 function modelOf(o) {
-  if (o.type === 'tree') return ['sprout', 'sapling', 'tree'][clamp(o.stage ?? 2, 0, 2)];
+  if (o.type === 'tree') {
+    const adult = `tree_${o.fruta}`;
+    return ['sprout', 'sapling', isTree(adult) ? adult : 'tree'][clamp(o.stage ?? 2, 0, 2)]; // sem fruta marcada: macieira
+  }
   if (o.type.startsWith('flower_')) return (o.stage ?? 1) < 1 ? 'sprout' : o.type;
   return o.type;
 }
@@ -70,8 +87,8 @@ export function createProps(ctx) {
       { float ph = instanceMatrix[3].x * 1.3 + instanceMatrix[3].z * 0.9;
         float gust = 0.7 + 0.6 * sin(uTime * 0.55 + instanceMatrix[3].x * 0.4 + instanceMatrix[3].z * 0.25);
         float k = (0.014 * max(transformed.y, 0.0) + 0.045 * clamp(transformed.y - 0.04, 0.0, 0.4)) * gust;
-        // cada folha treme um pouco (só o verde: tronco e pétala não)
-        float leaf = step(color.r, color.g) * 0.013 * smoothstep(0.15, 0.6, transformed.y) * gust;
+        // cada folha treme um pouco (o verde e a copa rosa; tronco não)
+        float leaf = max(step(color.r, color.g), step(color.g * 1.02, color.b)) * 0.013 * smoothstep(0.15, 0.6, transformed.y) * gust;
         transformed += leaf * vec3(sin(uTime * 3.4 + position.y * 17.0 + position.x * 11.0), sin(uTime * 4.1 + position.x * 19.0 + position.z * 13.0),
           sin(uTime * 3.0 + position.z * 15.0));
         transformed.x += k * sin(uTime * 1.5 + ph);
@@ -116,6 +133,22 @@ export function createProps(ctx) {
     for (let i = 0; i < idx.length; i += 3) {
       a.fromBufferAttribute(p, idx[i]); b.fromBufferAttribute(p, idx[i + 1]).sub(a); c.fromBufferAttribute(p, idx[i + 2]).sub(a);
       (b.cross(c).length() > 0.03 ? big : tiny).push(idx[i], idx[i + 1], idx[i + 2]);
+    }
+    geo.index.array.set([...big, ...tiny]);
+    geo.userData.sombra = big.length;
+  }
+  /** Plantas de folha solta: tronco e volumes primeiro no índice, depois um terço das folhas; a sombra desenha só isso. */
+  function volumeFirst(geo) {
+    if (geo.userData.sombra) return;
+    const idx = geo.index.array, root = Int32Array.from({ length: geo.attributes.position.count }, (_, i) => i), size = new Map();
+    const find = (i) => { while (root[i] !== i) i = root[i] = root[root[i]]; return i; };
+    for (let i = 0; i < idx.length; i += 3) { root[find(idx[i])] = find(idx[i + 1]); root[find(idx[i + 1])] = find(idx[i + 2]); }
+    for (let i = 0; i < idx.length; i += 3) { const k = find(idx[i]); size.set(k, (size.get(k) ?? 0) + 1); }
+    const big = [], tiny = [], leaves = new Map();
+    for (let i = 0; i < idx.length; i += 3) {
+      const k = find(idx[i]);
+      if (!leaves.has(k)) leaves.set(k, leaves.size);
+      (size.get(k) > 20 || leaves.get(k) % 3 === 0 ? big : tiny).push(idx[i], idx[i + 1], idx[i + 2]);
     }
     geo.index.array.set([...big, ...tiny]);
     geo.userData.sombra = big.length;
@@ -168,6 +201,7 @@ export function createProps(ctx) {
     m.visible = false;
     m.name = b.name;
     if (b.tint) m.setColorAt(0, hue.set('#ffffff'));
+    shadowBig(m);
     group.add(m);
     return m;
   }
@@ -176,10 +210,11 @@ export function createProps(ctx) {
     if (!b) {
       const lamp = name === 'lamp';
       b = {
-        name, geo: lamp ? litGeo(name) : assets.geo(name), mat: lamp ? glow : SWAY.has(name.replace(/_[bc]$/, '')) ? leafy : still, tint: 0,
-        shadow: !NO_SHADOW.has(name), receive: name !== 'fruit', recs: [], cap: 16, mesh: null, // recs: só os visíveis
+        name, geo: lamp ? litGeo(name) : assets.geo(name), mat: lamp ? glow : SWAY.has(kin(name)) ? leafy : still, tint: 0,
+        shadow: !NO_SHADOW.has(name), receive: !name.startsWith('fruit'), recs: [], cap: 16, mesh: null, // recs: só os visíveis
       };
-      b.tint = TINT[name.replace(/_[bc]$/, '')] ?? 0;
+      b.tint = (name === 'tree_cherry' ? 0.45 : TINT[kin(name)]) ?? 0;
+      if (LEAFY.has(kin(name)) && name !== 'tree_banana') volumeFirst(b.geo);
       b.mesh = newMesh(b, b.cap);
       batches.set(name, b);
     }
@@ -205,22 +240,20 @@ export function createProps(ctx) {
   }
 
   // ---------- frutas: posição na copa achada por raio contra o próprio modelo ----------
-  const fruitSpots = {};
-  let fruitCenter = null;
-  function findFruitSpots(look) {
-    const tree = assets.geo(look), fruit = assets.geo('fruit');
+  const fruitSpots = {}; // desenho da árvore → três pontos, já descontado o centro da fruta
+  function findFruitSpots(look, model) {
+    const [id, wanted, out = 0.045] = FRUITS[model], tree = assets.geo(look), fruit = assets.geo(id);
     tree.computeBoundingBox();
     fruit.computeBoundingBox();
-    fruitCenter = fruit.boundingBox.getCenter(new THREE.Vector3());
-    const top = tree.boundingBox.max.y;
+    const center = fruit.boundingBox.getCenter(new THREE.Vector3()), top = tree.boundingBox.max.y;
     const mesh = new THREE.Mesh(tree, leafy), ray = new THREE.Raycaster();
-    fruitSpots[look] = [[-0.8, 0.56], [0.75, 0.52], [0.05, 0.68]].map(([a, f]) => {
-      const dir = new THREE.Vector3(Math.sin(a), 0, Math.cos(a));
-      const from = dir.clone().multiplyScalar(6);
-      from.y = top * f;
+    fruitSpots[look] = wanted.map((w) => {
+      if (w.length === 3) return new THREE.Vector3(...w).sub(center);
+      const dir = new THREE.Vector3(Math.sin(w[0]), 0, Math.cos(w[0])), from = dir.clone().multiplyScalar(6);
+      from.y = top * w[1];
       ray.set(from, dir.clone().negate());
       const hit = ray.intersectObject(mesh, false)[0];
-      return hit ? hit.point.clone().addScaledVector(dir, 0.03) : new THREE.Vector3(dir.x * 0.5, top * f, dir.z * 0.5);
+      return (hit ? hit.point.clone().addScaledVector(dir, out) : new THREE.Vector3(dir.x * 0.5, from.y, dir.z * 0.5)).sub(center);
     });
     tree.boundingSphere = null;
   }
@@ -232,14 +265,14 @@ export function createProps(ctx) {
   const doors = new Set();     // { obj, node, base, sign, goal }
 
   const mat = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3(), eul = new THREE.Euler();
-  const fruitPos = new THREE.Vector3(), fruitMat = new THREE.Matrix4();
+  const fruitMat = new THREE.Matrix4();
 
   function place(r) {
     const o = r.obj, def = r.def, natural = NATURAL.has(r.model), j = JITTER.has(r.model) ? 0.14 : 0;
     r.x = cellX(o.cx) + (def ? (def.w - 1) / 2 : 0) + (hash(o.cx, o.cz, 21) - 0.5) * 2 * j;
     r.z = cellZ(o.cz) + (def ? (def.d - 1) / 2 : 0) + (hash(o.cx, o.cz, 22) - 0.5) * 2 * j;
     r.y = world.topY(o.cx, o.cz);
-    if (r.model === 'tree') {
+    if (isTree(r.model)) {
       r.yaw = (hash(o.cx, o.cz, 23) - 0.5) * 0.9; // gira pouco: as frutas ficam viradas para a câmera
       r.size = 0.9 + hash(o.cx, o.cz, 24) * 0.22;
     } else if (natural) {
@@ -289,26 +322,28 @@ export function createProps(ctx) {
   let fruitDirty = false;
   function writeFruits() {
     fruitDirty = false;
-    let need = 0;
-    for (const r of recs.values()) if (r.model === 'tree' && r.vis) need += clamp(r.obj.fruit || 0, 0, 3);
-    if (!need && !batches.has('fruit')) return;
-    const b = getBatch('fruit');
-    reserve(b, need);
-    let i = 0;
+    const count = {}; // fruta → quantas à vista
+    for (const r of recs.values()) if (isTree(r.model) && r.vis) count[FRUITS[r.model][0]] = (count[FRUITS[r.model][0]] ?? 0) + clamp(r.obj.fruit || 0, 0, 3);
+    for (const [id] of Object.values(FRUITS)) {
+      if (!count[id] && !batches.has(id)) continue;
+      reserve(getBatch(id), count[id] ?? 0);
+      count[id] = 0;
+    }
     for (const r of recs.values()) {
-      if (r.model !== 'tree' || !r.vis) continue;
-      const n = clamp(r.obj.fruit || 0, 0, 3);
+      const n = isTree(r.model) && r.vis ? clamp(r.obj.fruit || 0, 0, 3) : 0;
       if (!n) continue;
-      if (!fruitSpots[r.batch.name]) findFruitSpots(r.batch.name);
+      const id = FRUITS[r.model][0], { mesh } = getBatch(id);
+      if (!fruitSpots[r.batch.name]) findFruitSpots(r.batch.name, r.model);
       compose(r);
       for (let k = 0; k < n; k++) {
-        fruitPos.copy(fruitSpots[r.batch.name][k]).sub(fruitCenter);
-        fruitMat.makeTranslation(fruitPos.x, fruitPos.y, fruitPos.z).premultiply(mat);
-        b.mesh.setMatrixAt(i++, fruitMat);
+        const p = fruitSpots[r.batch.name][k];
+        mesh.setMatrixAt(count[id]++, fruitMat.makeTranslation(p.x, p.y, p.z).premultiply(mat));
       }
     }
-    setCount(b, i);
-    b.mesh.instanceMatrix.needsUpdate = true;
+    for (const id in count) {
+      setCount(getBatch(id), count[id]);
+      getBatch(id).mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 
   // ---------- quem está perto ----------
@@ -354,7 +389,7 @@ export function createProps(ctx) {
       const on = near(r);
       if (on === r.vis) continue;
       show(r, on);
-      if (r.model === 'tree') fruitDirty = true;
+      if (isTree(r.model)) fruitDirty = true;
       if (r.halo) lit = true;
     }
     if (lit) writeHalos();
@@ -429,7 +464,7 @@ export function createProps(ctx) {
     recs.set(obj.id, r);
     if (pop) active.add(r);
     if (r.halo) writeHalos();
-    if (r.model === 'tree') fruitDirty = true;
+    if (isTree(r.model)) fruitDirty = true;
   }
   function remove(obj) {
     const r = recs.get(obj.id);
@@ -439,7 +474,7 @@ export function createProps(ctx) {
     recs.delete(obj.id);
     active.delete(r);
     if (lit) writeHalos();
-    if (r.model === 'tree') fruitDirty = true;
+    if (isTree(r.model)) fruitDirty = true;
   }
 
   // ---------- halo falso no chão (sem PointLight) ----------
@@ -518,7 +553,7 @@ export function createProps(ctx) {
       r.y = y;
       write(r);
       if (r.halo) writeHalos();
-      if (r.model === 'tree') fruitDirty = true;
+      if (isTree(r.model)) fruitDirty = true;
     }
   });
 
@@ -576,7 +611,7 @@ export function createProps(ctx) {
         r.pop = Math.max(0, r.pop - dt);
         r.shake = Math.max(0, r.shake - dt);
         write(r);
-        if (r.model === 'tree') fruitDirty = true;
+        if (isTree(r.model)) fruitDirty = true;
         if (!r.pop && !r.shake) active.delete(r);
       }
       if (fruitDirty) writeFruits();

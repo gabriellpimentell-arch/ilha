@@ -79,6 +79,152 @@ def fruta():
                            9, top='#f0644c'), m.obj()])
 
 
+# ---------- pomar ----------
+def copa_frutifera(nome, lobos, folhas, cores, semente, pecas, comp=.24, larg=.085, k=.88, flores=0, petala=('#ffffff', '#ffffff'), rf=.055, miolo=('#f2a52c', '#ffe38a')):
+    """Copa como a da macieira, com florzinhas pousadas na metade de cima e de frente para a camera."""
+    m = Malha(semente).copa(lobos, folhas, comp, larg, cores)
+    r = m.r
+    pontos = []
+    while len(pontos) < flores:
+        l = lobos[r.randrange(len(lobos))]
+        c, q = Vector(l[:3]), Vector(l[3:])
+        u = Vector((r.uniform(-1, 1), r.uniform(-1, .45), r.uniform(-.25, 1))).normalized()
+        p = c + Vector((u.x * q.x, u.y * q.y, u.z * q.z)) * 1.1
+        if any(sum(((p[a] - o[a]) / o[a + 3]) ** 2 for a in range(3)) < 1.15 for o in lobos if o is not l) or any((p - o).length < .2 for o in pontos):
+            continue
+        pontos.append(p)
+        m.flor(p, u + Vector((0, -.35, .35)), 5, rf * 1.15, rf * .52, *petala, 18, -22, miolo, rf * .32, .014, giro=p.x * 9)
+    modelo(nome, [*pecas, *miolos(lobos, cores[0], cores[1], k, 2), m.obj()])
+
+
+def folha_bananeira(m, base, giro, comp, larg, sobe, cai, claro=0.0, passos=11):
+    """Folha enorme: nervura clara arqueada e gomos soltos dos dois lados, com a beira rasgada."""
+    g = math.radians(giro)
+    rad = Vector((math.cos(g), math.sin(g), 0))
+    lado = UP.cross(rad)
+    p, ps, ds = Vector(base), [Vector(base)], []
+    for i in range(passos + 2):  # dois passos de cabo
+        e = math.radians(sobe - cai * ((i + .5) / (passos + 2)) ** 1.35)
+        d = rad * math.cos(e) + UP * math.sin(e)
+        p = p + d * comp / (passos + 2)
+        ps.append(p)
+        ds.append(d)
+    m.tubo([ps[round(k * (passos + 2))] for k in (0, .16, .4, .7, 1)], (.034, .026, .018, .011, .003), '#a9c45a', '#e3f2a0', 5)
+    a, b, c = rgb('#2c7f3a'), rgb('#5cb548'), rgb('#c0e874')
+    for i in range(passos):
+        t, k = (i + .5) / passos, i + 2
+        w0, w1 = (larg * min(1, .42 + 2.6 * q) * max(0.0, 1 - max(0, (q - .55) / .45) ** 2.2) ** .5 for q in (i / passos, (i + 1) / passos))
+        d = ds[k]
+        nor = (UP - d * UP.dot(d)).normalized()
+        for s in (-1, 1):
+            q = m.r.uniform(.9, 1.06)
+            fora = lambda w, f: lado * s * w * f - nor * w * (.06 * f + .4 * f * f) + nor * .02
+            vs = [ps[k] + nor * .012, ps[k + 1] + nor * .012,
+                  ps[k] + fora(w0, .6) + d * w0 * .1, ps[k + 1] + fora(w1, .6) + d * w1 * .1,
+                  ps[k] + fora(w0 * q, 1) + d * w0 * (.24 if i % 3 == 0 else .17), ps[k + 1] + fora(w1 * q, 1) + d * w1 * (.08 if i % 3 == 2 else .17)]
+            tomzinho = claro + (.09 if i % 2 else -.06) + m.r.uniform(-.05, .05)
+            f0 = mistura(a, b, .75 + tomzinho * 2)
+            f1 = mistura(b, c, .15 + .4 * t + tomzinho)
+            f2 = mistura(b, c, .4 + .45 * t + tomzinho)
+            luz = (UP * .85 + rad * .3 + lado * s * .3).normalized()
+            m.add(vs, [(0, 2, 3, 1), (2, 4, 5, 3)] if s < 0 else [(0, 1, 3, 2), (2, 3, 5, 4)], [tom(f0, .8), tom(f0, .86), f1, tom(f1, 1.05), f2, tom(f2, .92)], [luz] * 6)
+
+
+def pomar():
+    """Arvores de fruta: cada copa se reconhece de longe."""
+    # laranjeira: bola escura e cheia, tronco curto, florzinhas brancas
+    lobos = [(0, 0, 1.5, .66, .64, .6)] + [(.42 * math.cos(g), .42 * math.sin(g), z, .37, .37, .35) for g, z in ((.2, 1.36), (1.45, 1.5), (2.75, 1.4), (3.95, 1.3), (5.25, 1.34))] + [
+        (-.17, -.1, 1.88, .36, .35, .29), (.2, .06, 1.86, .36, .36, .29)]
+    copa_frutifera('tree_orange', lobos, 1060, ('#17512f', '#2a8040', '#79c256'), 61,
+                   [tronco(1.05, .19, .12, (.02, 0), galhos=((.62, 200, .45, 50, .05), (.68, 340, .45, 50, .05)))], .23, .085, flores=11, petala=('#f1ead8', '#ffffff'), rf=.062)
+    # pereira: alta e estreita, em chama
+    lobos = [(0, 0, 1.22, .43, .42, .34), (-.12, -.08, 1.58, .42, .4, .36), (.13, .05, 1.66, .41, .4, .36), (.02, -.1, 2.0, .4, .38, .36), (-.06, .06, 2.32, .34, .33, .34),
+             (.05, -.02, 2.64, .26, .26, .32), (.01, 0, 2.95, .15, .15, .26)]
+    copa_frutifera('tree_pear', lobos, 1100, ('#3c7a3e', '#6fae4c', '#c3e37c'), 62,
+                   [tronco(1.15, .165, .1, (.02, 0), cor='#7a6250', cor2='#b79e80', galhos=((.7, 190, .35, 62, .045), (.78, 350, .35, 62, .045)))], .22, .076)
+    # cerejeira: nuvem larga cor-de-rosa sobre galhos escuros
+    lobos = [(0, .04, 1.86, .56, .52, .38), (-.62, -.05, 1.6, .43, .41, .29), (.64, .0, 1.66, .43, .41, .3), (-.3, .42, 1.72, .42, .36, .3), (.34, .42, 1.78, .42, .36, .3),
+             (-.22, -.42, 1.62, .4, .36, .28), (.3, -.4, 1.7, .4, .35, .28), (-.08, -.04, 2.16, .4, .38, .27)]
+    copa_frutifera('tree_cherry', lobos, 1290, ('#cf5b8c', '#f695b9', '#ffd6e4'), 63,
+                   [tronco(1.45, .185, .1, (.05, 0), cor='#5b3d33', cor2='#96705c', raizes=4,
+                           galhos=((.72, 185, .85, 42, .065), (.8, 352, .85, 42, .065), (.9, 250, .7, 48, .05), (.95, 100, .6, 48, .05), (.88, 300, .7, 50, .045)))],
+                   .165, .074, flores=9, petala=('#ff9dbd', '#fffafb'), rf=.075, miolo=('#d9487a', '#ffd97a'))
+    # pessegueiro: baixo e aberto, almofadas de folhas na ponta dos galhos, flores rosa
+    lobos = [(-.66, -.12, 1.12, .38, .36, .25), (.68, -.08, 1.18, .38, .36, .25), (-.38, .46, 1.26, .38, .34, .25), (.4, .48, 1.3, .38, .34, .25), (.02, -.5, 1.1, .4, .33, .24), (.0, .06, 1.5, .4, .38, .26)]
+    p = tronco(.55, .19, .135, raizes=4, cor='#8a5a44', cor2='#c0906c', galhos=(
+        (.42, 186, .78, 40, .075), (.42, 356, .8, 42, .075), (.46, 128, .8, 48, .065), (.46, 52, .8, 48, .065), (.42, 270, .68, 38, .065), (.5, 85, .8, 78, .06)))
+    copa_frutifera('tree_peach', lobos, 820, ('#4a8034', '#8aba47', '#d5ea7c'), 64, [p], .25, .062, flores=14, petala=('#ff7fa6', '#ffd3df'), rf=.07, miolo=('#c93f6c', '#ffe08a'))
+    # bananeira: folhas enormes em leque, pseudocaule em camadas, umbigo roxo e dois filhotes
+    m = Malha(65)
+    pe = [torno('#8aa648', [(.175, 0), (.15, .12), (.13, .5), (.112, 1.0), (.09, 1.4), (.05, 1.52)], 9, top='#d3df85'), torno('#7d6a3c', [(.2, 0), (.165, .1), (.15, .3), (.143, .3)], 9, tampa=False, top='#a99550')]
+    for z, g, c in ((.02, 40, .75), (.02, 160, .8), (.03, 285, .72), (.35, 100, .7), (.4, 230, .72), (.42, 345, .7)):  # bainhas que abracam o caule
+        q = math.radians(g)
+        u, v = Vector((math.cos(q), math.sin(q), 0)), Vector((-math.sin(q), math.cos(q), 0))
+        ps = [u * (.158 - .03 * t - .035 * (z > .3) + (.03 if t == 1 else 0)) + UP * (z + c * t) for t in (0, .35, .7, 1)]
+        m.fita(ps, (.095, .09, .065, .006), v, [rgb(x) for x in ('#7f8f42', '#a3b858', '#c2cf74', '#b59a55')], u, .4)
+    topo = (0, 0, 1.42)
+    for i, (g, c, l, s, q) in enumerate(((90, 1.3, .31, 64, 92), (32, 1.38, .32, 50, 104), (148, 1.38, .32, 52, 104), (-8, 1.32, .31, 34, 98), (188, 1.32, .31, 36, 98), (62, 1.15, .27, 80, 74), (122, 1.15, .27, 78, 78),
+                                         (-42, 1.15, .27, 24, 96), (222, 1.15, .27, 26, 96), (-75, .7, .15, 84, 50))):
+        folha_bananeira(m, topo, g, c, l, s, q, .1 * (i % 3) - .05)
+    m.tubo([(0, -.03, 1.34), (0, -.17, 1.42), (0, -.28, 1.36), (0, -.31, 1.18), (0, -.31, .93)], (.035, .034, .03, .026, .02), '#8aa648', '#b9c96c', 6)
+    for x, y, e, g0 in ((.36, .12, .5, 20), (-.34, -.16, .38, 200)):  # filhotes
+        m.tubo([(x, y, 0), (x, y, .3 * e), (x, y, .75 * e)], (.07 * e + .02, .055, .035), '#8aa648', '#c9d97c', 6)
+        for k in range(4):
+            folha_bananeira(m, (x, y, .7 * e), g0 + 95 * k, .95 * e, .2 * e + .02, 68 - 6 * (k % 2), 95, .1, 6)
+    modelo('tree_banana', pe + [m.obj(), torno('#7b2f55', [(0, .72), (.055, .78), (.07, .85), (.045, .93), (.02, .96)], 7, (0, -.31, 0), top='#c05a78')])
+
+
+def frutas():
+    """Frutas do pomar. Origem no centro, como a maca."""
+    def cabo(m, z, folha=True, r=.009, h=.06):
+        m.tubo([(0, 0, z), (.004, 0, z + h * .5), (.014, 0, z + h)], (r, r * .9, r * 1.2), CASCA, CASCA2, 5)
+        if folha:
+            m.lamina((.004, 0, z + h * .4), -25, .15, .042, 30, -60, '#3f8f3c', '#a2dc64', 5, .45)
+    m = Malha(1)
+    cabo(m, .1, h=.045)
+    modelo('fruit_orange', [torno('#f07c14', [(0, -.115), (.055, -.105), (.1, -.062), (.12, 0), (.102, .062), (.058, .1), (.02, .106), (0, .1)], 9, top='#ffae33'),
+                            torno('#4d8f3c', [(.03, .101), (.022, .112), (0, .113)], 5), m.obj()])
+    m = Malha(2)
+    cabo(m, .15, h=.065)
+    modelo('fruit_pear', [torno('#ffd02e', [(0, -.13), (.06, -.122), (.108, -.075), (.118, -.03), (.1, .025), (.066, .075), (.05, .115), (.028, .148), (0, .152)], 9, top='#e3e25a'), m.obj()])
+    # duas cerejas no mesmo cabinho
+    m = Malha(3)
+    p = []
+    for x, y, z in ((-.075, 0, -.06), (.078, -.02, -.085)):
+        p.append(torno('#a3122f', [(0, -.078), (.04, -.07), (.072, -.03), (.08, .01), (.062, .052), (.026, .066), (0, .054)], 7, (x, y, z), top='#e8354a'))
+        m.tubo([(x, y, z + .055), (x * .75, y, z + .14), (0, 0, .15)], (.008, .007, .008), '#5f8f3a', '#8db24e', 4)
+    m.lamina((0, 0, .145), -15, .15, .045, 25, -60, '#3f8f3c', '#a2dc64', 5, .45)
+    modelo('fruit_cherry', [*p, m.obj()])
+    # pessego: sulco na frente e bochecha corada
+    o = ball('#ff9a5c', (.12, .115, .112), (0, 0, 0), seg=8, rings=6, top='#ffc46b')
+    cs = o.data.color_attributes['Col'].data
+    for v in o.data.vertices:
+        a = math.atan2(v.co.x, -v.co.y)
+        k = math.exp(-(a / .2) ** 2) * (1 - (v.co.z / .13) ** 4)
+        rosa = max(0, math.sin(a + .9)) * .75
+        c = mistura(tuple(cs[v.index].color), rgb('#e8455a'), rosa)
+        cs[v.index].color = tom(c, 1 - .28 * k)
+        v.co.x *= 1 - .12 * k
+        v.co.y *= 1 - .12 * k
+        if v.co.z > .09:
+            v.co.z -= .02 * max(0, 1 - Vector((v.co.x, v.co.y)).length / .06)
+    m = Malha(4)
+    cabo(m, .085, h=.04)
+    modelo('fruit_peach', [o, m.obj()])
+    # cacho de bananas: duas pencas que sobem abertas
+    m = Malha(5)
+    m.tubo([(0, 0, .19), (0, 0, .02), (0, 0, -.13)], (.02, .026, .018), '#8aa648', '#b9c96c', 5)
+    for z, n, e, g0 in ((-.09, 5, .92, -90), (.06, 4, 1.05, -90)):
+        for i in range(n):
+            g = math.radians(g0 + (360 * i / n if n > 4 else -100 + 67 * i))
+            u = Vector((math.cos(g), math.sin(g), 0))
+            o = UP * z
+            m.tubo([o + u * .02, o + (u * .08 - UP * .03) * e, o + (u * .118 + UP * .015) * e, o + (u * .115 + UP * .085) * e, o + (u * .09 + UP * .125) * e],
+                   (.016, .037, .043, .034, .01), '#b8c83e', '#ffd935', 5)
+    m.c = [mistura(c, rgb('#ffd22e'), .55) if c[0] > .45 else c for c in m.c]
+    modelo('fruit_banana', [m.obj()])
+
+
 def moitas():
     lobos = [(0, .05, .3, .3, .28, .27), (-.22, -.07, .2, .22, .22, .19), (.23, -.08, .2, .21, .22, .19), (.03, -.2, .16, .22, .2, .16)]
     base = [(x, y, z * .5, rx, ry, z * .5) for x, y, z, rx, ry, rz in lobos]
@@ -280,6 +426,18 @@ def relva():
         p, d = m.caule(x, y, h, x * .3, 0, .006)
         m.flor(p, d + Vector((0, -.4, 0)), 6, .046 * e, .02 * e, '#e9e4dc', '#ffffff', 15, -20, ('#ffc23d', '#ffe38a'), .014, .012)
     modelo('relva_flor', [m.obj()])
+    m = Malha(43)  # trevos: tres folhinhas de coracao com a risca clara; um deles tem quatro
+    for x, y, h, e, n in ((-.09, .05, .13, 1, 3), (.03, .1, .115, .9, 3), (.11, .01, .135, 1.05, 3), (-.02, -.05, .145, 1.1, 4), (-.13, -.09, .11, .85, 3), (.09, -.11, .115, .95, 3)):
+        m.tubo([(x * .7, y * .7, 0), (x, y, h)], (.006, .005), '#3f8a3c', '#6db04a', 3)
+        for i in range(n):
+            g = math.tau * i / n + x * 20
+            d = Vector((math.cos(g), math.sin(g), .12)).normalized()
+            s = UP.cross(d).normalized()
+            q, o = .075 * e, Vector((x, y, h))
+            c0, c1 = rgb('#b4e586'), rgb('#45a24a')
+            m.add([o, o + d * q * .6 + s * q * .52, o + d * q * 1.05 + s * q * .36, o + d * q * .84 - UP * .004, o + d * q * 1.05 - s * q * .36, o + d * q * .6 - s * q * .52],
+                  [(0, 1, 2, 3), (0, 3, 4, 5)], [c0, c1, tom(c1, 1.25), tom(c0, .9), tom(c1, 1.25), c1], [(UP + d * .2).normalized()] * 6)
+    modelo('relva_trevo', [m.obj()])
     m = Malha(42)  # samambaia
     for i in range(7):
         g = math.radians(360 * i / 7 + 11 * (i % 2))
@@ -307,6 +465,6 @@ def relva():
 
 if __name__ == '__main__':
     reset()
-    for f in (arvores, muda, broto, fruta, moitas, flores, palmeira, pinheiro, vaso_flor, relva):
+    for f in (arvores, pomar, muda, broto, fruta, frutas, moitas, flores, palmeira, pinheiro, vaso_flor, relva):
         f()
     export('flora')
