@@ -37,6 +37,7 @@ const SONS = {
   step_areia: { bus: 'passos', gap: 0.09, varia: 0.08, c: [ruido('bandpass', 950, 520, 0.12, 0.8, { a: 0.018, q: 0.6 })] },
   step_caminho: { bus: 'passos', gap: 0.09, varia: 0.08, c: [tom(190, 110, 0.05, 0.32), ruido('bandpass', 2500, 1700, 0.035, 0.45)] },
   step_madeira: { bus: 'passos', gap: 0.09, varia: 0.08, c: [tom(255, 165, 0.075, 0.36), tom(540, 420, 0.03, 0.1), ruido('lowpass', 700, 400, 0.03, 0.5)] },
+  step_neve: { bus: 'passos', gap: 0.09, varia: 0.08, c: [ruido('lowpass', 900, 380, 0.13, 0.62, { a: 0.03, q: 0.5 }), ruido('bandpass', 2600, 1700, 0.07, 0.12, { a: 0.025, t: 0.03 })] },
 
   jump: { bus: 'efeitos', gap: 0.12, varia: 0.05, c: [tom(300, 520, 0.11, 0.17), ruido('bandpass', 900, 1600, 0.09, 0.22, { a: 0.02 })] },
   land: { bus: 'efeitos', gap: 0.12, varia: 0.06, c: [tom(150, 85, 0.09, 0.38), ruido('lowpass', 600, 300, 0.08, 0.6)] },
@@ -100,6 +101,24 @@ const SONS = {
   bolinha: { bus: 'efeitos', gap: 0.1, varia: 0.05, c: [ruido('bandpass', 500, 1700, 0.2, 0.5, { a: 0.05 }), tom(480, 300, 0.14, 0.12)] },
   presente: { bus: 'efeitos', gap: 0.2, varia: 0, c: [...melodia(659.25, [0, 4, 7, 12], 0.07, 0.22, 0.12, { o: 'triangle' })] },
 
+  // Horta: a lâmina entra na terra fofa e puxa; a muda cai com folhinhas e um plim.
+  hoe: { bus: 'efeitos', gap: 0.12, varia: 0.07, c: [tom(150, 78, 0.09, 0.36), ruido('lowpass', 950, 380, 0.1, 0.8), ruido('bandpass', 800, 1500, 0.15, 0.4, { a: 0.04, t: 0.1, q: 0.6 })] },
+  muda: { bus: 'efeitos', gap: 0.3, varia: 0.03, c: [ruido('bandpass', 3000, 2200, 0.09, 0.26, { a: 0.025 }), ruido('bandpass', 2600, 1700, 0.12, 0.24, { a: 0.03, t: 0.1 }), tom(784, 0, 0.12, 0.12, { t: 0.2 }), tom(1175, 0, 0.32, 0.13, { t: 0.27 })] },
+  // Madeirinha: range de leve e encaixa.
+  girar: { bus: 'efeitos', gap: 0.1, varia: 0.05, c: [tom(250, 340, 0.1, 0.12, { o: 'triangle', a: 0.03 }), ruido('bandpass', 850, 1300, 0.09, 0.3, { a: 0.03 }), tom(430, 300, 0.06, 0.28, { t: 0.11 }), ruido('lowpass', 900, 450, 0.035, 0.5, { t: 0.11 })] },
+
+  // Modo edição. Terra e água repetem enquanto o pincel anda: curtinhos e baixos. `ed_poe` é o mesmo de pôr móvel (APELIDO).
+  ed_pega: { bus: 'efeitos', gap: 0.1, varia: 0.04, c: [tom(300, 560, 0.09, 0.26), ruido('lowpass', 700, 1100, 0.06, 0.4, { a: 0.015 })] },
+  ed_terra: { bus: 'efeitos', gap: 0.14, varia: 0.08, c: [tom(135, 195, 0.08, 0.3), ruido('lowpass', 800, 420, 0.09, 0.55)] },
+  ed_agua: { bus: 'efeitos', gap: 0.16, varia: 0.08, c: [ruido('bandpass', 750, 1500, 0.15, 0.36, { a: 0.02 }), tom(430, 800, 0.07, 0.15, { t: 0.04 })] },
+  ed_ponte: { bus: 'efeitos', gap: 0.18, varia: 0.05, c: [0, 0.09].flatMap((t, i) => [tom(230 + i * 45, 160 + i * 30, 0.08, 0.34, { t }), ruido('lowpass', 850, 420, 0.035, 0.5, { t })]) },
+
+  // Bichos do cercado: fala mansa, curta e baixa.
+  bicho_galinha: { bus: 'efeitos', gap: 0.5, varia: 0.08, c: [...[0, 0.13].map((t) => tom(560, 430, 0.06, 0.15, { o: 'sawtooth', lp: 1300, q: 3, t })), tom(520, 760, 0.17, 0.17, { o: 'sawtooth', lp: 1500, q: 3, a: 0.03, t: 0.27 })] },
+  bicho_vaca: { bus: 'efeitos', gap: 0.9, varia: 0.05, c: [tom(165, 196, 0.24, 0.08, { o: 'sawtooth', lp: 330, a: 0.09 }), tom(196, 147, 0.75, 0.17, { o: 'sawtooth', lp: 620, q: 2, a: 0.2, t: 0.14 })] },
+  bicho_boi: { bus: 'efeitos', gap: 0.9, varia: 0.05, c: [tom(110, 128, 0.24, 0.1, { o: 'sawtooth', lp: 280, a: 0.09 }), tom(128, 96, 0.85, 0.2, { o: 'sawtooth', lp: 480, q: 2, a: 0.22, t: 0.14 })] },
+  bicho_porquinho: { bus: 'efeitos', gap: 0.5, varia: 0.08, c: [0, 0.19].flatMap((t, i) => [tom(210 + i * 30, 330 + i * 40, 0.1, 0.22, { o: 'sawtooth', lp: 950, q: 4, a: 0.025, t }), ruido('bandpass', 650, 1100, 0.08, 0.22, { a: 0.02, t })]) },
+
   camera: { bus: 'interface', gap: 0.2, varia: 0.02, c: [ruido('bandpass', 3400, 2400, 0.025, 0.8), tom(420, 260, 0.03, 0.2, { o: 'triangle' }), ruido('bandpass', 2500, 1500, 0.045, 0.7, { t: 0.09 })] },
   place_furniture: { bus: 'efeitos', gap: 0.12, varia: 0.05, c: [tom(165, 85, 0.1, 0.44), tom(330, 220, 0.05, 0.14, { o: 'triangle' }), ruido('lowpass', 600, 300, 0.08, 0.7)] },
   rotate: { bus: 'efeitos', gap: 0.08, varia: 0.04, c: [ruido('bandpass', 900, 1500, 0.1, 0.4, { a: 0.03 }), tom(420, 560, 0.06, 0.16, { o: 'triangle', t: 0.05 })] },
@@ -136,6 +155,8 @@ const SONS = {
     ],
   },
 };
+/** Nome novo que usa um som que já existe. */
+const APELIDO = { ed_poe: 'place_furniture' };
 const PISO_CASA = 9; // dentro de casa é sempre madeira
 const BEBIDAS = /^(suco$|med_)/;
 
@@ -148,10 +169,11 @@ const CALADO_POR = {
   ui_select: ['ui_open', 'ui_close', 'coin', 'tv', 'radio', 'error'],
   ui_open: ['talk'],
   talk: ['ui_open'],
-  step_grama: ['land'], step_areia: ['land'], step_caminho: ['land'], step_madeira: ['land'],
+  step_grama: ['land'], step_areia: ['land'], step_caminho: ['land'], step_madeira: ['land'], step_neve: ['land'],
 };
 /** Ordem de saída quando vários eventos chegam juntos (os mais importantes primeiro). */
-const ORDEM = ['prize', 'goal', 'sleep', 'gift', 'catch', 'coin', 'plant', 'shake', 'land'];
+const ORDEM = ['prize', 'goal', 'sleep', 'gift', 'catch', 'coin', 'plant', 'shake', 'muda', 'land'];
+const MUDINHA = /^(muda|seed)_/; // itens que caem ao sacudir uma planta
 
 /** Paisagem sonora. Intervalos em segundos. */
 const AMBIENTE = {
@@ -160,6 +182,8 @@ const AMBIENTE = {
   dentro: { corte: 520, vol: 0.45 }, fora: { corte: 14000, vol: 1 },
   vento: { dia: 0.5, noite: 0.7, f: 430 }, // só no deserto, no lugar do mar
   passaro: [2.5, 8], grilo: [0.9, 2.6],
+  chuva: { corpo: 0.42, brilho: 0.15, mar: 0.75, casa: 1.8, pingo: [0.18, 0.7] }, // mar = quanto sobra dele; casa = reforço no telhado (o filtro de dentro já abafa)
+  neve: { vento: 0.26, mar: 0.5 }, inverno: { mar: 0.75 }, // no inverno tudo fica mais quieto
 };
 
 /** Música: acordes em semitons a partir do dó (quase só pentatônica). */
@@ -182,7 +206,7 @@ const entre = ([a, b]) => a + Math.random() * (b - a);
 
 export function createAudio(ctx) {
   let ac = null; // AudioContext, só nasce em unlock()
-  let saida, filtroAmb, ganhoAmb, ganhoMar, ganhoVento, duck, chiado;
+  let saida, filtroAmb, ganhoAmb, ganhoMar, ganhoVento, ganhoChuva, duck, chiado;
   const bus = {};
   const vozes = {};
   const volume = { musica: 1, efeitos: 1, ambiente: 1 }; // multiplicador de cada grupo
@@ -192,7 +216,7 @@ export function createAudio(ctx) {
   const alvo = {}; // últimos alvos dos controles contínuos
   let ligado = false, abriuEm = 0, relogio = null;
   let fila = null;
-  let tAmb = 0, proxPassaro = 2, proxGrilo = 1;
+  let tAmb = 0, proxPassaro = 2, proxGrilo = 1, proxPingo = 0;
   let proxNota = 1.5, passoMus = 0, notaAtual = 0, ultimaVoz = -1;
 
   const oculta = () => typeof document !== 'undefined' && document.hidden;
@@ -257,14 +281,19 @@ export function createAudio(ctx) {
     ganhoVento = no('Gain', { gain: 0 }, bus.ambiente);
     ondas('bandpass', AMBIENTE.vento.f, 0.8, 0.07, ganhoVento);
     ondas('bandpass', AMBIENTE.vento.f * 2.6, 0.18, 0.13, ganhoVento);
+    // Chuva macia: corpo grave e largo e um chiadinho fino, quase sem ondular.
+    ganhoChuva = no('Gain', { gain: 0 }, bus.ambiente);
+    ondas('lowpass', 900, AMBIENTE.chuva.corpo, 0.05, ganhoChuva, 0.12);
+    ondas('bandpass', 3200, AMBIENTE.chuva.brilho, 0.09, ganhoChuva, 0.2);
   }
 
-  function ondas(tipo, f, v, ritmo, destino = ganhoMar) {
-    const g = no('Gain', { gain: v * 0.6 }, destino);
+  /** Ruído contínuo; balanco = quanto o volume sobe e desce. */
+  function ondas(tipo, f, v, ritmo, destino = ganhoMar, balanco = 0.4) {
+    const g = no('Gain', { gain: v * (1 - balanco) }, destino);
     const filtro = no('BiquadFilter', { type: tipo, frequency: f, Q: 0.5 }, g);
     const fonte = no('BufferSource', { buffer: chiado, loop: true }, filtro);
     fonte.start(0, Math.random() * 2);
-    const lfo = no('Oscillator', { frequency: ritmo }, no('Gain', { gain: v * 0.4 }, g.gain));
+    const lfo = no('Oscillator', { frequency: ritmo }, no('Gain', { gain: v * balanco }, g.gain));
     lfo.start();
   }
 
@@ -349,6 +378,7 @@ export function createAudio(ctx) {
   }
 
   function play(nome, { vol = 1, pitch = 1, wait = 0 } = {}) {
+    nome = APELIDO[nome] ?? nome;
     const s = SONS[nome];
     if (!s || !pronto()) return;
     const agora = ac.currentTime;
@@ -389,7 +419,8 @@ export function createAudio(ctx) {
 
   // ---- ambiente
   function deslizar(chave, param, valor, tempo) {
-    if (Math.abs((alvo[chave] ?? -99) - valor) < 0.02) return;
+    const antes = alvo[chave] ?? -99;
+    if (antes === valor || (valor !== 0 && Math.abs(antes - valor) < 0.02)) return; // o zero sempre passa: nada fica chiando baixinho
     alvo[chave] = valor;
     param.setTargetAtTime(valor, ac.currentTime, tempo);
   }
@@ -430,27 +461,42 @@ export function createAudio(ctx) {
     tocar(c, 'ambiente', { vol: 0.5 + Math.random() * 0.5, pan: Math.random() * 1.6 - 0.8 });
   }
 
+  /** Pingo solto; dentro de casa, um toque grave no telhado (o filtro come os agudos). */
+  function pingo(dentro, forca) {
+    const f = dentro ? 260 + Math.random() * 160 : 900 + Math.random() * 1100;
+    tocar([tom(f, f * (dentro ? 0.7 : 1.35), 0.045, dentro ? 0.16 : 0.035)], 'ambiente', { vol: forca * (0.4 + Math.random() * 0.6), pan: Math.random() * 1.4 - 0.7 });
+  }
+
   function atualizarAmbiente(dt, n) {
     const agora = ac.currentTime;
     const deserto = ctx.mode === 'dentro' && !!ctx.interior?.aberto, dentro = ctx.mode === 'dentro' && !deserto;
+    // No deserto não há estação nem chuva.
+    const A = AMBIENTE, estacao = deserto ? 1 : ctx.tempo?.estacao ?? 0, cai = deserto ? 0 : clamp(ctx.tempo?.cai ?? 0, 0, 1);
+    const inverno = estacao === 3, chuva = inverno ? 0 : cai, neve = inverno ? cai : 0;
     tAmb -= dt;
     if (tAmb <= 0) {
       tAmb = 0.4;
       const a = dentro ? AMBIENTE.dentro : AMBIENTE.fora;
       deslizar('corte', filtroAmb.frequency, a.corte, 0.25);
       deslizar('amb', ganhoAmb.gain, a.vol, 0.3);
-      deslizar('vento', ganhoVento.gain, deserto ? lerp(AMBIENTE.vento.dia, AMBIENTE.vento.noite, n) : 0, 0.6);
+      deslizar('vento', ganhoVento.gain, deserto ? lerp(A.vento.dia, A.vento.noite, n) : neve * A.neve.vento, 0.6);
+      deslizar('chuva', ganhoChuva.gain, chuva * (dentro ? A.chuva.casa : 1), 0.5);
+      const calma = inverno ? lerp(A.inverno.mar, A.neve.mar, neve) : lerp(1, A.chuva.mar, chuva);
       if (deserto) deslizar('mar', ganhoMar.gain, 0, 0.4);
-      else if (!dentro) deslizar('mar', ganhoMar.gain, pertoDoMar() * lerp(1, 0.85, n), 0.8);
+      else if (!dentro) deslizar('mar', ganhoMar.gain, pertoDoMar() * lerp(1, 0.85, n) * calma, 0.8);
     }
     // Dentro de casa eles seriam inaudíveis pelo filtro: nem criamos.
     if (agora >= proxPassaro) {
       proxPassaro = agora + entre(AMBIENTE.passaro);
-      if (!dentro && Math.random() > n * 1.2 + (deserto ? 0.6 : 0)) passaro();
+      if (!dentro && !inverno && Math.random() > n * 1.2 + chuva * 2 + (deserto ? 0.6 : 0)) passaro();
     }
     if (agora >= proxGrilo) {
       proxGrilo = agora + entre(AMBIENTE.grilo);
-      if (!dentro && Math.random() < n) grilo();
+      if (!dentro && estacao < 2 && Math.random() < n - chuva * 2) grilo(); // só na primavera e no verão
+    }
+    if (chuva > 0.15 && agora >= proxPingo) {
+      proxPingo = agora + entre(A.chuva.pingo);
+      pingo(dentro, chuva);
     }
   }
 
@@ -505,6 +551,10 @@ export function createAudio(ctx) {
   function esvaziar() {
     const f = fila;
     fila = null;
+    if (f.has('muda')) {
+      if (f.has('shake')) f.get('muda').wait = 0.35; // cai depois das folhas
+      else { f.delete('muda'); f.set('pickup', {}); } // comprada ou guardada: um item como outro
+    }
     if (f.has('shake') && f.has('pickup')) f.get('pickup').wait = 0.3; // folhas, depois o item
     for (const nome of ORDEM) {
       if (f.has(nome)) {
@@ -516,10 +566,16 @@ export function createAudio(ctx) {
   }
 
   const ev = ctx.events;
-  ev.on('step', ({ kind, run }) => pedir(`step_${KINDS[ctx.mode === 'dentro' ? ctx.interior?.piso ?? PISO_CASA : kind]?.som ?? 'grama'}`, run ? { vol: 1.25, pitch: 1.06 } : {}));
+  ev.on('step', ({ kind, run }) => {
+    const dentro = ctx.mode === 'dentro', piso = KINDS[dentro ? ctx.interior?.piso ?? PISO_CASA : kind];
+    const som = !dentro && ctx.tempo?.neve && piso?.grama ? 'neve' : piso?.som ?? 'grama'; // no inverno a grama tem neve
+    pedir(`step_${som}`, run ? { vol: 1.25, pitch: 1.06 } : {});
+  });
   ev.on('jump', () => pedir('jump'));
   ev.on('land', () => pedir('land'));
   ev.on('terrain', ({ op, cx, cz }) => {
+    if (ctx.editor?.ativo) return; // o modo edição toca os próprios sons
+    if (op === 'till' || op === 'untill') { pedir('hoe', op === 'till' ? {} : { vol: 0.8, pitch: 0.9 }); return; }
     const h = ctx.world?.h?.(cx, cz);
     if (op === 'raise') {
       pedir('build');
@@ -532,7 +588,7 @@ export function createAudio(ctx) {
   ev.on('water', () => pedir('water'));
   ev.on('plant', () => pedir('plant'));
   ev.on('shake', () => pedir('shake'));
-  ev.on('item', () => pedir('pickup', {}));
+  ev.on('item', ({ id } = {}) => pedir(MUDINHA.test(id) ? 'muda' : 'pickup', {}));
   ev.on('coins', () => pedir('coin'));
   ev.on('sell', () => pedir('coin'));
   ev.on('buy', () => pedir('coin'));
