@@ -146,3 +146,6 @@ Entradas novas vão no fim. Nunca apague as antigas.
 - **Interiores:** todos os móveis e salas refeitos; no celular em pé a sala aparece maior e a câmera acompanha.
 - **Testes:** cenários `portal` e `combate` (`tests/robo-deserto.js`); `andar` mede o ponto da sola que toca o chão (desliza 0,1% andando, 11% correndo).
 - **Lição:** deslize do pé medido num ponto rígido da perna engana quando o joelho dobra.
+- **Desempenho:** nenhuma vista passa do teto (eram 20 de 112). No Automático o jogo mede a fluidez e alivia por passos (`createGraphics` em `device.js`): resolução, gramado e piso, sombra.
+- **Revisão do Diretor:** aprovada com 9 ajustes, 8 feitos por inteiro; os 25 cenários de `jogo.cjs` passam.
+**Pendências:** (1) medir em celular e computador de verdade; se ainda travar, simplificar o piso no nível alto (é o que mais custa por pixel). (2) Ouvir os sons novos. (3) Dormir debaixo da coberta (hoje é por cima). (4) `docs/JOGO.md` ainda descreve a 0.6. (5) Arquivo do jogo com ~27 MB: comprimir os modelos ajudaria a abrir mais rápido.
