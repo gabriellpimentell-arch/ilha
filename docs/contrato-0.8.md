@@ -4,6 +4,14 @@
 
 Só o jeito de jogar é inspiração: monstros, nomes, armas, símbolos e textos são ORIGINAIS (nada da Nintendo). Continua aconchegante: sem sangue, monstrinho vencido vira "puf" de areia; perder não tira nada.
 
+## Ajuste do criador (vale acima do resto deste contrato)
+"Quero mobs bem simplesinhos, bem infantis. Quero que esse jogo seja calmo. O foco principal é na cidade; isso seria apenas um complemento para ajudar na cidade." E também: repaginar os móveis internos.
+- **Poucos e bobinhos:** 5 a 7 monstrinhos por visita, sozinhos ou em dupla, distraídos (dormem, dançam, perseguem borboletas). Só ligam para o jogador a menos de 3,5 m, desistem rápido e nunca cercam. Aviso de pelo menos 0,8 s em todo ataque. Um golpe levado tira só meio coração. Dá para atravessar o deserto inteiro sem lutar.
+- **Ninguém é malvado:** vencido, o monstrinho fica tonto com estrelinhas, dá um presente, acena e mergulha na areia. Caras fofas, nada assustador.
+- **Tatuzão** não é chefe de batalha: é um dorminhoco que acorda de mau humor. 5 golpes ou 3 defesas certas o deixam de bom humor; ele dá um presente e volta a dormir abraçado à flor. Só rola devagar e pisa com aviso longo.
+- **Simplificado:** sem golpe girado carregado (`spin` sai: segurar repete o golpe normal). Bater, defender e só.
+- **Serve à cidade:** o Prefeito Barnabé aceita os achados do deserto para melhorar a vila, três melhorias que ficam para sempre: `vila_canteiro` (3 `flor_cacto`: canteiros de cactos floridos na praça), `vila_varal` (3 `casca_dourada`: varais de bandeirinhas e luzinhas) e `vila_estatua` (3 `areia_estelar` + 1 `ambar`: estátua do Tatuzão dorminhoco). Estado em `state.vila = { canteiro, varal, estatua }`.
+
 ## Regras para agentes
 As mesmas do contrato 0.7: cópia própria em `/home/user/upload/w/<nome>`, só os seus arquivos, UM commit no fim (sem `dist/`), 2 a 4 rodadas de fotos com `tools/foto.cjs` olhadas de verdade, no máximo 3 navegadores na máquina, temporários em `/tmp/claude-0/s/497096774076/scratchpad/<nome>/`, resultado final em até 15 linhas. Economize: vá direto ao ponto.
 
@@ -11,7 +19,8 @@ As mesmas do contrato 0.7: cópia própria em `/home/user/upload/w/<nome>`, só 
 | Agente | Arquivos |
 | --- | --- |
 | tecnico | `src/props.js`, `src/grass.js`, `src/terrain.js`, `src/assets.js` |
-| personagens | `blender/personagens.py` → `assets/personagens.glb`, `src/anim.js`, `src/player.js`, `src/outfit.js`, `src/face.js`, `src/bag.js`, `src/npc.js`, `src/interior.js` |
+| personagens | `blender/personagens.py` → `assets/personagens.glb`, `src/anim.js`, `src/player.js`, `src/outfit.js`, `src/face.js`, `src/bag.js`, `src/npc.js` |
+| interiores | `blender/moveis.py` → `assets/moveis.glb`, `blender/lojas.py` → `assets/lojas.glb`, `src/interior.js`, `src/data/rooms.js` |
 | monstros | `blender/deserto.py` → `assets/deserto.glb` |
 | combate | novos `src/deserto.js`, `src/monstros.js`, `src/combate.js`; `src/main.js`, `src/camera.js`, `src/interact.js`, `src/audio.js` |
 | apoio | `src/data/*`, `src/world.js`, `src/save.js`, `src/systems.js`, `src/progress.js`, `src/icons.js`, `src/mapview.js`, `src/ui.js`, `src/index.html`, `src/style.css`, `tests/check.mjs` |
@@ -19,8 +28,13 @@ As mesmas do contrato 0.7: cópia própria em `/home/user/upload/w/<nome>`, só 
 
 ## Personagens (todos: jogador e 9 vizinhos)
 - Proporção da referência: ~2,3 cabeças de altura (cabeça ~44%, tronco ~24%, pernas ~31%), corpo mais esguio, pescocinho, braços e pernas finos e separados do corpo, mãos pequenas, tênis com cadarço no jogador. Rosto, cabelo, roupas e cores continuam reconhecíveis. Altura total ~1,3 m (a de hoje é ~1,1). Os vizinhos seguem as mesmas proporções, cada um com a sua silhueta de bicho.
+- Precisa de algo em `interior.js` (altura de assento, cama, balcão)? Diga no resultado.
 - Mesmos nós, pivôs coerentes, mesmas vagas do rosto, todos os cabelos e roupas do guarda-roupa refeitos para o corpo novo. Animações, passada (`step` usa o comprimento da perna), sentar, dormir, ferramentas, mochila, balcão e câmera do guarda-roupa conferidos com o corpo novo.
 - **Para o combate:** ações do rig `slash` (0,32 s, `onHit` em ~0,1 s, arco largo na frente), `slash2` (golpe de volta), `spin` (giro carregado, 0,55 s), `hurt` (0,35 s, recuo), `faint` (cai sentado tonto, ~1,2 s). `rig.guard` (0..1): escudo erguido à frente com o braço esquerdo, por cima de qualquer passo. `player.arm(on)`: põe `espada` na mão direita e `escudo` no braço esquerdo (modelos de `deserto.glb`, `assets.has` antes) e tira. `player.guarding = true|false`: anda a 1,3 m/s e não vira o corpo (continua olhando para onde olhava). `player.knock(dx, dz, força)`: empurrão curto que respeita a colisão. Piso do passo dentro de uma área: `ctx.interior.piso ?? 9`.
+
+## Móveis e salas (interiores)
+- Todos os móveis da casa e das salas das lojas e da prefeitura refeitos com o mesmo capricho dos objetos da 0.7 (cama com colcha de retalhos e travesseiros fofos, sofá estofado com costuras, armário com molduras, fogão, geladeira, TV, estante com livros e bibelôs, tapetes, quadros, plantas, balcões e vitrines cheios), e também papel de parede, rodapé, assoalho e luz. `chair` e `floorlamp` já são novos.
+- Mesmos nomes, nós, pivôs, frente e pegada (a sala arrumada pelo jogador e os testes dependem disso); assentos e cama servem ao corpo de ~1,3 m. Até 4000 triângulos por móvel, 6000 nos balcões e vitrines; sala inteira ≤ 90 mil.
 
 ## Portal e deserto
 - `portal` é uma construção de `BUILDINGS`: `{ w: 3, d: 2, porta: 1, nome: 'Portal', acao: 'portal' }`, na vila, bem visível. Saves antigos ganham o portal: ao carregar, construção do mapa que falte é posta no lugar (chão refeito, objetos do jogador que estavam ali voltam para a mochila).
