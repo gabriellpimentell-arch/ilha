@@ -1,4 +1,4 @@
-// Câmera: segue o jogador de longe; dentro de casa enquadra a sala inteira; no menu, passeia pela ilha.
+// Câmera: segue o jogador de longe; dentro de casa enquadra a sala inteira (menos na sala aberta, o deserto); no menu, passeia pela ilha.
 // Campo de visão e afastamento por formato de tela vêm de ctx.device.quadro.
 import * as THREE from 'three';
 import { cellX, cellZ, clamp, damp, lerp } from './core.js';
@@ -33,6 +33,8 @@ export function createCam(ctx) {
   let lastX = 0, lastZ = 0;
   let mode = null;
   let focusOn = null;
+  let abalo = 0, abaloT = 0;    // tremida: m e s
+  const solto = () => mode !== 'dentro' || !!ctx.interior?.aberto; // segue o jogador (na ilha e no deserto)
 
   /** Distância mínima para os 8 cantos da sala caberem na tela. */
   function roomDistance() {
@@ -54,7 +56,7 @@ export function createCam(ctx) {
   const target = { x: 0, y: 0, z: 0, dist: 11 };
   function aim() {
     const p = ctx.player.pos;
-    if (mode === 'dentro') {
+    if (!solto()) {
       target.x = 0;
       target.y = LOOK_Y;
       target.z = 0;
@@ -64,6 +66,11 @@ export function createCam(ctx) {
       target.y = p.y + LOOK_Y;
       target.z = p.z + aheadZ;
       target.dist = wanted * (ctx.device?.quadro.longe ?? 1); // tela em pé: afasta para não ficar estreito demais
+      if (mode === 'dentro') { // na beirada do deserto a câmera para antes e mostra menos duna
+        const { x: rx, z: rz } = ctx.interior.size;
+        target.x = clamp(target.x, 5 - rx, rx - 5);
+        target.z = clamp(target.z, 3 - rz, rz - 3);
+      }
     }
     if (focusOn) {
       target.x = focusOn.x;
@@ -74,8 +81,9 @@ export function createCam(ctx) {
   }
 
   function place() {
-    cam.position.set(x, y + Math.sin(pitch) * dist, z + Math.cos(pitch) * dist);
-    cam.lookAt(x, y, z);
+    const f = abalo * abaloT / 0.22, tx = Math.sin(abaloT * 95) * f, ty = Math.sin(abaloT * 71 + 1) * f * 0.7;
+    cam.position.set(x + tx, y + ty + Math.sin(pitch) * dist, z + Math.cos(pitch) * dist);
+    cam.lookAt(x + tx, y + ty, z);
     focusUniform.value = Math.max(4, dist - 2); // a curva do mundo começa 2 m antes do ponto olhado, em qualquer zoom
   }
 
@@ -214,13 +222,20 @@ export function createCam(ctx) {
     focus(fx, fy, fz, opts = {}) {
       focusOn = fx === null || fx === undefined ? null : { x: fx, y: fy ?? ctx.player.pos.y + 0.7, z: fz, dist: opts.dist };
     },
+    /** Tremidinha de impacto; `forca` em metros. A mais forte vence. */
+    shake(forca) {
+      if (forca < (abalo * abaloT) / 0.22) return;
+      abalo = forca;
+      abaloT = 0.22;
+    },
     update(dt) {
+      abaloT = Math.max(0, abaloT - dt);
       if (voo) { if (voo.rota) passeia(dt); else chega(dt); return; }
       const p = ctx.player.pos;
       if (mode !== ctx.mode) { snap(); return; }
       if (dt <= 0) return;
       const dx = p.x - lastX, dz = p.z - lastZ;
-      if (mode === 'fora' && Math.hypot(dx, dz) > 3) { snap(); return; } // teleporte
+      if (solto() && Math.hypot(dx, dz) > 3) { snap(); return; } // teleporte
       lastX = p.x;
       lastZ = p.z;
       aheadX = damp(aheadX, clamp(dx / dt, -4, 4) * 0.35, 2.5, dt);
