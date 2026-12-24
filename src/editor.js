@@ -6,7 +6,7 @@ import { KINDS, LEVEL_H, N, WATER_Y, cellX, cellZ, clamp, hash, inMap, toCell } 
 import { BUILDINGS, footprint, isBuilding, lotOf, stripOf, yawOf } from './data/buildings.js';
 import { isObra, obraCells } from './data/vila.js';
 import { WILD } from './world.js';
-import { ICON_IDS, icon, kindIcon } from './icons.js';
+import { icon, kindIcon } from './icons.js';
 
 const VOLTAS = 40;          // quantos passos o Desfazer guarda
 const FOLGA = 6;            // px que o dedo pode tremer sem virar arrasto
@@ -28,18 +28,18 @@ const PINCEIS = {
   ponte: { op: 'bridge', som: 'place_furniture', dica: 'Pinte a água para fazer uma ponte.' },
   semPonte: { op: 'unbridge', som: 'dig', dica: 'Pinte uma ponte para tirar.' },
 };
-/** Barra de ferramentas: [id, ícone, reserva, texto, nome completo]. A reserva só aparece enquanto o ícone não existe. */
+/** Barra de ferramentas: [id, ícone, texto, nome completo]. */
 const BARRA = [
-  ['mover', 'ed_mover', '✥', 'Mover', 'Mover as coisas da ilha'],
-  ['vista', 'tool_hand', '✋', 'Passear', 'Arrastar a vista'],
-  ['terra', 'ed_terra', () => kindIcon(0), 'Terra', 'Pôr terra'],
-  ['praia', 'ed_praia', () => kindIcon(1), 'Praia', 'Pôr praia'],
-  ['agua', 'ed_agua', '≈', 'Água', 'Tirar terra: vira água'],
-  ['subir', 'ed_subir', () => icon('ui_raise'), 'Subir', 'Subir o chão'],
-  ['descer', 'ed_descer', () => icon('ui_lower'), 'Descer', 'Descer o chão'],
-  ['piso', 'ed_piso', () => icon('ui_floor'), 'Piso', 'Trocar o piso'],
-  ['ponte', 'ed_ponte', '≋', 'Ponte', 'Fazer ponte'],
-  ['semPonte', 'ed_sem_ponte', '✕', 'Sem ponte', 'Tirar ponte'],
+  ['mover', 'ed_mover', 'Mover', 'Mover as coisas da ilha'],
+  ['vista', 'tool_hand', 'Passear', 'Arrastar a vista'],
+  ['terra', 'ed_terra', 'Terra', 'Pôr terra'],
+  ['praia', 'ed_praia', 'Praia', 'Pôr praia'],
+  ['agua', 'ed_agua', 'Água', 'Tirar terra: vira água'],
+  ['subir', 'ed_subir', 'Subir', 'Subir o chão'],
+  ['descer', 'ed_descer', 'Descer', 'Descer o chão'],
+  ['piso', 'ed_piso', 'Piso', 'Trocar o piso'],
+  ['ponte', 'ed_ponte', 'Ponte', 'Fazer ponte'],
+  ['semPonte', 'ed_sem_ponte', 'Sem ponte', 'Tirar ponte'],
 ];
 const NOMES = {
   tree: 'Macieira', sapling: 'Mudinha', sprout: 'Broto', rock: 'Pedra', sellbox: 'Caixa de vendas', mailbox: 'Caixa de correio', lamp: 'Poste de luz',
@@ -421,8 +421,7 @@ export function createEditor(ctx) {
   // ---------- interface ----------
   let raiz = null;
   const $ = (s) => raiz.querySelector(s);
-  const arte = (id, reserva) => (ICON_IDS.includes(id) ? icon(id) : typeof reserva === 'function' ? reserva() : `<span class="ed-letra">${reserva}</span>`);
-  const botao = (acao, id, reserva, texto, titulo = texto, classe = '') => `<button type="button" data-acao="${acao}" class="${classe}" title="${titulo}" aria-label="${titulo}">${arte(id, reserva)}<span>${texto}</span></button>`;
+  const botao = (acao, id, texto, titulo = texto, classe = '') => `<button type="button" data-acao="${acao}" class="${classe}" title="${titulo}" aria-label="${titulo}">${icon(id)}<span>${texto}</span></button>`;
 
   function monta() {
     raiz = document.createElement('div');
@@ -431,26 +430,26 @@ export function createEditor(ctx) {
     raiz.innerHTML = `
       <div class="ed-mapa"></div>
       <div class="ed-alto">
-        ${botao('desfaz', 'ed_desfazer', () => icon('ui_back'), 'Desfazer', 'Desfazer (Ctrl+Z)')}
-        ${botao('desfazTudo', 'ui_reset', '⟲', 'Desfazer tudo')}
+        ${botao('desfaz', 'ed_desfazer', 'Desfazer', 'Desfazer (Ctrl+Z)')}
+        ${botao('desfazTudo', 'ui_reset', 'Desfazer tudo')}
       </div>
-      ${botao('pronto', 'ed_pronto', () => icon('ui_check'), 'Pronto', 'Pronto: sair da edição', 'ed-pronto')}
+      ${botao('pronto', 'ed_pronto', 'Pronto', 'Pronto: sair da edição', 'ed-pronto')}
       <p class="ed-recado" role="status" aria-live="polite"></p>
       <div class="ed-giros">
-        ${botao('giraEsq', 'ui_girar_esq', '⟲', '', 'Girar a vista para a esquerda (Q)')}
-        ${botao('giraDir', 'ui_girar_dir', '⟳', '', 'Girar a vista para a direita (E)')}
+        ${botao('giraEsq', 'ui_girar_esq', '', 'Girar a vista para a esquerda (Q)')}
+        ${botao('giraDir', 'ui_girar_dir', '', 'Girar a vista para a direita (E)')}
       </div>
       <div class="ed-bandeja" role="group" aria-label="Bandeja" hidden>
-        <b>${arte('ed_bandeja', () => icon('ui_bag'))}<span>Bandeja</span><i></i></b><div class="ed-fila"></div>
+        <b>${icon('ed_bandeja')}<span>Bandeja</span><i></i></b><div class="ed-fila"></div>
       </div>
       <div class="ed-baixo">
         <div class="ed-peca" hidden>
           <div class="ed-quem"><span class="ed-foto"></span><p><b></b><span></span></p></div>
           <div class="ed-botoes">
-            ${botao('gira', 'ui_girar', () => icon('ui_rotate'), 'Girar', 'Girar (R)')}
-            ${botao('guarda', 'ed_bandeja', () => icon('ui_bag'), 'Guardar', 'Guardar na bandeja')}
-            ${botao('solta', 'ui_close', '✕', 'Cancelar', 'Cancelar (Esc)')}
-            ${botao('confirma', 'ui_check', '✓', 'Confirmar', 'Confirmar (Enter)', 'ed-sim')}
+            ${botao('gira', 'ui_girar', 'Girar', 'Girar (R)')}
+            ${botao('guarda', 'ed_bandeja', 'Guardar', 'Guardar na bandeja')}
+            ${botao('solta', 'ui_close', 'Cancelar', 'Cancelar (Esc)')}
+            ${botao('confirma', 'ui_check', 'Confirmar', 'Confirmar (Enter)', 'ed-sim')}
           </div>
         </div>
         <div class="ed-extra" hidden>
@@ -460,7 +459,7 @@ export function createEditor(ctx) {
           <div class="ed-pisos" role="group" aria-label="Pisos">${KINDS.map((k, i) => (k.oculto ? '' : `<button type="button" data-piso="${i}" title="${k.nome}" aria-label="${k.nome}">${kindIcon(i)}</button>`)).join('')}</div>
         </div>
         <div class="ed-ferramentas" role="toolbar" aria-label="Ferramentas">
-          ${BARRA.map(([id, arte_, reserva, texto, nome]) => botao(`usa:${id}`, arte_, reserva, texto, nome)).join('')}
+          ${BARRA.map(([id, arte, texto, nome]) => botao(`usa:${id}`, arte, texto, nome)).join('')}
         </div>
       </div>
       <div class="ed-pergunta" role="dialog" aria-modal="true" hidden><div><p></p><div><button type="button" data-resposta="0"></button><button type="button" data-resposta="1" class="ed-sim"></button></div></div></div>`;

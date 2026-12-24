@@ -9,7 +9,6 @@ body.edita-ilha #ui > :not(#edicaoIlha, #avisos) { display: none !important; }
 #edicaoIlha button:disabled { opacity: .45; cursor: default; }
 #edicaoIlha .ed-ativo { background: var(--ouro); box-shadow: inset 0 0 0 calc(2 * var(--u)) var(--ouro2); }
 #edicaoIlha svg { width: calc(32 * var(--u)); height: calc(32 * var(--u)); }
-.ed-letra { font-size: calc(24 * var(--u)); line-height: calc(32 * var(--u)); font-weight: 800; }
 
 /* ---------- alto: desfazer, recado e pronto ---------- */
 .ed-alto { position: absolute; top: var(--t); left: var(--l); display: flex; gap: calc(6 * var(--u)); }
@@ -103,7 +102,7 @@ body.edita-ilha #ui > :not(#edicaoIlha, #avisos) { display: none !important; }
 
 /* ---------- celular em pé: duas fileiras de botões e a bandeja deitada em cima delas ---------- */
 #ui[data-forma=pe] > #edicaoIlha { --bt: max(46px, calc(50 * var(--u))); }
-#ui[data-forma=pe] .ed-alto span:not(.ed-letra) { display: none; }
+#ui[data-forma=pe] .ed-alto span { display: none; }
 #ui[data-forma=pe] .ed-alto button { width: max(44px, calc(46 * var(--u))); padding: 0; justify-content: center; }
 #ui[data-forma=pe] > #edicaoIlha > .ed-recado { top: calc(var(--t) + 58 * var(--u)); max-width: calc(100vw - 150 * var(--u)); }
 #ui[data-forma=pe] .ed-ferramentas { grid-template-columns: repeat(5, minmax(0, calc(74 * var(--u)))); }
@@ -121,7 +120,7 @@ body.edita-ilha #ui > :not(#edicaoIlha, #avisos) { display: none !important; }
 /* ---------- celular deitado: tudo mais baixinho ---------- */
 #ui[data-forma=deitado] > #edicaoIlha { --bt: max(44px, calc(46 * var(--u))); }
 #ui[data-forma=deitado] #edicaoIlha svg { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
-#ui[data-forma=deitado] .ed-alto span:not(.ed-letra) { display: none; }
+#ui[data-forma=deitado] .ed-alto span { display: none; }
 #ui[data-forma=deitado] .ed-alto button { width: 44px; padding: 0; justify-content: center; }
 #ui[data-forma=deitado] > #edicaoIlha > .ed-recado { max-width: calc(100vw - 280 * var(--u)); }
 #ui[data-forma=deitado] .ed-ferramentas { padding: calc(5 * var(--u)) calc(8 * var(--u)); grid-template-columns: repeat(10, minmax(0, calc(60 * var(--u)))); gap: calc(4 * var(--u)); }
@@ -134,7 +133,7 @@ body.edita-ilha #ui > :not(#edicaoIlha, #avisos) { display: none !important; }
 #ui[data-forma=deitado] .ed-botoes button { width: calc(70 * var(--u)); }
 #ui[data-forma=deitado] .ed-giros { top: calc(var(--t) + 54 * var(--u)); }
 #ui[data-forma=deitado] > #edicaoIlha > .ed-bandeja { top: calc(var(--t) + 52px); max-height: calc(100% - var(--t) - var(--b) - 60px); width: calc(82 * var(--u)); padding: calc(5 * var(--u)); }
-#ui[data-forma=deitado] .ed-bandeja b svg, #ui[data-forma=deitado] .ed-bandeja b .ed-letra { display: none; }
+#ui[data-forma=deitado] #edicaoIlha .ed-bandeja b svg { display: none; }
 #ui[data-forma=deitado] .ed-bandeja b { flex-direction: row; justify-content: center; font-size: calc(12 * var(--u)); gap: calc(4 * var(--u)); }
 #ui[data-forma=deitado] .ed-bandeja b i { position: static; }
 #ui[data-forma=deitado] .ed-fila img { width: calc(38 * var(--u)); height: calc(38 * var(--u)); }
