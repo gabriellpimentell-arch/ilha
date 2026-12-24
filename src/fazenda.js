@@ -172,7 +172,7 @@ export function createFazenda(ctx) {
       list.push({
         tipo, t, nome: t.nome, id: tipo + i, group: grupo, ossos, pos: grupo.position, rot: rand(-3, 3), quer: 0, raio: t.raio, meio: t.meio,
         cx: 0, cz: 0, nx: 0, nz: 0, modo: 'parado', espera: 1, rota: [], andou: 0, dist: 1, para: 0, semLugar: false, surge: 1,
-        passo: rand(0, 1), anda: 0, deita: 0, sono: 0, come: 0, alvo: 0, feliz: 9, aperto: 0, cede: false, sumido: true, olha: 0, olhaX: 0, fecha: 0, pisca: rand(1, 4), fase: rand(0, 6), bico: 0, hora: rand(-0.6, 0.6), fala: rand(8, 40),
+        passo: rand(0, 1), anda: 0, deita: 0, sono: 0, come: 0, alvo: 0, feliz: 9, aperto: 0, cede: false, sumido: true, atento: 0, olha: 0, olhaX: 0, fecha: 0, pisca: rand(1, 4), fase: rand(0, 6), bico: 0, hora: rand(-0.6, 0.6), fala: rand(8, 40),
       });
       list[list.length - 1].quer = list[list.length - 1].rot;
     }
@@ -335,7 +335,12 @@ export function createFazenda(ctx) {
     }
     // o jogador chega: olha para ele e, se estiver à toa, vira o corpo
     const vendo = b.d < 3 && b.sono < 0.5, rumo = Math.atan2(px - b.pos.x, pz - b.pos.z);
-    if ((vendo && b.modo === 'parado' && b.d < 1.9) || carinho) { if (!indo(b)) b.quer = rumo; b.espera = Math.max(b.espera, 0.6); }
+    if (carinho || b.d > 2.6) b.atento = 0;
+    if (carinho || (vendo && b.modo === 'parado' && b.d < 1.9 && b.atento < (noite(b) ? 1.5 : 5))) { // dá atenção por um tempo e volta à vida (ou ao sono)
+      b.atento += dt;
+      if (!indo(b)) b.quer = rumo;
+      b.espera = Math.max(b.espera, 0.6);
+    }
     // empurrado (a pessoa quer andar e não sai do lugar): abre passagem; se não der, cede e deixa passar, para ninguém ficar preso
     const colado = b.d < t.raio + t.meio + 0.5 ? distancia(b, px, pz) - t.raio : 9;
     if (colado < 0.26 && vel < 0.7 && Math.hypot(ctx.input?.x ?? 0, ctx.input?.z ?? 0) > 0.3) {
