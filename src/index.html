@@ -16,8 +16,15 @@
   <!-- Toque: área do direcional, que surge onde o dedo encosta. Vem primeiro para ficar atrás do resto. -->
   <div id="direcional" aria-hidden="true"><div id="aro"><div id="pino"></div></div></div>
 
-  <!-- Na tela do jogo só fica o relógio, que também abre a janela -->
-  <button id="relogio" title="Abrir a janela (Tab)"><span id="astro" aria-hidden="true"></span><b id="hora">08:00</b></button>
+  <!-- Relógio: também abre a janela. O selo é o clima e o desenho ao lado da hora, a estação -->
+  <button id="relogio" title="Abrir a janela (Tab)"><span class="ceu" aria-hidden="true"><span id="astro"></span><span id="clima" hidden></span></span><b id="hora">08:00</b><span id="estacao" aria-hidden="true"></span></button>
+  <!-- Laterais: ferramenta na mão (abre a gaveta), testes e girar a câmera -->
+  <button id="btFerramentas" class="lateral" title="Ferramentas (1 a 6)" aria-expanded="false" aria-controls="gaveta"></button>
+  <button id="btTestes" class="lateral" title="Testes: hora, clima e estação" aria-label="Testes: hora, clima e estação" aria-expanded="false" aria-controls="painelTestes"></button>
+  <div id="camera" role="group" aria-label="Girar a câmera" hidden>
+    <button id="btCamEsq" title="Girar a câmera para a esquerda (Q)" aria-label="Girar a câmera para a esquerda"></button>
+    <button id="btCamDir" title="Girar a câmera para a direita (E)" aria-label="Girar a câmera para a direita"></button>
+  </div>
   <!-- Só no deserto: os corações -->
   <div id="coracoes" role="img" hidden></div>
   <div id="avisos" role="status" aria-live="polite"></div>
@@ -28,9 +35,17 @@
   <div id="acoes">
     <button id="btAgir" aria-label="Agir" hidden><span id="btAgirIcone"></span><span>Agir</span></button>
     <button id="btModo" hidden></button>
+    <button id="btVirar" title="Girar o enfeite (R)" aria-label="Girar o enfeite" hidden></button>
     <button id="btDefender" aria-label="Defender (segure)" hidden><span id="btDefenderIcone"></span><span>Defender</span></button>
     <button id="btUsar" aria-label="Usar" hidden><span id="btUsarIcone"></span><span id="btUsarTexto">Usar</span></button>
   </div>
+
+  <!-- Abrem pelos botões laterais, sem pausar o jogo -->
+  <div id="gaveta" role="group" aria-label="Ferramentas" hidden></div>
+  <section id="painelTestes" aria-label="Testes" hidden>
+    <header><b>Testes</b><button id="fecharTestes" title="Fechar (Esc)" aria-label="Fechar os testes"></button></header>
+    <div id="testesCorpo"></div>
+  </section>
 
   <!-- Dentro de casa -->
   <button id="btEditar" hidden></button>

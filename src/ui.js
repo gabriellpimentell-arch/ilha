@@ -3,18 +3,49 @@
 import { ITEMS, SHOPS, PRIZES } from './data/items.js';
 import { KINDS, clamp } from './core.js';
 import { LOOK, LOOK_SLOTS } from './outfit.js';
-import { icon, kindIcon } from './icons.js';
+import { icon as drawIcon, kindIcon, ICON_IDS } from './icons.js';
+import { ESTACOES } from './tempo.js';
 import { createMapView } from './mapview.js';
 import { optionsPanel } from './options.js';
 
-/** Ferramentas na ordem das teclas 1 a 5. uso: o que "Usar" faz com ela. */
+/** Ferramentas na ordem das teclas 1 a 6. uso: o que "Usar" faz com ela. */
 export const TOOLS = [
   { id: 'hand', nome: 'Mão', uso: 'Guarda enfeites e arranca plantas e pedras.' },
   { id: 'shovel', nome: 'Pá', uso: 'Mexe no bloco à sua frente.' },
   { id: 'can', nome: 'Regador', uso: 'Planta regada cresce no dia seguinte.' },
   { id: 'net', nome: 'Rede', uso: 'Chegue devagar e pegue bichinhos.' },
   { id: 'rod', nome: 'Vara', uso: 'De frente para a água. Boia afundou? Use de novo!' },
+  { id: 'hoe', nome: 'Enxada', uso: 'Prepara a terra: nela, as plantas crescem mais rápido.' },
 ];
+const toolArt = (id) => (id === 'hoe' ? 'hoe' : `tool_${id}`);
+/** Painel de testes. ate: última hora em que o período ainda vale. */
+const PERIODOS = [
+  { nome: 'Manhã', arte: 'ui_manha', hora: 7, ate: 9 },
+  { nome: 'Dia', arte: 'ui_dia', hora: 12, ate: 15 },
+  { nome: 'Tarde', arte: 'ui_tarde', hora: 17.5, ate: 18 },
+  { nome: 'Noite', arte: 'ui_noite', hora: 21, ate: 23 },
+];
+const periodoDe = (h) => (h < 5 ? 3 : PERIODOS.findIndex((p) => h <= p.ate));
+/** Nome e desenho de cada clima; no inverno a chuva é neve. */
+const climaInfo = (id, neve) => ({
+  sol: { nome: 'Ensolarado', arte: 'ui_sol' },
+  ameno: { nome: 'Ameno', arte: 'ui_ameno' },
+  chuva: neve ? { nome: 'Neve', arte: 'ui_neve' } : { nome: 'Chuvoso', arte: 'ui_chuva' },
+})[id];
+const QUARTO = Math.PI / 4; // rad que cada botão de girar a câmera soma
+
+/** Desenho simples para ícones que ainda não existem em icons.js; some sozinho quando existirem. */
+const letra = (t, cor) => `<text x="12" y="19" text-anchor="middle" font-size="20" font-weight="700" fill="${cor}">${t}</text>`;
+const traco = (d) => `<path d="${d}" fill="none" stroke="#4a3a35" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`;
+const PROVISORIO = {
+  hoe: traco('M8 21L15 5M15 5l-7 1-2 4'), ui_testes: traco('M4 7h9M17 7h3M4 17h3M11 17h9M15 4v6M9 14v6'),
+  ui_girar_esq: traco('M6 5v5h5M6 10a7 7 0 1 1-1 5'), ui_girar_dir: traco('M18 5v5h-5M18 10a7 7 0 1 0 1 5'), ui_girar: traco('M18 5v5h-5M18 10a7 7 0 1 0 1 5'),
+  ui_primavera: letra('✿', '#e77fae'), ui_verao: letra('☀', '#e8a020'), ui_outono: letra('❧', '#c9682c'), ui_inverno: letra('❄', '#4a9cc9'),
+  ui_sol: letra('☀', '#e8a020'), ui_ameno: letra('☁', '#7d97a8'), ui_chuva: letra('☂', '#3f7fc4'), ui_neve: letra('❄', '#4a9cc9'),
+  ui_manha: letra('☼', '#e58a4a'), ui_dia: letra('☀', '#e8a020'), ui_tarde: letra('◒', '#d9692f'), ui_noite: letra('☾', '#5b63b5'),
+};
+const icon = (id, px = 40) => (!PROVISORIO[id] || ICON_IDS.includes(id) ? drawIcon(id, px)
+  : `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true">${PROVISORIO[id]}</svg>`);
 /** O que a pá faz, na ordem das teclas Z, X e C. */
 const SHOVEL = [
   { id: 'raise', nome: 'Subir', tecla: 'Z' },
@@ -67,6 +98,8 @@ export function createUI(ctx) {
   const inside = () => ctx.mode === 'dentro';
   /** No deserto, com espada e escudo na mão. */
   const armed = () => !!ctx.combate?.armado;
+  /** No modo edição da ilha (editor.js) só a interface dele aparece. */
+  const islandEdit = () => !!ctx.editor?.ativo;
   const noTools = () => toast(armed() ? 'Aqui no deserto, só espada e escudo.' : 'Ferramentas só lá fora.');
   const onTouch = () => root.classList.contains('toque');
 
@@ -117,6 +150,7 @@ export function createUI(ctx) {
     if (veil.dark) return Promise.resolve().then(fn); // já está escuro: evita um esperar pelo outro
     const run = async () => {
       veil.active = true;
+      closeSide();
       releaseTouch();
       try {
         await veilTo(1);
@@ -156,6 +190,7 @@ export function createUI(ctx) {
     const opts = choices?.length ? choices : null;
     if (!list.length && !opts) return Promise.resolve(null);
     if (!list.length) list.push('...');
+    closeSide();
     releaseTouch();
     return new Promise((resolve) => {
       talk = { lines: list, i: 0, n: 0, t: 0, choices: opts, voz, sel: 0, ready: false, resolve };
@@ -251,6 +286,8 @@ export function createUI(ctx) {
    */
   function openWindow(title, art, draw, { tipo, extra, onClose, mayor } = {}) {
     if (talk || veil.active || editing) return false; // nada abre por cima de conversa, troca de cena ou edição
+    if (islandEdit()) return false;
+    closeSide();
     releaseTouch();
     if (!win) play('ui_open');
     for (const t of toasts) t.left = Math.min(t.left, 0.25); // aviso velho não tapa a janela
@@ -529,23 +566,23 @@ export function createUI(ctx) {
     if (close) closeWindow(); else refresh();
   }
   const toolbar = () => el('div', { className: 'ferramentas', role: 'group', ariaLabel: 'Ferramentas' }, ...TOOLS.map((t, i) => {
-    const b = toolButton(`tool_${t.id}`, t.nome, i + 1, t.id === state.tool && !state.hold, { tool: t.id }, () => pickTool(t.id, twice(t.id)));
+    const b = toolButton(toolArt(t.id), t.nome, i + 1, t.id === state.tool && !state.hold, { tool: t.id }, () => pickTool(t.id, twice(t.id)));
     b.confirm = () => pickTool(t.id, bagTool && t.id === state.tool && !state.hold); // Enter de novo fecha
     return b;
   }));
   function toolDetail() {
     const t = TOOLS.find((o) => o.id === state.tool);
-    if (t.id !== 'shovel') return [about(`tool_${t.id}`, t.nome, t.uso)];
+    if (t.id !== 'shovel') return [about(toolArt(t.id), t.nome, t.uso)];
     const floor = KINDS[state.floor];
     return [
       state.shovel !== 'floor' && about('tool_shovel', t.nome, t.uso),
       el('div', { className: 'modos', role: 'group', ariaLabel: 'O que a pá faz' }, ...SHOVEL.map((m) => toolButton(`ui_${m.id}`, m.nome, m.tecla,
         m.id === state.shovel, { shovel: m.id }, () => setShovel(m.id)))),
       state.shovel === 'floor' && el('b', { className: 'nomePiso', textContent: floor?.nome ?? '' }),
-      state.shovel === 'floor' && el('div', { className: 'pisos', role: 'group', ariaLabel: 'Pisos' }, ...KINDS.map((k, i) => el('button', {
+      state.shovel === 'floor' && el('div', { className: 'pisos', role: 'group', ariaLabel: 'Pisos' }, ...KINDS.map((k, i) => !k.oculto && el('button', {
         className: `piso${i === state.floor ? ' ativa' : ''}`, title: k.nome, ariaLabel: `Piso: ${k.nome}`, ariaPressed: String(i === state.floor),
         innerHTML: kindIcon(i, 44), data: { floor: i }, onclick: () => { setFloor(i); if (twice(`piso${i}`)) closeWindow(); },
-      }))),
+      })).filter(Boolean)),
     ];
   }
   function itemDetail() {
@@ -558,12 +595,21 @@ export function createUI(ctx) {
       act.texto ? buttons(action(act.texto, () => useItem(bagItem))) : note(act.aviso),
     ];
   }
+  /** "Dia 8" com o desenho da estação; o nome dela some em tela estreita. */
+  function dayChip() {
+    const nome = ESTACOES[ctx.tempo?.estacao]?.nome;
+    if (!nome) return chip(`Dia ${state.day}`);
+    const c = chip(pic(`ui_${ctx.tempo.id}`, 22), el('span', { textContent: `Dia ${state.day}` }), el('span', { className: 'estacao', textContent: `· ${nome}` }));
+    c.id = 'qtdDia';
+    c.title = `Dia ${state.day}, ${nome}`;
+    return c;
+  }
   const bagPage = {
     enter() {
       bagTool = state.tool !== 'hand' && !state.hold && !inside();
       if (state.hold) bagItem = state.hold;
     },
-    extra: () => [chip(`Dia ${state.day}`), balance()],
+    extra: () => [dayChip(), balance()],
     draw() {
       const list = owned();
       bagItem = keep(list, bagItem);
@@ -679,11 +725,11 @@ export function createUI(ctx) {
     ['W A S D', 'Andar. Com Shift, correr'],
     ['E', 'Agir: conversar, colher, entrar'],
     ['Espaço', 'Usar o que está na mão'],
-    ['Tab', 'Abrir e fechar a janela'],
-    ['Q E', 'Trocar de aba'],
-    ['1 2 3 4 5', 'Escolher a ferramenta'],
+    ['Q E', 'Girar a câmera (E gira quando não há com o que agir)'],
+    ['R', 'Girar a cerca ou o enfeite; trocar o piso da pá'],
+    ['1 2 3 4 5 6', 'Escolher a ferramenta'],
     ['Z X C', 'Pá: subir, abaixar, piso'],
-    ['Q R', 'Trocar o piso ou o item na mão'],
+    ['Tab', 'Abrir e fechar a janela. Nela, Q e E trocam de aba'],
     ['M', 'Ligar e desligar o som'],
     ['Roda', 'Aproximar a câmera'],
   ];
@@ -691,7 +737,9 @@ export function createUI(ctx) {
     ['Lado esquerdo', 'Arraste para andar. Mais longe, corre'],
     ['Agir', 'Conversar, colher, entrar'],
     ['Usar', 'Usa o que está na mão'],
+    ['Ferramenta', 'O botão embaixo do relógio troca o que está na mão'],
     ['Relógio', 'Abre a janela'],
+    ['Setas redondas', 'Giram a câmera'],
     ['Dois dedos', 'Aproximam a câmera'],
   ];
   // No deserto; a tecla entre parênteses some no toque.
@@ -704,6 +752,7 @@ export function createUI(ctx) {
     ['tool_rod', 'Vara na mão, de frente para a água. Boia afundou? Use de novo.'],
     ['tool_net', 'Rede na mão, chegue devagar e use perto do bichinho.'],
     ['tool_can', 'Plante na grama e regue: cresce no dia seguinte.'],
+    ['hoe', 'Com a enxada, prepare a terra antes de plantar: cresce ainda mais rápido.'],
     ['ui_edit', 'Em casa, "Editar casa" muda os móveis de lugar.'],
   ];
   let optTab = 'ajustes', asking = false; // asking: confirmando o recomeço
@@ -868,7 +917,7 @@ export function createUI(ctx) {
   function inHand(px) {
     const { hold, tool, shovel, floor } = state;
     if (hold) return [icon(hold, px), `${ITEMS[hold].nome} x${state.inv[hold] ?? 0}`];
-    if (tool !== 'shovel') return [icon(`tool_${tool}`, px), TOOLS.find((t) => t.id === tool)?.nome ?? ''];
+    if (tool !== 'shovel') return [icon(toolArt(tool), px), TOOLS.find((t) => t.id === tool)?.nome ?? ''];
     if (shovel === 'floor') return [kindIcon(floor, px), KINDS[floor]?.nome ?? ''];
     return [icon(`ui_${shovel}`, px), SHOVEL.find((m) => m.id === shovel)?.nome ?? ''];
   }
@@ -900,24 +949,32 @@ export function createUI(ctx) {
     state.floor = kind;
     touched();
   }
-  /** Q e R: troca o item na mão ou o piso. */
-  function cycle(dir) {
+  /** Há o que girar agora, na mão ou à frente? Quem sabe é interact.js (podeGirar). Com a pá, não: R troca o piso e o botão dela ocupa o lugar. */
+  const canSpin = () => !!ctx.interact?.gira && !inside() && !islandEdit() && state.tool !== 'shovel' && (ctx.interact.podeGirar ?? !!(state.hold && ITEMS[state.hold]?.coloca));
+  function spin() {
+    if (!canSpin()) return false;
+    return ctx.interact.gira() !== false;
+  }
+  /** R: gira o enfeite da mão ou da frente ou, se não há o que girar, troca o piso da pá ou a semente. */
+  function cycle() {
+    if (spin()) return;
     if (state.hold) {
       const list = owned().filter(holdable);
-      state.hold = list[(list.indexOf(state.hold) + dir + list.length) % list.length];
+      state.hold = list[(list.indexOf(state.hold) + 1) % list.length];
     } else if (state.tool === 'shovel' && state.shovel === 'floor') {
-      state.floor = (state.floor + dir + KINDS.length) % KINDS.length;
+      do state.floor = (state.floor + 1) % KINDS.length; while (KINDS[state.floor].oculto);
     } else return;
     play('ui_select');
     touched();
   }
-  /** 1 a 5 escolhem a ferramenta; Z, X e C, o que a pá faz. */
+  /** 1 a 6 escolhem a ferramenta; Z, X e C, o que a pá faz. */
   function toolKey(e) {
-    const n = /^(?:Digit|Numpad)([1-5])$/.exec(e.code)?.[1];
+    const n = /^(?:Digit|Numpad)([1-6])$/.exec(e.code)?.[1];
     const mode = SHOVEL.find((m) => e.code === `Key${m.tecla}`)?.id;
     if (!n && !mode) return false;
     if (inside()) { noTools(); return true; }
     play('ui_select');
+    closeSide();
     bagTool = true;
     if (n) setTool(TOOLS[n - 1].id); else setShovel(mode);
     return true;
@@ -980,6 +1037,83 @@ export function createUI(ctx) {
     setShovel(SHOVEL[(i + 1) % SHOVEL.length].id);
   };
 
+  // ---------- laterais: gaveta de ferramentas, painel de testes e botões de girar ----------
+  // Nada aqui pausa o jogo: a gaveta fecha ao tocar fora; o painel fica aberto até fechar, para ver o efeito andando.
+  let side = null; // 'gaveta' | 'painelTestes' | null
+  const SIDES = { gaveta: 'btFerramentas', painelTestes: 'btTestes' };
+  function openSide(id) {
+    side = id;
+    for (const [box, bt] of Object.entries(SIDES)) {
+      $(box).hidden = box !== id;
+      $(bt).setAttribute('aria-expanded', String(box === id));
+    }
+    root.classList.toggle('testando', id === 'painelTestes');
+    if (id === 'gaveta') drawDrawer();
+    if (id === 'painelTestes') drawTests();
+  }
+  const closeSide = () => { if (side) openSide(null); };
+  for (const [box, bt] of Object.entries(SIDES)) $(bt).onclick = () => openSide(side === box ? null : box);
+  window.addEventListener('pointerdown', (e) => {
+    if (side === 'gaveta' && !e.target.closest?.('#gaveta, #btFerramentas')) closeSide();
+  }, true);
+
+  $('gaveta').append(...TOOLS.map((t, i) => toolButton(toolArt(t.id), t.nome, i + 1, false, { gaveta: t.id }, () => {
+    closeSide();
+    bagTool = true;
+    setTool(t.id);
+  })));
+  function drawDrawer() {
+    for (const b of $('gaveta').children) {
+      const on = b.dataset.gaveta === state.tool && !state.hold;
+      b.classList.toggle('ativa', on);
+      b.ariaPressed = String(on);
+    }
+  }
+
+  /** Muda o tempo e já mostra o que passou a valer. */
+  const setTempo = (fn) => () => { fn(); ctx.save?.mark(); drawHud(); };
+  const testButton = (nome, arte, data, onclick) => el('button', { ariaPressed: 'false', data, innerHTML: `${arte ? icon(arte, 26) : ''}<span>${nome}</span>`, onclick: setTempo(onclick) });
+  const testRow = (nome, ...kids) => el('div', { className: 'linha', role: 'group', ariaLabel: nome }, el('b', { textContent: nome }), ...kids);
+  const hourOut = el('output', { id: 'testeHoraTexto' });
+  const hourBar = el('input', { id: 'testeHora', type: 'range', min: 0, max: 23, step: 1, ariaLabel: 'Hora do dia', oninput: () => setTempo(() => ctx.tempo.setHora(+hourBar.value))() });
+  $('testesCorpo').append(
+    testRow('Período', ...PERIODOS.map((p, i) => testButton(p.nome, p.arte, { periodo: i }, () => ctx.tempo.setHora(p.hora)))),
+    el('label', { className: 'hora' }, el('b', { textContent: 'Hora' }), hourBar, hourOut),
+    testRow('Clima', ...[null, 'sol', 'ameno', 'chuva'].map((c) => testButton(c ? climaInfo(c).nome : 'Automático', c ? climaInfo(c).arte : 'ui_rotate', { clima: c ?? 'auto' }, () => ctx.tempo.setClima(c)))),
+    testRow('Estação', ...ESTACOES.map((e, i) => testButton(e.nome, `ui_${e.id}`, { estacao: i }, () => ctx.tempo.setEstacao(i)))),
+  );
+  $('fecharTestes').innerHTML = icon('ui_close', 20);
+  $('fecharTestes').onclick = closeSide;
+  /** Marca o que está valendo; no Automático, o clima do momento ganha um contorno. */
+  function drawTests() {
+    const { tempo } = ctx, h = Math.floor(state.minutes / 60), fixo = state.tempo?.clima ?? null;
+    const mark = (sel, on, now = false) => {
+      const b = $('testesCorpo').querySelector(sel);
+      b.classList.toggle('ativo', on);
+      b.classList.toggle('agora', now);
+      b.ariaPressed = String(on);
+    };
+    PERIODOS.forEach((_, i) => mark(`[data-periodo="${i}"]`, i === periodoDe(h)));
+    ESTACOES.forEach((_, i) => mark(`[data-estacao="${i}"]`, i === tempo.estacao));
+    mark('[data-clima=auto]', !fixo);
+    for (const c of ['sol', 'ameno', 'chuva']) mark(`[data-clima=${c}]`, fixo === c, !fixo && tempo.clima === c);
+    if (changed('testNeve', tempo.neve)) {
+      const { nome, arte } = climaInfo('chuva', tempo.neve);
+      $('testesCorpo').querySelector('[data-clima=chuva]').innerHTML = `${icon(arte, 26)}<span>${nome}</span>`;
+    }
+    if (+hourBar.value !== h) hourBar.value = h;
+    hourBar.setAttribute('aria-valuetext', `${h} horas`);
+    hourOut.textContent = ctx.systems.clock();
+  }
+
+  $('btTestes').innerHTML = icon('ui_testes', 28);
+  for (const [id, arte, dir] of [['btCamEsq', 'ui_girar_esq', -1], ['btCamDir', 'ui_girar_dir', 1]]) {
+    $(id).innerHTML = icon(arte, 26);
+    $(id).onclick = () => ctx.cam.gira?.(dir * QUARTO);
+  }
+  $('btVirar').innerHTML = `${icon('ui_girar', 30)}<span>Girar</span><kbd>R</kbd>`;
+  $('btVirar').onclick = spin;
+
   // ---------- editor da casa ----------
   let editing = false;
   let holding = null; // seta apertada: { dx, dz, t }
@@ -987,6 +1121,7 @@ export function createUI(ctx) {
   function startEdit() {
     if (!inside() || !ctx.interior.edit || editing || talk || win || veil.active || ctx.switching || ctx.player.busy) return;
     if (ctx.player.rig.playing === 'sleep') return;
+    closeSide();
     releaseTouch();
     ctx.interior.edit.onChange = drawEditor;
     ctx.interior.edit.start();
@@ -1065,11 +1200,34 @@ export function createUI(ctx) {
     if (changed('night', night)) {
       $('astro').className = night ? 'lua' : 'sol';
       $('astro').innerHTML = icon(night ? 'ui_moon' : 'ui_sun', 30);
-      $('relogio').setAttribute('aria-label', `Abrir a janela. É ${night ? 'noite' : 'dia'}.`);
     }
-    if (changed('place', inside())) $('btEditar').hidden = !inside() || !ctx.interior.edit; // só a sua casa
+    // Estação ao lado da hora; o clima é um selo no sol ou na lua, só quando não está aberto.
+    const { estacao = 0, clima = 'sol', neve = false } = ctx.tempo ?? {}, tempoNome = climaInfo(clima, neve);
+    if (changed('estacao', estacao)) $('estacao').innerHTML = icon(`ui_${ESTACOES[estacao].id}`, 22);
+    if (changed('clima', `${clima}|${neve}`)) {
+      $('clima').hidden = clima === 'sol';
+      $('clima').innerHTML = icon(tempoNome.arte, 20);
+    }
+    if (changed('relogio', `${night}|${estacao}|${clima}`)) {
+      const agora = `${night ? 'Noite' : 'Dia'}, ${ESTACOES[estacao].nome}, ${tempoNome.nome.toLowerCase()}`;
+      $('relogio').setAttribute('aria-label', `Abrir a janela. ${agora}.`);
+      $('relogio').title = `${agora}. Abrir a janela (Tab)`;
+    }
+    if (side === 'painelTestes') drawTests();
+    const place = `${inside()}|${ctx.interior?.id}`;
+    if (changed('place', place)) $('btEditar').hidden = !inside() || !ctx.interior.edit; // só a sua casa
+    // Dentro das casas não há ferramentas e a câmera é fixa; no deserto a câmera gira, mas a mão é da espada.
+    if (changed('gaveta', inside())) { $('btFerramentas').hidden = inside(); if (side === 'gaveta') closeSide(); }
+    if (changed('gira', !!ctx.cam?.gira && (!inside() || !!ctx.interior?.aberto))) $('camera').hidden = !shown.gira;
+    if (changed('virar', canSpin())) $('btVirar').hidden = !shown.virar;
     if (state.hold && !(state.inv[state.hold] > 0)) state.hold = null; // acabou
     const { tool, shovel, floor, hold } = state;
+    if (changed('ferramenta', `${hold}|${tool}`)) {
+      const nome = hold ? ITEMS[hold].nome : TOOLS.find((t) => t.id === tool)?.nome ?? '';
+      $('btFerramentas').innerHTML = icon(hold ?? toolArt(tool), 32);
+      $('btFerramentas').setAttribute('aria-label', `Ferramentas. Na mão: ${nome}`);
+      if (side === 'gaveta') drawDrawer();
+    }
     const held = hold ? `${hold} ${state.inv[hold]}` : '', first = !('held' in shown);
     if (changed('held', held) && held && !first) flash(); // pegou da mochila ou plantou um
 
@@ -1209,12 +1367,14 @@ export function createUI(ctx) {
       if (talk) talkKey(e); else if (win) windowKey(e); else editorKey(e);
       return true;
     }
+    if (islandEdit()) return false; // as teclas são do editor da ilha
     if (e.repeat) return false;
     if (toolKey(e)) return true;
-    if (e.code === 'KeyQ' || e.code === 'KeyR') {
-      if (!inside()) cycle(e.code === 'KeyQ' ? -1 : 1);
+    if (e.code === 'KeyR') { // Q e E são da câmera (main.js)
+      if (!inside()) cycle();
       return true;
     }
+    if (e.code === 'Escape' && side) { play('ui_close'); closeSide(); return true; }
     const action = {
       Tab: () => hub(), Escape: () => hub(), KeyI: bag, KeyB: () => hub('colecao'), KeyN: () => hub('mapa'), KeyO: goals, KeyH: help, KeyM: toggleMute,
     }[e.code];
@@ -1225,6 +1385,7 @@ export function createUI(ctx) {
   // ---------- quadro a quadro ----------
   let tick = 0;
   function update(dt) {
+    if (changed('edicaoIlha', islandEdit())) { root.classList.toggle('na-edicao', shown.edicaoIlha); if (shown.edicaoIlha) { closeSide(); releaseTouch(); } }
     updateVeil(dt);
     updateTalk(dt);
     updateEditor(dt);
@@ -1247,6 +1408,6 @@ export function createUI(ctx) {
     get isOpen() { return !!(talk || win || veil.active || editing); },
     show() { root.hidden = false; layout(); drawHud(); },
     /** Some com tudo (menu principal na frente). */
-    hide() { closeWindow(true); releaseTouch(); root.hidden = true; },
+    hide() { closeWindow(true); closeSide(); releaseTouch(); root.hidden = true; },
   };
 }
