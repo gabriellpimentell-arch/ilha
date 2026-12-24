@@ -28,7 +28,7 @@ export const KINDS = [
   { id: 'parquet', nome: 'Taco de madeira', cor: ['#c88a55', '#b0713f'], som: 'madeira' },
   { id: 'pisantes', nome: 'Pedras na grama', cor: ['#8fcf5f', '#cfcabd'], som: 'caminho' },
   { id: 'folhas', nome: 'Folhas secas', cor: ['#d98f4a', '#b9683a'], som: 'grama' },
-  { id: 'areia_rosa', nome: 'Areia rosa', cor: ['#f7d3c4', '#eebcae'], som: 'areia' },
+  { id: 'areia_rosa', nome: 'Areia rosa', cor: ['#f8cfc8', '#efb8b2'], som: 'areia' },
 ];
 export const isGrass = (k) => !!KINDS[k]?.grama;
 
