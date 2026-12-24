@@ -440,7 +440,7 @@ export function createProps(ctx) {
 
   // ---------- quem aparece ----------
   const seen = new THREE.Vector3();
-  let atX = 0, atZ = 0, known = false; // jogador na última varredura (antes da primeira, tudo visível)
+  let atX = 0, atZ = 0, warm = false, known = false; // jogador na última varredura (antes da primeira, tudo visível)
   const eye = new Float64Array(16), last = new Float64Array(16); // câmera agora e na última varredura
   let tanX = 1, tanY = 1, sun = null;
   const sunDir = new THREE.Vector3(0, 1, 0), sunRight = new THREE.Vector3(), sunUp = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0), lastSun = new THREE.Vector3();
@@ -528,6 +528,7 @@ export function createProps(ctx) {
       sun = scene.children.find((o) => o.isDirectionalLight && o.castShadow) ?? null; // sky.js nasce depois
       sun?.shadow.camera.layers.enable(SHADE);
     }
+    if (!warm) { warm = true; return; } // o primeiro quadro, ainda atrás da tela de carregar, desenha tudo: nada engasga ao aparecer depois
     let far = !known;
     eye.set(c.matrixWorldInverse.elements);
     for (let i = 0; i < 12; i++) far ||= Math.abs(eye[i] - last[i]) > 0.01;

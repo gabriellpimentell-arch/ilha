@@ -108,6 +108,7 @@ uniform sampler2D uMapa;   // r = piso, g = nível de cada célula (+ 10 se as 8
 uniform sampler2D uRuido;
 uniform sampler2D uCosta;  // g = distância até a linha d'água
 uniform float uTempo;
+uniform float uSimples;     // gráficos: 0 alto, 1 médio (sem os grãos), 2 leve (sem miudezas e com emenda seca)
 uniform vec3 uCorA[${NK}];
 uniform vec3 uCorB[${NK}];
 uniform vec4 uRegra[${NK}]; // altura, solto, peso na diagonal, quanto a cor varia
@@ -130,7 +131,7 @@ float cheio(float d, float e) { return 1.0 - smoothstep(-e, e, d); } // 1 dentro
 
 /** Pedrinhas soltas: cor em rgb já com luz; pinta sobre c com sombra própria. s por metro, n quantidade, r raio (fração). */
 vec3 pedrinhas(vec3 c, vec2 q, float s, float n, float r, vec3 cor, float some) {
-  if (some <= 0.0) return c;
+  if (some <= 0.0 || uSimples > 1.5) return c;
   vec2 p = q * s, i = floor(p), f = p - i, a = rnd2(i + 3.7);
   float t = rnd(i + 9.1);
   if (t > n) return c;
@@ -154,6 +155,7 @@ vec2 peca(vec2 e, vec2 h, float r, float junta, float bisel) {
 }
 /** Tufos de 3 folhinhas espalhados: s por metro, quantidade n (0..1). */
 float tufos(vec2 q, float s, float n) {
+  if (uSimples > 1.5) return 0.0;
   vec2 i = floor(q * s), f = fract(q * s) - 0.5;
   if (rnd(i) > n) return 0.0;
   f -= (rnd2(i + 7.0) - 0.5) * 0.36;
@@ -195,7 +197,7 @@ vec3 folha(vec3 c, vec2 q, float s, float n) {
 
 vec3 grama(vec3 c, vec2 q, vec4 n, float escuro) {
   // pinceladas curtas; mais escuro por baixo do capim 3D, para as folhas saltarem
-  float t = ruido(q * vec2(1.7, 0.7) + n.r * 0.6, 0.6).b;
+  float t = uSimples > 1.5 ? 0.5 : ruido(q * vec2(1.7, 0.7) + n.r * 0.6, 0.6).b;
   c *= escuro * (0.9 + 0.2 * n.g + 0.2 * (t - 0.5) * fina);
   return c;
 }
@@ -203,7 +205,8 @@ vec3 grama(vec3 c, vec2 q, vec4 n, float escuro) {
 vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
   vec3 A = uCorA[k], B = uCorB[k], c = mix(A, B, uRegra[k].w * mancha.x);
   if (uRegra[k].w >= 1.0) c *= mix(vec3(0.89, 0.965, 1.04), vec3(1.12, 1.035, 0.88), mancha.y);
-  vec4 n = ruido(q, 0.23), n2 = ruido(vec2(q.y, -q.x) * 0.97 + 3.1, 0.071);
+  vec4 n = ruido(q, 0.23), n2 = vec4(0.5);
+  if (k == 1 || k == 2 || k > 6) n2 = ruido(vec2(q.y, -q.x) * 0.97 + 3.1, 0.071); // o gramado não usa
   float h = 0.5;
   // as contas mais compridas aparecem uma vez só no programa: ele é copiado em cada chamada, e a placa demora a montá-lo
   vec4 e = vec4(0.0); // pedras encaixadas (7, 12, 13 e 15)
@@ -439,15 +442,16 @@ vec4 desenha(int k, vec2 q, float w, vec2 mancha) {
   return vec4(c, h);
 }
 
-/** Quais são os dois pisos que mais pesam no ponto q; r2 = ruído miúdo da emenda, com o quanto a borda se desfaz em a. */
+/** Quais são os dois pisos que mais pesam no ponto q; r2 = ruído miúdo da emenda, com a força do relevo em a. */
 void emenda(vec2 q, int k, inout int a, inout int b, inout float d, inout vec4 r2) {
-  vec4 r1 = ruido(q, 0.19);
-  r2 = ruido(q.yx + 1.7, 0.62);
-
   // pisos das 4 células mais próximas, só as do mesmo nível
   float nivel = max(1.0, floor(vChao.y / ${LEVEL_H.toFixed(1)} + 0.5));
   vec2 g = q + ${(HALF - 0.5).toFixed(1)}, i0 = floor(g), f = g - i0;
   vec2 m0 = celula(i0), m1 = celula(i0 + vec2(1.0, 0.0)), m2 = celula(i0 + vec2(0.0, 1.0)), m3 = celula(i0 + 1.0);
+  // as quatro iguais: daqui a borda deformada (até 0,34) não alcança ponto nenhum
+  if (m0 == m1 && m0 == m2 && m0 == m3) { if (m0.y == nivel) a = int(m0.x); return; }
+  vec4 r1 = ruido(q, 0.19);
+  r2 = ruido(q.yx + 1.7, 0.62);
   vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
   // de quanto a borda se desfaz aqui; depois ela se deforma: ondas largas e um desfiado miúdo
   float solto = clamp(2.0 * dot(w, vec4(uRegra[int(m0.x)].y, uRegra[int(m1.x)].y, uRegra[int(m2.x)].y, uRegra[int(m3.x)].y)), 0.0, 1.0);
@@ -473,8 +477,8 @@ void emenda(vec2 q, int k, inout int a, inout int b, inout float d, inout vec4 r
   float wb = max(max(t4.x, t4.y), max(t4.z, t4.w));
   int outro = t4.x == wb ? ks.x : t4.y == wb ? ks.y : t4.z == wb ? ks.z : ks.w;
   d = wa - wb;
-  if (wb > 0.0 && d <= 0.42) b = outro;
-  r2.a = solto;
+  r2.a = solto * (0.3 + 0.7 * smoothstep(0.5, 0.95, max(uRegra[a].y, uRegra[outro].y))); // quanto o relevo mexe na emenda
+  if (uSimples < 1.5 && wb > 0.0 && d <= min(0.42, 0.24 + px * 1.5 + 0.32 * r2.a)) b = outro; // mais longe, o segundo piso não aparece
 }
 
 vec3 pintaChao(vec3 cor) {
@@ -484,7 +488,8 @@ vec3 pintaChao(vec3 cor) {
   px = max(dq.x, dq.y);
   nitidez = log2(max(px, 0.0005) * 256.0);
   fina = 1.0 - smoothstep(0.03, 0.09, px);
-  grao = 1.0 - smoothstep(0.012, 0.035, px);
+  grao = uSimples > 0.5 ? 0.0 : 1.0 - smoothstep(0.012, 0.035, px);
+  if (uSimples > 1.5) fina *= 0.6;
   if (k >= ${PLANKS}) {
     float x = q.x + q.y;
     if (k == ${PLANKS}) {
@@ -512,7 +517,7 @@ vec3 pintaChao(vec3 cor) {
   }
   float ha = uRegra[a].x, hb = uRegra[b].x, mole = min(uRegra[a].y, uRegra[b].y);
   // quem tem relevo mais alto naquele ponto aparece primeiro: a emenda contorna pedras e torrões
-  float s = d + ((pa.a - pb.a) * 0.24 + (r2.b - 0.5) * 0.16) * r2.a * (0.3 + 0.7 * smoothstep(0.5, 0.95, max(uRegra[a].y, uRegra[b].y)));
+  float s = d + ((pa.a - pb.a) * 0.24 + (r2.b - 0.5) * 0.16) * r2.a;
   float larga = mix(0.035, 0.1, mole * (1.0 - smoothstep(0.1, 0.5, abs(ha - hb)))) + px * 1.5;
   float t = smoothstep(-larga, larga, s), alto = clamp((ha - hb) * 3.0, -1.0, 1.0);
   // sombra do piso alto sobre o baixo e um fio de luz na quina do alto
@@ -885,7 +890,9 @@ export function createTerrain(ctx) {
   // piso e nível de cada célula, para o shader misturar os vizinhos na emenda
   const cells = new Uint8Array(N * N * 2), cellTex = new THREE.DataTexture(cells, N, N, THREE.RGFormat);
   const water = makeWater();
+  const uSimples = { value: 0 };
   const landMat = makeLandMaterial({
+    uSimples,
     uMapa: { value: cellTex }, uRuido: { value: water.uniforms.uNoise.value }, uCosta: water.uniforms.uCoast, uTempo: water.uniforms.uTime,
     uCorA: { value: TOP.map((c) => new THREE.Vector3(...c[0])) }, uCorB: { value: TOP.map((c) => new THREE.Vector3(...c[1])) },
     uRegra: { value: KINDS.map((k, i) => new THREE.Vector4(...(RULE[k.id] ?? [0.5, 0.5]), WEIGHT[i], NATURAL[i] ? 1 : 0)) },
@@ -1193,6 +1200,8 @@ export function createTerrain(ctx) {
   return {
     group,
     rebuild,
+    /** 'leve' | 'medio' | 'alto': quanto detalhe o piso desenha (quem chama é grass.js, junto com o gramado). */
+    setLevel(id) { uSimples.value = { leve: 2, medio: 1 }[id] ?? 0; },
     /** Extra: partículas para outros efeitos (folhas, poeira, respingo). */
     puff: parts.puff,
     update(dt) {

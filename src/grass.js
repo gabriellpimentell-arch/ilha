@@ -20,7 +20,7 @@ const LAWN = {
 };
 const RULES = KINDS.map((k) => LAWN[k.id] ?? null);
 // Opções de gráficos: q = densidade; perto = até que distância da câmera (m) a folha ganha a curva completa.
-const LEVELS = { leve: { q: 0.5, perto: 0 }, medio: { q: 0.78, perto: 10 }, alto: { q: 1, perto: 14 } };
+const LEVELS = { leve: { q: 0.5, perto: 0 }, medio: { q: 0.78, perto: 10 }, alto: { q: 1, perto: 12 } };
 // Raio sem grama em volta de cada objeto (m) e quem fica com a grama baixinha em volta.
 const CLEAR = {
   tree: 0.2, pine: 0.2, palm: 0.18, bush: 0.3, rock: 0.34, barrel: 0.32, crate: 0.4, flowerpot: 0.3,
@@ -395,11 +395,15 @@ export function createGrass(ctx) {
     group,
     /** 0..1: densidade do gramado (main.js diminui em aparelho lento). */
     get quality() { return quality; },
-    set quality(q) { quality = clamp(q, 0, 1); },
+    set quality(q) {
+      quality = clamp(q, 0, 1);
+      ctx.terrain.setLevel(quality < 0.55 ? 'leve' : quality < 0.8 ? 'medio' : 'alto'); // aparelho lento: o piso também alivia
+    },
     /** 'leve' | 'medio' | 'alto' (Opções): densidade e detalhe das folhas. */
     setLevel(id) {
       level = LEVELS[id] ?? level;
       quality = level.q;
+      ctx.terrain.setLevel(id);
     },
     update(dt) {
       uTime.value += dt;
