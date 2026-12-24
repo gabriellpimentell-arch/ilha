@@ -119,7 +119,7 @@ export function createProps(ctx) {
       '#include <color_fragment>',
       `#include <color_fragment>
       { float r = length(vPos.xz) + 0.03 * sin(atan(vPos.z, vPos.x) * 5.0 + uTime);
-        float w = sin(r * 17.0 - uTime * 3.2 + vPos.y * 12.0);
+        float w = sin(r * 17.0 - uTime * 3.2 - vPos.y * 12.0);
         diffuseColor.rgb += 0.22 * smoothstep(0.55, 0.95, w); }`,
     );
   };
