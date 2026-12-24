@@ -124,6 +124,7 @@ export function createInteract(ctx) {
     if (!def.acao || !door) return;
     const add = (label, run) => consider(cellX(door.cx), cellZ(door.cz) - 0.5, DOOR_REACH, label, run);
     if (def.acao === 'casa') add('Entrar', () => ctx.enterHouse());
+    else if (def.acao === 'portal') add('Atravessar o portal', () => ctx.enterRoom(type));
     else if (ctx.rooms.has(type)) add(`${def.nome}: entrar`, () => ctx.enterRoom(type));
     else if (def.acao === 'loja') add(`${def.nome}: ver a loja`, () => ctx.shop.open(def.loja));
     else if (def.acao === 'bater') {
@@ -146,7 +147,7 @@ export function createInteract(ctx) {
     const npc = ctx.npcs.nearest(x, z, NPC_REACH);
     if (npc) { best = Math.hypot(npc.pos.x - x, npc.pos.z - z) - 0.5; target = { label: `Conversar com ${npc.data.nome}`, run: () => talkTo(npc) }; }
     for (const it of ctx.interior.interactables) if (near(it)) target = { label: it.label, run: () => it.run() };
-    if (!seated() && near(ctx.interior.exit)) target = { label: 'Sair', run: () => ctx.leaveHouse() };
+    if (!seated() && near(ctx.interior.exit)) target = { label: ctx.interior.exit.label ?? 'Sair', run: () => ctx.leaveHouse() };
   }
 
   // ---------- ações do E ----------
@@ -387,6 +388,7 @@ export function createInteract(ctx) {
   }
 
   function useTool() {
+    if (ctx.combate?.armado) { if (!talking) ctx.combate.atacar(); return; } // no deserto, Usar é bater
     if (fishing()) { if (!ui.isOpen) ctx.fishing.use(); return; }
     if (blocked() || seated()) return;
     if (ctx.mode === 'dentro') { ui.toast(held() ? 'Isso é para colocar lá fora.' : 'Ferramentas só lá fora.'); return; }
@@ -410,6 +412,7 @@ export function createInteract(ctx) {
   /** Texto curto do que Usar faz agora; vazio se não faz nada. */
   function usingLabel() {
     if (fishing()) return 'Puxar';
+    if (ctx.combate?.armado) return 'Bater';
     if (ctx.mode === 'dentro' || seated()) return '';
     if (state.tool === 'shovel') return SHOVEL_LABEL[state.shovel] ?? 'Usar';
     if (state.tool === 'can') return 'Regar';

@@ -84,6 +84,22 @@ const SONS = {
     c: [...melodia(392, [0, 0, 5, 9, 7, 12], 0.13, 0.32, 0.15, { o: 'triangle' }), tom(784, 0, 1, 0.09, { t: 0.78 }), tom(1174.7, 0, 1, 0.06, { t: 0.78 }), tom(196, 0, 0.9, 0.14, { t: 0.65 })],
   },
 
+  // Deserto: tudo macio e engraçado, nada de susto.
+  golpe: { bus: 'efeitos', gap: 0.1, varia: 0.06, c: [ruido('bandpass', 700, 2500, 0.11, 0.42, { a: 0.035, q: 1 }), tom(420, 620, 0.07, 0.05, { a: 0.02 })] },
+  acerto: { bus: 'efeitos', gap: 0.05, varia: 0.06, c: [tom(330, 150, 0.1, 0.4), tom(760, 520, 0.05, 0.16, { o: 'triangle' }), ruido('lowpass', 1400, 500, 0.06, 0.7)] },
+  escudo: { bus: 'efeitos', gap: 0.08, varia: 0.05, c: [tom(300, 230, 0.12, 0.34, { o: 'triangle' }), tom(610, 560, 0.09, 0.12), ruido('bandpass', 1500, 800, 0.05, 0.6)] },
+  aparar: { bus: 'efeitos', gap: 0.1, varia: 0.02, c: [tom(300, 230, 0.1, 0.24, { o: 'triangle' }), tom(1175, 0, 0.35, 0.14), tom(1568, 0, 0.5, 0.12, { t: 0.06 }), tom(2349, 0, 0.4, 0.04, { t: 0.06 })] },
+  dano: { bus: 'efeitos', gap: 0.2, varia: 0.04, c: [tom(520, 260, 0.14, 0.26, { o: 'triangle' }), tom(390, 200, 0.14, 0.22, { t: 0.09 }), ruido('lowpass', 700, 300, 0.07, 0.5)] },
+  coracao: { bus: 'efeitos', gap: 0.1, varia: 0, c: [...melodia(784, [0, 5, 9], 0.07, 0.24, 0.14), tom(1568, 0, 0.3, 0.04, { t: 0.14 })] },
+  monstro_puf: { bus: 'efeitos', gap: 0.1, varia: 0.06, c: [ruido('bandpass', 1200, 380, 0.24, 0.8, { a: 0.02, q: 0.6 }), tom(240, 520, 0.09, 0.16), tom(560, 180, 0.16, 0.12, { t: 0.05 })] },
+  portal: { bus: 'efeitos', gap: 1.2, varia: 0, abaixa: 1.6, c: [ruido('bandpass', 400, 2400, 0.8, 0.3, { a: 0.35, q: 1.6 }), ...melodia(392, [0, 4, 7, 11, 14], 0.11, 0.6, 0.1, { a: 0.03 }), tom(196, 294, 0.9, 0.12, { a: 0.25 })] },
+  vaso: { bus: 'efeitos', gap: 0.05, varia: 0.08, c: [ruido('bandpass', 2600, 1500, 0.09, 0.7), tom(720, 480, 0.05, 0.16, { o: 'triangle' }), tom(980, 760, 0.05, 0.1, { o: 'triangle', t: 0.05 }), tom(640, 520, 0.05, 0.09, { o: 'triangle', t: 0.11 })] },
+  guardiao: { bus: 'efeitos', gap: 0.4, varia: 0.04, c: [tom(150, 95, 0.5, 0.36, { o: 'triangle', a: 0.08 }), tom(225, 130, 0.45, 0.14, { a: 0.1 }), ruido('lowpass', 420, 200, 0.45, 0.4, { a: 0.1 })] }, // bocejo resmungão
+  percebe: { bus: 'efeitos', gap: 0.2, varia: 0.05, c: [tom(520, 880, 0.08, 0.16), tom(880, 1050, 0.09, 0.12, { t: 0.09 })] },
+  pulo: { bus: 'efeitos', gap: 0.1, varia: 0.06, c: [tom(260, 640, 0.16, 0.2)] },
+  bolinha: { bus: 'efeitos', gap: 0.1, varia: 0.05, c: [ruido('bandpass', 500, 1700, 0.2, 0.5, { a: 0.05 }), tom(480, 300, 0.14, 0.12)] },
+  presente: { bus: 'efeitos', gap: 0.2, varia: 0, c: [...melodia(659.25, [0, 4, 7, 12], 0.07, 0.22, 0.12, { o: 'triangle' })] },
+
   camera: { bus: 'interface', gap: 0.2, varia: 0.02, c: [ruido('bandpass', 3400, 2400, 0.025, 0.8), tom(420, 260, 0.03, 0.2, { o: 'triangle' }), ruido('bandpass', 2500, 1500, 0.045, 0.7, { t: 0.09 })] },
   place_furniture: { bus: 'efeitos', gap: 0.12, varia: 0.05, c: [tom(165, 85, 0.1, 0.44), tom(330, 220, 0.05, 0.14, { o: 'triangle' }), ruido('lowpass', 600, 300, 0.08, 0.7)] },
   rotate: { bus: 'efeitos', gap: 0.08, varia: 0.04, c: [ruido('bandpass', 900, 1500, 0.1, 0.4, { a: 0.03 }), tom(420, 560, 0.06, 0.16, { o: 'triangle', t: 0.05 })] },
@@ -142,6 +158,7 @@ const AMBIENTE = {
   marGrave: 1.0, marEspuma: 0.16, marLonge: 0.45, // marLonge = fração quando a água está longe
   alcanceMar: 5, // células
   dentro: { corte: 520, vol: 0.45 }, fora: { corte: 14000, vol: 1 },
+  vento: { dia: 0.5, noite: 0.7, f: 430 }, // só no deserto, no lugar do mar
   passaro: [2.5, 8], grilo: [0.9, 2.6],
 };
 
@@ -165,7 +182,7 @@ const entre = ([a, b]) => a + Math.random() * (b - a);
 
 export function createAudio(ctx) {
   let ac = null; // AudioContext, só nasce em unlock()
-  let saida, filtroAmb, ganhoAmb, ganhoMar, duck, chiado;
+  let saida, filtroAmb, ganhoAmb, ganhoMar, ganhoVento, duck, chiado;
   const bus = {};
   const vozes = {};
   const volume = { musica: 1, efeitos: 1, ambiente: 1 }; // multiplicador de cada grupo
@@ -236,10 +253,14 @@ export function createAudio(ctx) {
     ganhoMar = no('Gain', { gain: 0.8 }, bus.ambiente);
     ondas('lowpass', 420, AMBIENTE.marGrave, 0.11);
     ondas('bandpass', 1500, AMBIENTE.marEspuma, 0.083);
+    // Vento do deserto: sopro grave e um assobio, em rajadas lentas.
+    ganhoVento = no('Gain', { gain: 0 }, bus.ambiente);
+    ondas('bandpass', AMBIENTE.vento.f, 0.8, 0.07, ganhoVento);
+    ondas('bandpass', AMBIENTE.vento.f * 2.6, 0.18, 0.13, ganhoVento);
   }
 
-  function ondas(tipo, f, v, ritmo) {
-    const g = no('Gain', { gain: v * 0.6 }, ganhoMar);
+  function ondas(tipo, f, v, ritmo, destino = ganhoMar) {
+    const g = no('Gain', { gain: v * 0.6 }, destino);
     const filtro = no('BiquadFilter', { type: tipo, frequency: f, Q: 0.5 }, g);
     const fonte = no('BufferSource', { buffer: chiado, loop: true }, filtro);
     fonte.start(0, Math.random() * 2);
@@ -411,19 +432,21 @@ export function createAudio(ctx) {
 
   function atualizarAmbiente(dt, n) {
     const agora = ac.currentTime;
-    const dentro = ctx.mode === 'dentro';
+    const deserto = ctx.mode === 'dentro' && !!ctx.interior?.aberto, dentro = ctx.mode === 'dentro' && !deserto;
     tAmb -= dt;
     if (tAmb <= 0) {
       tAmb = 0.4;
       const a = dentro ? AMBIENTE.dentro : AMBIENTE.fora;
       deslizar('corte', filtroAmb.frequency, a.corte, 0.25);
       deslizar('amb', ganhoAmb.gain, a.vol, 0.3);
-      if (!dentro) deslizar('mar', ganhoMar.gain, pertoDoMar() * lerp(1, 0.85, n), 0.8);
+      deslizar('vento', ganhoVento.gain, deserto ? lerp(AMBIENTE.vento.dia, AMBIENTE.vento.noite, n) : 0, 0.6);
+      if (deserto) deslizar('mar', ganhoMar.gain, 0, 0.4);
+      else if (!dentro) deslizar('mar', ganhoMar.gain, pertoDoMar() * lerp(1, 0.85, n), 0.8);
     }
     // Dentro de casa eles seriam inaudíveis pelo filtro: nem criamos.
     if (agora >= proxPassaro) {
       proxPassaro = agora + entre(AMBIENTE.passaro);
-      if (!dentro && Math.random() > n * 1.2) passaro();
+      if (!dentro && Math.random() > n * 1.2 + (deserto ? 0.6 : 0)) passaro();
     }
     if (agora >= proxGrilo) {
       proxGrilo = agora + entre(AMBIENTE.grilo);
@@ -493,7 +516,7 @@ export function createAudio(ctx) {
   }
 
   const ev = ctx.events;
-  ev.on('step', ({ kind, run }) => pedir(`step_${KINDS[ctx.mode === 'dentro' ? PISO_CASA : kind]?.som ?? 'grama'}`, run ? { vol: 1.25, pitch: 1.06 } : {}));
+  ev.on('step', ({ kind, run }) => pedir(`step_${KINDS[ctx.mode === 'dentro' ? ctx.interior?.piso ?? PISO_CASA : kind]?.som ?? 'grama'}`, run ? { vol: 1.25, pitch: 1.06 } : {}));
   ev.on('jump', () => pedir('jump'));
   ev.on('land', () => pedir('land'));
   ev.on('terrain', ({ op, cx, cz }) => {
@@ -513,8 +536,9 @@ export function createAudio(ctx) {
   ev.on('coins', () => pedir('coin'));
   ev.on('sell', () => pedir('coin'));
   ev.on('buy', () => pedir('coin'));
-  ev.on('enter', () => pedir('door'));
-  ev.on('exit', () => pedir('door'));
+  const passagem = (e) => pedir(e?.onde === 'portal' ? 'portal' : 'door');
+  ev.on('enter', passagem);
+  ev.on('exit', passagem);
   ev.on('talk', () => pedir('talk'));
   ev.on('goal', () => pedir('goal'));
   ev.on('sleep', () => pedir('sleep'));
