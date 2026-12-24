@@ -36,7 +36,7 @@ Quem trabalha: só o time de `docs/time-de-desenvolvimento.md`. Cada arquivo tem
 - **Mudas** (itens): `muda_tree` (macieira), `muda_orange`, `muda_pear`, `muda_cherry`, `muda_peach`, `muda_banana`, `muda_pine`, `muda_palm`, `muda_bush`. Plantadas, nascem no estágio 1 (árvore) e crescem. Sacudir árvore, pinheiro, coqueiro, arbusto ou flor aberta às vezes derruba a muda (flor: a semente da cor dela), no máximo uma por planta por dia.
 - **Chuva** rega tudo. **Cerca** (e todo enfeite com lado) gira antes de pôr e depois de posta.
 - **Vendedores** (coruja, ovelha, porco, gato, urso, capivara) ficam sempre no balcão, dia e noite; as lojas não fecham.
-- **Gente nova passeando**: `esquilo` (Nino, carteiro ligeirinho), `tartaruga` (Dona Lentilha, contadora de histórias), `pinguim` (Picolé, vende simpatia: só conversa). Coelho, raposa e cachorra seguem passeando.
+- **Gente nova passeando**: `esquilo` (Zeca, carteiro ligeirinho), `tartaruga` (Dona Lentilha, contadora de histórias), `pinguim` (Picolé, vende simpatia: só conversa). Coelho, raposa e cachorra seguem passeando.
 - **Fazendinha**: `galinha` (3), `vaca` (1), `boi` (1), `porquinho` (2) vivem dentro do cercado; dá para fazer carinho.
 
 ## 5. Ícones combinados (`icons.js`)

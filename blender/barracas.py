@@ -2,7 +2,8 @@ import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); 
 
 # Barracas da vila (3 x 2 celulas) -> assets/barracas.glb. Frente = -Y, origem no centro da pegada.
 # Tudo e' montado numa malha so' (Monte), com cor por vertice e sombra de contato pintada no fim (sombreia).
-# Balcao em z=.8; a camera ve por baixo do toldo ate' uns 1,2 m de altura: nada de produto acima disso atras.
+# Balcao em z=.8. O vendedor fica em pe' no chao atras dele, em VENDEDOR: o meio (x de -.47 a .47) e' livre do balcao ate'
+# a rua de tras, e o toldo e' alto o bastante para a camera (42 graus) ver o rosto dele. Bonita dos quatro lados (0.9).
 
 X, Y, Z = Vector((1, 0, 0)), Vector((0, 1, 0)), Vector((0, 0, 1))
 FRENTE = -Y
@@ -81,6 +82,7 @@ class Monte:
 
     def torno(self, prof, seg, loc=(0, 0, 0), cor='#ffffff', onda=None):
         """Perfil [(raio, z[, cor])...] de baixo para cima por fora (descendo = lado de dentro). onda(a, k)->fator do raio."""
+        seg = round(seg * .8) if seg > 11 else seg  # economia: a barraca inteira tem teto de triangulos
         vs, cs, aneis, atual = [], [], [], cor
         for k, p in enumerate(prof):
             atual = p[2] if len(p) > 2 else atual
@@ -107,6 +109,7 @@ class Monte:
     def bola(self, c, r, seg=10, an=6, cor='#ffffff', topo=None, z0=-1.0):
         """Elipsoide; topo = cor de cima (degrade); z0 corta a parte de baixo (-1 = inteira)."""
         r = r if isinstance(r, (tuple, list)) else (r, r, r)
+        seg = round(seg * .85) if seg > 8 else seg
         a0 = math.asin(z0)
         k0, k1 = C(cor), C(topo or cor)
         vs, cs, aneis = [], [], []
@@ -156,13 +159,16 @@ class Monte:
         c, ex, ey = Vector(c), Vector(ex).normalized(), Vector(ey).normalized()
         ez = ex.cross(ey)
         xs = [-w / 2, *[-w / 2 + ch + (w - 2 * ch) * i / seg for i in range(seg + 1)], w / 2]
+        reta = seg == 1 and ch <= .01  # ripa fina: chanfro so' ao comprido
+        if reta:
+            xs = [-w / 2, w / 2]
         cor = C(cor)
         linhas = [(-h / 2, -d / 2), (-h / 2, d / 2 - ch), (-h / 2 + ch, d / 2), (h / 2 - ch, d / 2), (h / 2, d / 2 - ch), (h / 2, -d / 2)]
         vs, cs, k = [], [], len(linhas)
         for i, x in enumerate(xs):
             t = tom(cor, self.r.uniform(1 - veio, 1 + veio))
             for y, z in linhas:
-                pz = min(z, d / 2 - ch) if i in (0, len(xs) - 1) else z
+                pz = min(z, d / 2 - ch) if i in (0, len(xs) - 1) and not reta else z
                 vs.append(c + ex * x + ey * y + ez * pz)
                 cs.append(tom(t, 1.07) if z == d / 2 else tom(t, .86) if z < 0 else t)
         fs = [(i * k + j, i * k + k + j, i * k + k + j + 1, i * k + j + 1) for i in range(len(xs) - 1) for j in range(k - 1)]
@@ -241,12 +247,12 @@ def sombreia(o, forca=.42, alcance=.22):
 
 
 def so_o_visto(o):
-    """Apaga as faces pequenas que nenhuma vista da camera alcanca (ela fica sempre ao sul e acima)."""
+    """Apaga as faces pequenas que nenhuma vista alcanca (a camera da' a volta inteira, sempre de cima)."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
     arv = BVHTree.FromBMesh(bm)
     vistas = [Vector((math.sin(math.radians(g)) * math.cos(math.radians(e)), -math.cos(math.radians(g)) * math.cos(math.radians(e)), math.sin(math.radians(e))))
-              for e in (42, 28, 58, 12, 72) for g in (0, -24, 24, -50, 50)]
+              for e in (42, 20, 62) for g in range(0, 360, 30)]
     fora = []
     for f in bm.faces:
         if f.calc_area() > .03:
@@ -262,7 +268,8 @@ def so_o_visto(o):
 
 
 # ---------- estrutura ----------
-Z0, Z1, YC, YB = 1.92, 2.42, .3, -.95   # beira e cumeeira do toldo
+Z0, Z1, YC, YB = 2.04, 2.5, .3, -.9     # beira e cumeeira do toldo
+VENDEDOR = (0, -.13)                    # ponto do chao em que ele fica (no jogo: x = 0, z = +.13)
 
 
 def perfil_toldo(t):
@@ -297,7 +304,7 @@ def toldo_lona(p, cores, x0=-1.5, x1=1.5, n=9):
         else:
             tiras = [(0, .25, clara), (.25, .5, clara), (.5, .75, clara), (.75, 1, clara)]
         k = p.r.uniform(.96, 1.04)
-        for f, linhas in ((True, 7), (False, 2)):
+        for f, linhas in ((True, 5), (False, 3)):
             for s0, s1, c in tiras:
                 vs, cs, ns = [], [], []
                 for j in range(linhas + 1):
@@ -311,7 +318,7 @@ def toldo_lona(p, cores, x0=-1.5, x1=1.5, n=9):
                 fs = [(2 * j, 2 * j + 1, 2 * j + 3, 2 * j + 2) for j in range(linhas)]
                 p.add(vs, [q[::-1] for q in fs] if f else fs, cs, ns)
         # franja: aba arredondada com vies e espessura
-        q = 8
+        q = 6
         c = tom(cor if g % 2 == 0 else clara, k)
         for v0, v1, tinta in ((0, .5, c), (.5, .86, c), (.86, 1, vies)):
             vs, cs, ns = [], [], []
@@ -342,19 +349,19 @@ def estrutura(p, pintura, pintura2, toldo, madeira=(TRONCO, '#b8845a', MADEIRA, 
     """Postes, travessas, balcao de tabuas com degrau atras, parede do fundo e toldo."""
     esc, med, cla, cla2 = madeira
     for s in (-1, 1):
-        for y, h in ((-.8, 1.9), (.86, 2.03)):
+        for y, h in ((-.8, 2.0), (.86, 2.11)):
             x = s * 1.2
             p.torno([(.062, 0, tom(C(esc), .85)), (.062, .1, esc), (.052, .13, esc), (.048, h * .5, p.var(med)), (.046, h, p.var(med))], 8, (x, y, 0))
             if y < 0:
                 for z in (.13, 1.3):  # corda enrolada no poste
                     p.torno([(.05, z, '#cfae78'), (.062, z + .015, '#f0d9a8'), (.062, z + .045, '#e6c88e'), (.05, z + .06, '#b9935c')], 8, (x, y, 0))
-                p.tubo([(x, y - .01, 1.5), (x - s * .1, y - .01, 1.68), (x - s * .27, y - .01, 1.8)], .026, p.var(med), 6)  # mao francesa
-    p.tabua((0, -.8, 1.83), X, Z, 2.66, .075, .07, p.var(med), seg=2, tras=True)
+                p.tubo([(x, y - .01, 1.64), (x - s * .09, y - .01, 1.8), (x - s * .22, y - .01, 1.91)], .026, p.var(med), 6)  # mao francesa
+    p.tabua((0, -.8, 1.95), X, Z, 2.66, .075, .07, p.var(med), seg=2, tras=True)
     p.tubo([(-1.55, YC, Z1 - .058), (1.55, YC, Z1 - .058)], .04, med, 7)
     for s in (-1, 1):
         p.bola((s * 1.57, YC, Z1 - .055), .06, 8, 5, OURO, '#ffe9a8')
     # balcao: miolo escuro, tabuas pintadas, rodape e tampo
-    p.caixa((0, -.56, .37), (2.16, .5, .72), '#5b4032')
+    p.caixa((0, -.64, .37), (2.16, .34, .72), '#8a6242')
     n = 10
     for i in range(n):
         w = 2.2 / n
@@ -364,23 +371,32 @@ def estrutura(p, pintura, pintura2, toldo, madeira=(TRONCO, '#b8845a', MADEIRA, 
             p.prego((-1.1 + w * (i + .5) + p.r.uniform(-.01, .01), -.85, z), r=.013)
     p.tabua((0, -.84, .05), X, Z, 2.26, .1, .08, p.var(esc), .014, 2)
     p.tabua((0, -.86, .725), X, Z, 2.26, .05, .05, p.var(cla), .012, 2)
-    for s in (-1, 1):  # lados do balcao
-        for i in range(3):
-            p.tabua((s * 1.1, -.74 + i * .165, .38), Z, Y * -s if s > 0 else Y, .7, .155, .04, p.var(pintura2, .06), .01)
-    for i, d in enumerate((.17, .155, .165, .155)):  # tampo: quatro tabuas compridas
-        y = (-.965, -.79, -.63, -.46)[i] + d / 2
+    for s in (-1, 1):  # lados do balcao, ate' o fim do degrau
+        for i in range(5):
+            p.tabua((s * 1.1, -.74 + i * .165, .38 + .08 * (i > 2)), Z, Y * -s if s > 0 else Y, .7 + .16 * (i > 2), .155, .04, p.var(pintura2, .06), .01)
+    for i, d in enumerate((.17, .155, .165)):  # tampo: tres tabuas compridas; a quarta e' so' dos lados, para o vendedor chegar perto
+        y = (-.965, -.79, -.63)[i] + d / 2
         p.tabua((p.r.uniform(-.012, .012), y, .765), X, Y, 2.36, d - .006, .07, p.var((cla2, cla)[i % 2], .06), .014, 10)
         for s in (-1, 1):
             p.prego((s * 1.1, y, .8), Z, .013)
-    # degrau de tras (mostra a segunda fila de produtos)
-    p.tabua((0, -.295, .87), X, Z, 2.2, .14, .03, p.var(cla), .008, 6)
-    p.tabua((0, -.13, .955), X, Y, 2.24, .34, .04, p.var(cla2, .04), .012, 10)
-    p.caixa((0, -.12, .47), (2.1, .28, .9), '#4f372c')
-    # parede do fundo: tabuas em pe' com uma prateleira baixa
-    p.caixa((0, .87, .56), (2.36, .04, 1.1), '#5b4032')
-    for i in range(9):
-        w = 2.36 / 9
-        p.tabua((-1.18 + w * (i + .5), .84, .57), Z, -X, 1.1 + p.r.uniform(-.03, .03), w - .012, .03, p.var(med, .09), .009)
+    for s in (-1, 1):  # degrau de cada lado (segunda fila de produtos) e, do lado de dentro, tabuas claras
+        x, w = s * .795, .61
+        p.tabua((x, -.385, .765), X, Y, w + .06, .15, .07, p.var(cla, .06), .014, 3)
+        p.tabua((x, -.295, .87), X, Z, w, .14, .03, p.var(cla), .008, 2)
+        p.tabua((x, -.13, .955), X, Y, w + .04, .34, .04, p.var(cla2, .04), .012, 3)
+        p.caixa((x, -.21, .47), (w - .05, .44, .9), '#8a6242')
+        for i in range(3):
+            p.tabua((x - w / 3 + i * w / 3, .02, .47), Z, X, .88, w / 3 - .012, .03, p.var(med, .09), .009)
+        for i in range(3):
+            p.tabua((s * .5, -.36 + i * .15, .47), Z, Y * s if s > 0 else -Y, .88, .138, .03, p.var(med, .09), .009)
+        # estante de tras, encostada no poste: duas prateleiras vistas dos dois lados
+        x, w = s * .84, .62
+        for k in (-1, 1):
+            p.tabua((x + k * w / 2, .79, .52), Z, Y, 1.04, .24, .035, p.var(med, .06), .008, tras=True)
+        for z in (.12, .58, 1.02):
+            p.tabua((x, .79, z), X, Y, w + (.08 if z > 1 else 0), .26, .035, p.var(cla2 if z > 1 else cla, .05), .009, 2, tras=True)
+        for z in (.3, .76):
+            p.tubo([(x - w / 2, .69, z - .16), (x + w / 2, .69, z + .22)], .012, med, 4)
     toldo_lona(p, toldo)
 
 
@@ -409,10 +425,10 @@ def lampiao_pendurado(p, v, x, y=-.72, z=1.5):
     v.torno([(.05, -.08, '#ffc76a'), (.064, -.02, '#ffe39a'), (.066, .05, '#fff3c4'), (.05, .08, '#ffe39a')], 8, (x, y, z))
 
 
-def placa_redonda(p, borda, fundo, fundo2, x=0, y=-.76, z=2.42, r=.35):
+def placa_redonda(p, borda, fundo, fundo2, x=0, y=-.76, z=2.52, r=.35):
     """Letreiro de tabuas com aro de corda, inclinado para a camera. Devolve a matriz do rosto (frente = -Y local)."""
     for s in (-1, 1):
-        p.tubo([(x + s * .16, y + .05, 1.98), (x + s * .16, y + .07, z)], .022, TRONCO, 6)
+        p.tubo([(x + s * .16, y + .05, 2.08), (x + s * .16, y + .07, z)], .022, TRONCO, 6)
     m = T(x, y, z, rx=-14)
 
     def faz(p):
@@ -421,6 +437,9 @@ def placa_redonda(p, borda, fundo, fundo2, x=0, y=-.76, z=2.42, r=.35):
         p.add([(a, .035, b) for a, b in c] + [(a, -.035, b) for a, b in c] + [(a, .035, b) for a, b in c],
               [(i, n + i, n + (i + 1) % n, (i + 1) % n)[::-1] for i in range(n)], tom(C(borda), .8))
         p.add([(a, -.034, b) for a, b in c], [tuple(range(n))], tom(C(borda), .45))
+        p.add([(a, .036, b) for a, b in c], [tuple(range(n))[::-1]], C(fundo))  # verso pintado, com dois sarrafos
+        for z0 in (-.14, .14):
+            p.tabua((0, .036, z0), -X, Z, r * 1.5, .06, .03, p.var(MADEIRA), .008)
         # rosto em tres tabuas pintadas
         for z0, z1 in ((-.31, -.11), (-.1, .1), (.11, .31)):
             f = lambda b: math.sqrt(max(0, (r * .9) ** 2 - b * b))
@@ -432,7 +451,7 @@ def placa_redonda(p, borda, fundo, fundo2, x=0, y=-.76, z=2.42, r=.35):
             a, b = math.tau * u, math.tau * w
             q = r * .93 + .036 * math.cos(b)
             return (q * math.cos(a), -.04 - .036 * math.sin(b), q * math.sin(a))
-        p.grade(aro, 36, 6, lambda u, w: tom(C(borda), 1.3 if round(u * 36 + w * 4) % 4 < 2 else .92), True)
+        p.grade(aro, 28, 5, lambda u, w: tom(C(borda), 1.3 if round(u * 28 + w * 4) % 4 < 2 else .92), True)
     p.com(m, faz)
     return m
 
@@ -441,12 +460,12 @@ def caixote_feira(p, x, y, z, w, d, h, giro=0, cor=MADEIRA):
     """Caixote de ripas aberto em cima."""
     def faz(p):
         p.caixa((0, 0, h * .4), (w - .05, d - .05, h * .7), '#6b4a35')
-        for i in range(3):
-            zz = h * (i + .5) / 3
-            p.tabua((0, -d / 2 + .012, zz), X, Z, w - .02, h / 3 - .016, .024, p.var(cor, .09), .007)
+        for i in range(2):
+            zz = h * (i + .5) / 2
+            p.tabua((0, -d / 2 + .012, zz), X, Z, w - .02, h / 2 - .018, .024, p.var(cor, .09), .007)
             for s in (-1, 1):
-                p.tabua((s * (w / 2 - .012), 0, zz), Y * s, Z, d - .02, h / 3 - .016, .024, p.var(cor, .09), .007)
-        p.tabua((0, d / 2 - .012, h * 5 / 6), X, Z, w - .02, h / 3 - .016, .024, p.var(cor, .09), .007, tras=True)
+                p.tabua((s * (w / 2 - .012), 0, zz), Y * s, Z, d - .02, h / 2 - .018, .024, p.var(cor, .09), .007)
+        p.tabua((0, d / 2 - .012, h * 3 / 4), X, Z, w - .02, h / 2 - .018, .024, p.var(cor, .09), .007, tras=True)
         for s in (-1, 1):
             p.tabua((s * (w / 2 - .02), -d / 2 - .006, h / 2), Z, -X, h + .01, .045, .024, p.var(MADEIRA2, .06), .007)
             for k in (.2, .8):
@@ -455,7 +474,7 @@ def caixote_feira(p, x, y, z, w, d, h, giro=0, cor=MADEIRA):
 
 
 # ---------- comidas ----------
-def sanduiche(p, r=.16, gergelim=16, folhas=26):
+def sanduiche(p, r=.16, gergelim=10, folhas=18):
     """Pao, alface, carne, queijo derretido, tomate, alface e pao com gergelim. Altura ~1,35 r."""
     e = r / .16
     rnd = p.r
@@ -675,37 +694,38 @@ def barraca_lanches():
     lampiao_pendurado(p, v, 1.03)
     zb, zd = .8, .975
     # tabua com os sanduiches
-    p.tabua((-.71, -.7, zb + .016), X, Y, .78, .4, .034, '#b06f3c', .012, 4)
-    p.torno([(.03, 0, '#b06f3c'), (.03, .03, '#c98a50'), (0, .03)], 8, (-1.1, -.7, zb))
-    for x, g in ((-.9, 0), (-.51, 70)):
+    p.tabua((-.75, -.7, zb + .016), X, Y, .78, .4, .034, '#b06f3c', .012, 4)
+    p.torno([(.03, 0, '#b06f3c'), (.03, .03, '#c98a50'), (0, .03)], 8, (-1.14, -.7, zb))
+    for x, g in ((-.94, 0), (-.55, 70)):
         p.torno([(.12, 0, '#e8dcc4'), (.185, .012, '#ffffff'), (.19, .018, '#ffffff'), (.178, .018, '#e2705a'), (.165, .014, '#fffaf0'), (.1, .008, '#fffaf0')], 18, (x, -.7, zb + .034))
         p.com(T(x, -.7, zb + .042, rz=g, e=1.02), sanduiche)
     # suqueira com copos na frente
-    p.com(T(-.1, -.52, zb, rz=-6, e=1.02), suqueira)
-    for x, y, a, b, c, f in ((.07, -.8, '#e8485a', '#ff8593', '#ff5f7e', ('#d92f3c', '#ff8f8a')), (.225, -.76, '#ffb01f', '#ffd75e', '#53b3d9', ('#ffc21f', '#fff2a8')),
-                             (.15, -.6, '#79b83e', '#b6e07a', '#f28a3c', ('#5fa83a', '#d8f2a0'))):
+    p.com(T(-.93, -.12, zd, rz=-6, e=.98), suqueira)
+    for x, y, a, b, c, f in ((-.17, -.84, '#e8485a', '#ff8593', '#ff5f7e', ('#d92f3c', '#ff8f8a')), (-.02, -.8, '#ffb01f', '#ffd75e', '#53b3d9', ('#ffc21f', '#fff2a8')),
+                             (.13, -.84, '#79b83e', '#b6e07a', '#f28a3c', ('#5fa83a', '#d8f2a0'))):
         p.com(T(x, y, zb), copo, a, b, c, f)
     # chapa no degrau, a direita
-    p.com(T(.64, -.135, zd, e=(1.25, .84, .9)), chapa)
+    p.com(T(.79, -.135, zd, e=(1.15, .84, .9)), chapa)
     # degrau: bisnagas, guardanapos, paes, porta-casquinhas
     for i, (a, b) in enumerate((('#d8352c', '#f0584a'), ('#f0a91c', '#ffcf45'), ('#efe2c2', '#fffaf0'))):
-        p.com(T(-1.02 + i * .1, -.14 - .02 * (i % 2), zd, e=1.05), bisnaga, a, b, '#fffaf0' if i < 2 else '#f08a72')
-    p.tabua((-.63, -.15, zd + .035), X, Z, .15, .07, .1, '#8fb8c4', .012)  # guardanapos
-    for i in range(4):
-        y = -.185 + i * .022
-        p.add([(-.695, y, zd + .06), (-.565, y, zd + .06), (-.572, y + .012, zd + .15 - i * .004), (-.688, y + .012, zd + .15 - i * .004)],
-              [(0, 1, 2, 3)], ['#e9e0d2', '#e9e0d2', '#ffffff', '#ffffff'])
-    p.torno([(.12, 0, '#a86f3f'), (.17, .06, '#d8a56c'), (.176, .075, '#f0c88e'), (.16, .075, '#c08a55'), (.1, .035, '#8d5f3e'), (0, .035)], 16, (-.32, -.12, zd),
+        p.com(T(-.7 + i * .09, -.17 - .02 * (i % 2), zd, e=1.05), bisnaga, a, b, '#fffaf0' if i < 2 else '#f08a72')
+    p.tabua((-.61, -.02, zd + .035), X, Z, .15, .07, .06, '#8fb8c4', .012, tras=True)  # guardanapos
+    for i in range(3):
+        y = -.04 + i * .018
+        q = [(-.675, y, zd + .06), (-.545, y, zd + .06), (-.552, y + .01, zd + .15 - i * .004), (-.668, y + .01, zd + .15 - i * .004)]
+        p.add(q, [(0, 1, 2, 3)], ['#e9e0d2', '#e9e0d2', '#ffffff', '#ffffff'])
+        p.add(q, [(3, 2, 1, 0)], ['#e9e0d2', '#e9e0d2', '#ffffff', '#ffffff'])
+    p.torno([(.12, 0, '#a86f3f'), (.17, .06, '#d8a56c'), (.176, .075, '#f0c88e'), (.16, .075, '#c08a55'), (.1, .035, '#8d5f3e'), (0, .035)], 16, (-.84, .79, 1.04),
             onda=lambda a, k: 1 + .02 * math.sin(a * 8))
-    for x, y, z, g in ((-.4, -.14, .075, 20), (-.27, -.17, .075, -25), (-.31, -.06, .08, 5), (-.33, -.13, .135, -8)):
-        bola_pao(p, (x, y, zd + z), .052, g)
+    for x, y, z, g in ((-.92, .77, .075, 20), (-.79, .74, .075, -25), (-.83, .85, .08, 5), (-.85, .78, .135, -8)):
+        bola_pao(p, (x, y, 1.04 + z), .052, g)
     # casquinhas no balcao
-    p.tabua((.7, -.62, zb + .075), X, Y, .78, .16, .025, p.var(MADEIRA2), .01, 4)
+    p.tabua((.73, -.62, zb + .075), X, Y, .72, .16, .025, p.var(MADEIRA2), .01, 4)
     for s in (-1, 1):
-        p.tabua((.7 + s * .36, -.62, zb + .035), Y * -s if s < 0 else Y, Z, .14, .07, .03, p.var(MADEIRA), .008, tras=True)
+        p.tabua((.73 + s * .33, -.62, zb + .035), Y * -s if s < 0 else Y, Z, .14, .07, .03, p.var(MADEIRA), .008, tras=True)
     for i, (a, b, c, f) in enumerate((('#ff8fb8', '#ffc4da', None, 'granulado'), ('#f7e6b4', '#fffaf0', ('#8a5236', '#b67a52'), 'cereja'), ('#8fd3a4', '#cdf2d4', None, 'calda'),
                                       ('#b79be8', '#dccbfa', ('#ff9e6e', '#ffd0ae'), 'granulado'))):
-        p.com(T(.415 + i * .19, -.655, zb + .008, rx=-18, e=1.18) @ T(rz=i * 40), casquinha, a, b, c, f)
+        p.com(T(.475 + i * .172, -.655, zb + .008, rx=-18, e=1.18) @ T(rz=i * 40), casquinha, a, b, c, f)
     # cardapio na frente do balcao
     p.com(T(-.68, -.885, .4, rx=-5), cardapio)
     # bandeirinhas na frente do balcao
@@ -735,10 +755,32 @@ def barraca_lanches():
     for i in range(5):
         x, y = 1.28 + .12 * (i % 2), -.4 + .1 * (i // 2)
         p.bola((x, y, .27), .058, 9, 5, '#f08a1c', '#ffc65c', -.3)
+    # estantes de tras: potes de conserva, sacos de farinha e caixinhas
+    for x, z, a, b in ((-1.02, .6, '#e8505a', '#ff8a86'), (-.84, .6, '#f0a91c', '#ffd75e'), (-.66, .6, '#79b83e', '#c6e87a'), (.7, 1.04, '#8a5cc0', '#c79bea'), (.9, 1.04, '#f0a91c', '#ffd75e')):
+        pote(p, x, .79, z, a, b)
+    for x, y, e in ((-.98, .8, 1), (-.7, .79, .9)):
+        saco(p, x, y, .14, e)
+    for x, z, w, k in ((.72, .6, .24, '#f2b03a'), (.99, .6, .2, '#8fd3a4'), (.84, .14, .4, '#e2806a')):
+        p.tabua((x, .81, z + .1), X, Y, w, .18, .2, p.var(k), .012, tras=True)
+        p.tabua((x, .81, z + .205), X, Y, w * .3, .182, .012, '#fffaf0', .004)
     # letreiro: sanduiche de verdade, meio embutido
     m = placa_redonda(p, '#c9503c', '#ffe9b4', '#fff6dc')
-    p.com(m @ T(0, -.05, -.185, rx=14, e=(1.42, .85, 1.42)), sanduiche, gergelim=18, folhas=30)
+    p.com(m @ T(0, -.135, -.2, rx=4, e=(1.42, .52, 1.42)), sanduiche, gergelim=14, folhas=22)
     fecha('stall_food', p, v, plantas)
+
+
+def pote(p, x, y, z, cor, cor2, r=.07, h=.17):
+    """Vidro de conserva com tampa de pano."""
+    p.torno([(r * .9, 0, cor), (r, .02), (r, h * .7, cor2), (r * .75, h * .82, '#fffaf0'), (r * 1.12, h * .8, '#e2705a'), (r * .95, h, '#ff9d86'), (0, h * 1.04)], 8, (x, y, z))
+
+
+def saco(p, x, y, z, e=1.0, cor='#e6d2ab'):
+    p.torno([(.1 * e, 0, cor), (.135 * e, .07 * e), (.125 * e, .2 * e, '#f6e8c8'), (.06 * e, .27 * e, '#c9a873'), (.085 * e, .34 * e, '#f6e8c8'), (0, .31 * e)], 8, (x, y, z))
+
+
+def rolo_corda(p, x, y, z, r=.11, cor='#cfae78'):
+    for i in range(2):
+        p.torno([(r * .55, .045 * i, tom(C(cor), .7)), (r * (1 - .04 * i), .045 * i, cor), (r * (1.04 - .04 * i), .045 * i + .022, tom(C(cor), 1.2)), (r * (.96 - .04 * i), .045 * i + .045, cor), (r * .55, .045 * i + .045, tom(C(cor), .7))], 9, (x, y, z))
 
 
 # ---------- do mar ----------
@@ -771,7 +813,7 @@ def peixe_gordo(p, L, H, W, cores, nad, padrao=None, esc=True, cheio=False, fino
         if padrao:
             c = padrao(t, a, c)
         return tom(c, 1.05) if t < .2 else c
-    nt, na = len(TS) - 1, (16 if cheio else 11 if fino else 9)
+    nt, na = len(TS) - 1, (14 if cheio else 10 if fino else 8)
     a0, a1 = (0, 360) if cheio else (-14, 194)
     vs = [corpo(t, a0 + (a1 - a0) * i / na) for t in TS for i in range(na + 1)]
     cs = [cor(t, a0 + (a1 - a0) * i / na) for t in TS for i in range(na + 1)]
@@ -1040,7 +1082,7 @@ def barraca_pesca():
     lampiao_pendurado(p, v, -1.03)
     zb, zd = .8, .975
     # caixa de gelo inclinada para a rua
-    x0, x1, ya, yf = -1.07, .3, -.95, -.35
+    x0, x1, ya, yf = -1.09, -.14, -.95, -.42
     rampa = lambda x, k: (x, ya + .02 + (yf - ya - .04) * k, zb + .055 + .1 * k + .008 * math.sin(x * 31) * math.cos(k * 9))
     p.tabua(((x0 + x1) / 2, ya, zb + .035), X, Z, x1 - x0 + .03, .075, .03, '#d9eef4', .008, 6)
     p.tabua(((x0 + x1) / 2, yf, zb + .09), X, Z, x1 - x0 + .03, .18, .03, '#cfe6ee', .008, 6, tras=True)
@@ -1051,36 +1093,34 @@ def barraca_pesca():
         p.add(q, [(0, 1, 2, 3) if s > 0 else (3, 2, 1, 0)], '#c3dfe8')
         p.add(d, [(3, 2, 1, 0) if s > 0 else (0, 1, 2, 3)], '#b0d3df')
         p.add([q[3], d[3], d[2], q[2]], [(0, 1, 2, 3)[::-1] if s > 0 else (0, 1, 2, 3)], '#f0fafc')
-    p.grade(lambda u, k: rampa(x0 + (x1 - x0) * u, k), 20, 7, lambda u, k: mistura(C('#c9eefa'), C('#ffffff'), .5 + .5 * math.sin(u * 71 + k * 23)), rumo=Z)
-    gelo(p, x0 + .03, x1 - .03, rampa, 84)
+    p.grade(lambda u, k: rampa(x0 + (x1 - x0) * u, k), 14, 6, lambda u, k: mistura(C('#c9eefa'), C('#ffffff'), .5 + .5 * math.sin(u * 71 + k * 23)), rumo=Z)
+    gelo(p, x0 + .03, x1 - .03, rampa, 56)
     cardume = [  # x, k, giro, L, H, W, cores, nadadeira, desenho
-        (-.94, .5, -66, .43, .17, .115, ('#2f5fa8', '#5f9ddb', '#e9f4ff'), '#3f78c2', listras('#1f3f78', 9)),
-        (-.735, .47, -62, .45, .235, .14, ('#d43f35', '#f56f55', '#ffd6bd'), '#e8503c', None),
-        (-.525, .52, -67, .4, .245, .125, ('#eaa51c', '#ffd23f', '#fff4b8'), '#3f86c2', listras('#3a4f8a', 5)),
-        (-.325, .5, -63, .45, .18, .125, ('#5c8f7a', '#a5cfb0', '#fff3e0'), '#e58a78', faixa_lado('#ff9a8c')),
-        (-.115, .5, -66, .41, .22, .14, ('#2f9a7c', '#62cf9c', '#eaffd0'), '#ffa53c', pintas('#1f7a68')),
-        (.09, .5, -64, .4, .18, .13, ('#8a5fb8', '#c79be6', '#fbe6ff'), '#ff8fb0', faixa_lado('#ffd75e')),
+        (-.965, .5, -66, .42, .17, .115, ('#2f5fa8', '#5f9ddb', '#e9f4ff'), '#3f78c2', listras('#1f3f78', 9)),
+        (-.75, .47, -62, .43, .235, .14, ('#d43f35', '#f56f55', '#ffd6bd'), '#e8503c', None),
+        (-.535, .52, -67, .39, .245, .125, ('#eaa51c', '#ffd23f', '#fff4b8'), '#3f86c2', listras('#3a4f8a', 5)),
+        (-.31, .5, -65, .41, .21, .135, ('#2f9a7c', '#62cf9c', '#eaffd0'), '#ffa53c', pintas('#1f7a68')),
     ]
     inc = math.degrees(math.atan2(.1, yf - ya))
     for x, k, g, L, H, W, cor, nad, des in cardume:
         a, b, c = rampa(x, k)
         p.com(T(a, b, c + W * .32) @ T(rx=inc) @ T(rz=g) @ T(rx=-78), peixe_gordo, L, H, W, cor, nad, des)
     # rodelas de limao e salsa no gelo
-    for x, k in ((-.83, .12), (-.36, .1), (.08, .1), (-.6, .93)):
+    for x, k in ((-.86, .12), (-.42, .1), (-.64, .93)):
         a, b, c = rampa(x, k)
         p.com(T(a, b, c + .022, rx=24, ry=p.r.uniform(-20, 20)), Monte.torno, [(.045, 0, '#f0c21f'), (.047, .01, '#ffdf4a'), (.039, .014, '#fff6c0'), (.034, .014, '#ffe873'), (0, .015, '#fff3a8')], 12)
     # balde com o caranguejo, balanca
-    p.com(T(.56, -.74, zb), balde)
-    p.com(T(.56, -.76, zb + .215, rx=14), caranguejo)
-    balanca(p, .9, -.66, 1.42)
+    p.com(T(.6, -.74, zb), balde)
+    p.com(T(.6, -.76, zb + .215, rx=14), caranguejo)
+    balanca(p, .93, -.66, 1.5)
     # degrau: polvo na bacia, latinhas, carreteis
-    p.com(T(-.78, -.15, zd, rz=0, e=1.12), polvo)
-    p.com(T(-.36, -.16, zd, rz=8, e=1.1), latinha, '#d9503f', '#f0745e')
-    p.com(T(-.17, -.13, zd, rz=-10, e=1.1), latinha, '#e8a020', '#ffc84a', True, '#c98a5a')
-    p.com(T(.02, -.16, zd, rz=5, e=1.1), latinha, '#4f9a5a', '#7cc67a', True, '#e88a9a')
+    p.com(T(-.8, -.15, zd, rz=0, e=1.12), polvo)
+    p.com(T(.6, -.18, zd, rz=8, e=1.1), latinha, '#d9503f', '#f0745e')
+    p.com(T(.78, -.14, zd, rz=-10, e=1.1), latinha, '#e8a020', '#ffc84a', True, '#c98a5a')
+    p.com(T(.97, -.18, zd, rz=5, e=1.1), latinha, '#4f9a5a', '#7cc67a', True, '#e88a9a')
     for i, (c1, c2) in enumerate((('#ff7a62', '#ffb09a'), ('#ffd04a', '#fff0a8'), ('#6ec6e8', '#c4ecfa'))):  # carreteis de linha
-        x = .24 + i * .14
-        p.torno([(.045, 0, '#c08a55'), (.05, .008, '#d8a56c'), (.046, .018, '#f0c88e'), (.03, .02, c1), (.036, .045, c2), (.03, .07, c1), (.046, .072, '#d8a56c'), (.05, .082, '#e8bd88'), (.044, .092, '#f6d9a8'), (.012, .092, '#8d5f3e'), (0, .08, '#5b4032')], 9, (x, -.16, zd))
+        x = .06 + i * .12
+        p.torno([(.045, 0, '#c08a55'), (.05, .008, '#d8a56c'), (.046, .018, '#f0c88e'), (.03, .02, c1), (.036, .045, c2), (.03, .07, c1), (.046, .072, '#d8a56c'), (.05, .082, '#e8bd88'), (.044, .092, '#f6d9a8'), (.012, .092, '#8d5f3e'), (0, .08, '#5b4032')], 7, (x, -.84 + .03 * (i % 2), zb))
     # frente do balcao: rede com boias e salva-vidas
     rede(p, -1.06, -.16, .14, .67, -.9)
     boia_salva(p, .52, -.9, .39)
@@ -1112,6 +1152,17 @@ def barraca_pesca():
         f.lamina((1.35 + .05 * math.cos(i), -.26 + .05 * math.sin(i), .17), i * 137.5, f.r.uniform(.26, .4), .02, f.r.uniform(62, 84), -70, '#3f8a5c', '#a6dd8c', 4)
     for dx, dy, dz, cor in ((-.07, -.1, .3, '#fffaf0'), (.08, -.09, .33, '#ffd75e'), (.0, -.03, .4, '#fffaf0')):
         f.flor((1.35 + dx, -.26 + dy, dz), (dx * 3, -.6, .8), 6, .055, .03, tom_hex(cor, .88), cor, 18, -28, ('#ffb83d', '#ffe9a8'), .017, .013)
+    # estantes de tras: cordas, boias, caixas de isca e botas
+    for x, z in ((-1.0, .14), (-.7, .14), (.98, .6)):
+        rolo_corda(p, x, .79, z)
+    for x, z, a, b in ((-1.0, .6, '#4f9a5a', '#a6dd8c'), (-.82, .6, '#e2705a', '#ff9d86'), (-.66, .6, '#4a9fc4', '#8fd4ea')):
+        pote(p, x, .79, z, a, b)
+    for x, z, w, k in ((.72, .6, .26, '#59a9ca'), (.84, .14, .44, '#c99a66')):
+        p.tabua((x, .81, z + .1), X, Y, w, .18, .2, p.var(k), .012, tras=True)
+        p.tabua((x, .81, z + .205), X, Y, w * .3, .182, .012, '#fffaf0', .004)
+    for i, (a, b) in enumerate((('#e2503c', '#ff8a6c'), ('#f7f0df', '#ffffff'), ('#ffb52e', '#ffdc7a'))):
+        p.bola((-1.02 + .18 * i, .79, 1.1), .08, 9, 6, a, b, -.7)
+    p.com(T(.84, .79, 1.04, e=.85), balde)
     # letreiro: o peixao gordinho
     m = placa_redonda(p, '#eebb62', '#86d3f0', '#dcf6ff')
     ondas = [(-.25 + .02 * i, -.047, -.2 + .016 * math.sin(i * .95)) for i in range(26)]

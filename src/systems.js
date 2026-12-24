@@ -124,6 +124,7 @@ export function createSystems(ctx) {
   events.on('plant', ({ obj }) => { if (isCrop(obj)) count('plantadas'); });
   events.on('water', () => count('regadas'));
   events.on('terrain', ({ op }) => {
+    if (ctx.editor?.ativo) return; // só conta o que o personagem faz
     if (op === 'raise') count('terraUp');
     else if (op === 'lower') count('terraDown');
     else if (op === 'till') count('aradas');
