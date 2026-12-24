@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { cellX, cellZ, hash, clamp, damp } from './core.js';
 import { curve, curveUniform, focusUniform, estacoes, aoCeu } from './material.js';
+import { desenhoCerca, ehCerca, vizinhasCerca } from './cercas.js';
 import { flatLeaves } from './grass.js';
 import { materialVortice } from './deserto.js';
 import { BUILDINGS, doorOf, footprint, frontOf, isBuilding, yawOf } from './data/buildings.js';
@@ -35,7 +36,7 @@ const isTree = (model) => model in FRUITS;
 const SWAY = new Set(['tree', 'sapling', 'sprout', 'bush', 'palm', 'pine', ...FLOWERS]);
 const NATURAL = new Set(['sapling', 'sprout', 'bush', 'rock', 'shell', 'palm', 'pine', ...FLOWERS]);
 const JITTER = new Set(['sapling', 'sprout', 'shell', ...FLOWERS]);      // saem um pouco do centro da célula
-const NO_SHADOW = new Set(['sprout', 'shell', ...Object.values(FRUITS).map(([f]) => f), 'fence', 'fence_white', 'sign', 'flowerpot', 'mailbox', 'crate', 'porteira', 'placa_ilha', 'cocho', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
+const NO_SHADOW = new Set(['sprout', 'shell', ...Object.values(FRUITS).map(([f]) => f), ...['fence', 'fence_white'].flatMap((f) => [f, `${f}_canto`, `${f}_te`, `${f}_cruz`]), 'sign', 'flowerpot', 'mailbox', 'crate', 'porteira', 'placa_ilha', 'cocho', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
 // Desenhos alternativos do mesmo tipo (escolhidos pela célula) e quanto a cor varia de planta para planta.
 const LOOKS = { tree: ['tree', 'tree_b'], bush: ['bush', 'bush_b'], rock: ['rock', 'rock_b', 'rock_c'] };
 const LEAFY = new Set(['tree', 'bush', 'pine']); // folhas soltas sobre um volume cheio
@@ -392,6 +393,7 @@ export function createProps(ctx) {
   const mat = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3(), eul = new THREE.Euler();
   const fruitMat = new THREE.Matrix4();
 
+  const modelo = (o) => (ehCerca(o.type) ? desenhoCerca(world, o).modelo : modelOf(o));
   function place(r) {
     const o = r.obj, def = r.def, natural = NATURAL.has(r.model), j = JITTER.has(r.model) ? 0.14 : 0;
     const lot = def ? footprint(o) : null; // pegada já girada
@@ -406,7 +408,7 @@ export function createProps(ctx) {
       r.yaw = hash(o.cx, o.cz, 23) * Math.PI * 2;
       r.size = 0.9 + hash(o.cx, o.cz, 24) * 0.2;
     } else {
-      r.yaw = yawOf(o);
+      r.yaw = ehCerca(o.type) ? desenhoCerca(world, o).rot * Math.PI / 2 : yawOf(o);
       r.size = 1;
     }
   }
@@ -666,7 +668,7 @@ export function createProps(ctx) {
   }
 
   function attach(r) {
-    r.model = modelOf(r.obj);
+    r.model = modelo(r.obj);
     if (!assets.has(r.model)) {
       console.warn('Modelo ausente:', r.model);
       return false;
@@ -776,13 +778,22 @@ export function createProps(ctx) {
   }
 
   // ---------- eventos ----------
-  events.on('object:add', ({ obj }) => add(obj, true));
-  events.on('object:remove', ({ obj }) => remove(obj));
+  /** Cercas em volta de uma célula que mudou: trocam de desenho, sem pulinho. */
+  function emenda(cx, cz) {
+    for (const v of vizinhasCerca(world, cx, cz)) {
+      const r = recs.get(v.id);
+      if (!r) continue;
+      if (modelo(v) !== r.model) { remove(v); add(v, false); } else { place(r); write(r); }
+    }
+  }
+  events.on('object:add', ({ obj }) => { add(obj, true); emenda(obj.cx, obj.cz); });
+  events.on('object:remove', ({ obj }) => { remove(obj); emenda(obj.cx, obj.cz); });
+  events.on('object:move', ({ from }) => { if (from) emenda(from.cx, from.cz); }); // a célula nova já veio em add ou change
   events.on('object:change', ({ obj }) => {
     const r = recs.get(obj.id);
     if (!r) { add(obj, true); return; }
     r.obj = obj;
-    if (modelOf(obj) !== r.model) {
+    if (modelo(obj) !== r.model) {
       // cresceu: troca de modelo com pulinho
       remove(obj);
       add(obj, true);
@@ -793,6 +804,7 @@ export function createProps(ctx) {
       write(r);
       if (r.halo) writeHalos();
     }
+    emenda(obj.cx, obj.cz);
     fruitDirty = true;
   });
   events.on('terrain', () => {
