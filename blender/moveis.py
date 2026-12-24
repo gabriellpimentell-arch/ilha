@@ -1,5 +1,6 @@
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from lib import *
 from objetos import *  # formas extras, cores e modelo(); nao constroi nada ao importar
+from praca import Obra, ret, redondo, girar, arco, coracao, MEL, MEL2, DOURADO, DOURADO2
 
 # Moveis da casa -> assets/moveis.glb. Frente = -Y, origem no chao no centro da pegada.
 # picture e window: origem no centro, costas em y=0 (z=0 no jogo).
@@ -63,12 +64,47 @@ def mesa():
 
 
 def cadeira():
-    p = [box(MADEIRA, (.44, .42, .06), (0, 0, .25), bevel=.02, top=MADEIRA2),
-         box('#ff9d89', (.36, .32, .04), (0, -.02, .285), bevel=.015),
-         prisma(MADEIRA, espelha([(.2, .24), (.21, .56), (.15, .65), (.06, .68)]), .155, .205, top=MADEIRA2)]
-    for x in (-.17, .17):
-        p += [box(TRONCO, (.05, .05, .24), (x, y, .12)) for y in (-.16, .16)]
-    modelo('chair', p)
+    """Pes torneados, assento com almofada de debrum e encosto de travessa curva com coracao vazado."""
+    m = Obra(3, .05)
+    c, t = '#a9683a', '#dc9f63'
+    for s in (-1, 1):
+        for y, inc in ((-.155, -1), (.15, 1)):
+            M = girar((s * .168, y, 0)) @ Matrix.Shear('XY', 4, (-s * .06, -inc * .05))
+            m.gira([(.02, 0, .8), (.026, .02), (.02, .045, .85), (.032, .11, 1.05), (.026, .165), (.034, .19, 1.08), (.024, .205, .85), (.03, .25)], 8, c, t, M=M, tampa=False)
+        m.varre([(s * .165, -.15, .1), (s * .165, .15, .1)], redondo(.012, 6), c, t, ch=0)
+        m.varre([(s * .165, .165, .25), (s * .172, .178, .42), (s * .185, .2, .6), (s * .188, .206, .665)], redondo(.024, 8), c, t, esc=[1.05, .95, .9, .8], ch=0)
+        m.bola((s * .189, .207, .685), .03, DOURADO, DOURADO2, 8, 5)
+    m.varre([(-.165, 0, .1), (.165, 0, .1)], redondo(.012, 6), c, t, ref=(0, 1, 0), ch=0)
+    m.peca(*anel_macio([(.2, .195, .06, .225), (.222, .215, .07, .238), (.222, .215, .07, .26), (.205, .2, .06, .27)]), c, t)
+    # almofada com debrum e botao
+    m.peca(*anel_macio([(.165, .16, .05, .268), (.188, .18, .06, .278), (.188, .18, .06, .29), (.16, .15, .05, .305), (.08, .075, .04, .307), (.02, .02, .012, .3)], -.012), '#e2705a', '#ffa590')
+    m.varre([(x * .191, y * .183 - .012, .284) for x, y in ((math.copysign(abs(math.cos(g)) ** .5, math.cos(g)), math.copysign(abs(math.sin(g)) ** .5, math.sin(g))) for g in (math.tau * i / 20 for i in range(20)))],
+            redondo(.008, 4), '#ffe6b8', '#fff6de', ref=(0, 0, 1), ciclo=True)
+    m.prego((0, -.012, .302), (0, 0, 1), .018, '#fff0d0', .5, 8)
+    # encosto: travessas arqueadas para tras
+    curvo = lambda z, r, ax, p, esc=None: m.varre([(ax * k, .2 + (z - .6) * .13 + .02 * (1 - k * k), z + r * (1 - k * k)) for k in (-1, -.6, -.2, .2, .6, 1)], p, MEL, '#f3c58c', ref=(0, 1, 0), esc=esc, ch=0)
+    curvo(.6, .035, .188, ret(.03, .105, .013))
+    curvo(.37, .01, .172, ret(.024, .045, .01))
+    for x in (-.105, -.052, .052, .105):
+        m.varre([(x, .19, .375), (x * 1.04, .196, .47), (x * 1.08, .222, .6)], redondo(.0105, 6), c, t, esc=[.8, 1.25, .8], ch=0)
+    m.recorte(coracao(0, .49, .042), .19, .214, '#e2705a', '#ff9d89', .008, verso=True)
+    for z0, z1 in ((.375, .452), (.52, .6)):
+        m.varre([(0, .198, z0), (0, .208, z1)], redondo(.0095, 5), c, t, ch=0)
+    m.recorte(coracao(0, .637, .03, 4), .172, .245, DOURADO, DOURADO2, .006, verso=True)
+    m.pe(.08, .78)
+    modelo('chair', [m.obj()])
+
+
+def anel_macio(aneis, dy=0.0, n=4):
+    """Vertices e faces de um empilhado de cantos redondos: [(meio_x, meio_y, raio, z)...], fechado em cima e embaixo."""
+    vs, k = [], 4 * (n + 1)
+    for hx, hy, r, z in aneis:
+        for q, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+            for i in range(n + 1):
+                a = math.radians(90 * q + 90 * i / n)
+                vs.append((sx * (hx - r) + r * math.cos(a), sy * (hy - r) + r * math.sin(a) + dy, z))
+    fs = [(j * k + i, j * k + (i + 1) % k, j * k + k + (i + 1) % k, j * k + k + i) for j in range(len(aneis) - 1) for i in range(k)]
+    return vs, fs + [tuple(range(k))[::-1], tuple(range((len(aneis) - 1) * k, len(aneis) * k))]
 
 
 def tapete():
@@ -107,12 +143,44 @@ def estante():
 
 
 def abajur():
-    corpo = [torno(TRONCO, [(.17, 0), (.16, .05), (.05, .09)], 8, smooth=False, top='#b8845a'),
-             torno(MADEIRA, [(.025, .06), (.02, 1.1)], 6, tampa=False),
-             torno(CORAL, [(.235, 1.0), (.23, 1.04)], 10, tampa=False),
-             gema(OURO, .035, (0, 0, 1.39))]
-    cupula_luz = [torno(LUZ, [(.22, 1.01), (.13, 1.36)], 10, base=True, top='#fff6d2')]
-    modelo('floorlamp', corpo, bulb=(cupula_luz, (0, 0, 1.18)))
+    """Coluna torneada sobre tres pes de voluta, cupula de gomos com babado e cordinha."""
+    m, L = Obra(9, .03), Obra(2, 0)
+    c, t = '#96592f', '#d39a5f'
+    for i in range(3):
+        a = math.tau * i / 3 - math.pi / 2
+        o = Vector((math.cos(a), math.sin(a), 0))
+        q = [(.03, .2), (.06, .19), (.095, .13), (.13, .06)] + arco(.158, .042, .034, 170, 420, 6, .014)
+        m.varre([o * x + UP * z for x, z in q], redondo(.017, 6), c, t, ref=UP.cross(o), esc=[1.2, 1.15, 1, .95] + [1 - .05 * k for k in range(7)], ch=0)
+        m.bola(o * .16 + UP * .042, .017, DOURADO, DOURADO2, 5, 3)
+    m.gira([(.012, .1, .75), (.03, .125), (.05, .17), (.05, .21, 1.05), (.03, .235, .85), (.045, .26, 1.08), (.045, .275), (.024, .3, .85), (.036, .4, 1.04), (.034, .48), (.019, .62), (.017, .8), (.034, .83, 1.06),
+            (.034, .845), (.016, .87, .85), (.015, 1.05)], 10, c, t, tampa=False)
+    for z, r in ((.268, .049), (.838, .038), (.245, .036)):
+        m.gira([(r * .85, z - .01, .85), (r, z, 1.1), (r * .85, z + .01)], 10, DOURADO, DOURADO2, tampa=False)
+    # cupula: o pano acende (no `bulb`); barras, debrum e varetas ficam no corpo
+    R = lambda z: .118 + .117 * ((1.37 - z) / .36) ** 1.35
+    n, zs = 10, (1.01, 1.09, 1.2, 1.3, 1.37)
+    gomo = lambda a, z: 1 + .03 * (abs(math.sin(a * n / 2)) - .6)
+    L.gira([(R(z), z) for z in zs], 30, LUZ, '#fff6d2', giro=0, onda=gomo, tampa=False)
+    L.gira([(.05, 1.03), (R(1.01) - .012, 1.01)][::-1], 20, LUZ, tampa=False)
+    for i in range(n):
+        a = math.tau * i / n
+        o = Vector((math.cos(a), math.sin(a), 0))
+        m.varre([o * (R(z) * .985) + UP * z for z in (1.01, 1.17, 1.37)], redondo(.006, 3), CORAL, CORAL2, ref=UP.cross(o), ch=0)
+    m.gira([(R(1.37) - .003, 1.352, .85), (R(1.37) + .009, 1.36), (R(1.37) + .008, 1.378, 1.1), (R(1.37) - .012, 1.384), (.03, 1.376, .9)], 20, CORAL, CORAL2)
+    k = 40  # babado de meias-luas
+    vs = [(q * math.cos(math.tau * i / k), q * math.sin(math.tau * i / k), z - (abs(math.sin(math.pi * i / 4)) * .03 if j == 2 else 0))
+          for j, (q, z) in enumerate(((R(1.05) + .002, 1.05), (R(1.01) + .011, 1.02), (R(1.01) + .014, .995))) for i in range(k)]
+    fs = [(j * k + (i + 1) % k, j * k + i, j * k + k + i, j * k + k + (i + 1) % k) for j in (0, 1) for i in range(k)]
+    m.peca(vs, fs, CORAL, CORAL2, solto=None)
+    m.peca(vs, [f[::-1] for f in fs[k:]], '#b9503f', solto=None)
+    for i in range(k // 8):
+        a = math.tau * (i + .3) / (k // 8)
+        m.bola((.249 * math.cos(a), .249 * math.sin(a), .957), .011, DOURADO, DOURADO2, 5, 4)
+    m.gira([(.014, 1.375, .8), (.012, 1.39), (.03, 1.405, 1.05), (.022, 1.43, 1.1), (0, 1.445, 1.15)], 10, DOURADO, DOURADO2)
+    m.varre([(.09, -.09, 1.01), (.092, -.092, .84)], redondo(.004, 3), '#fff0d0', ch=0)
+    m.bola((.092, -.092, .825), (.014, .014, .02), CORAL, CORAL2, 6, 4)
+    m.pe(.08, .8)
+    modelo('floorlamp', [m.obj()], bulb=([L.obj()], (0, 0, 1.18)))
 
 
 def quadro():
