@@ -30,6 +30,7 @@ const FURNITURE = [
   { model: 'window', x: -X, y: 1.6, z: 1.55, rot: PI / 2 },
   { model: 'window', x: X, y: 1.6, z: 0.5, rot: -PI / 2 },
 ];
+const VALANCE = 'sala_bando_coral'; // bandô das janelas da casa (lojas.glb)
 const LAMP = { x: -2.74, z: 0.68, w: 0.4, d: 0.4 };
 // Posição inicial de quem vai em cima de outro móvel: a TV no rack, o rádio na mesa.
 const TV = { x: -0.2, z: -2.22 };
@@ -40,10 +41,12 @@ const NAMES = {
   chair1: 'Cadeira', chair2: 'Cadeira', plant1: 'Vaso', plant2: 'Vaso', rug: 'Tapete', lamp: 'Luminária',
 };
 
+// Alturas dos móveis para o corpo de ~1,3 m; as mesmas de blender/moveis.py (ASSENTO, CAMA, MESA, RACK).
+const SEAT_Y = 0.34, BED_Y = 0.43, TABLE_Y = 0.55, STAND_Y = 0.4;
 // Poses no referencial do móvel (frente = +z): altura e avanço dos pés.
-const SOFA_SEAT = { y: 0.3, z: 0.05 }, CHAIR_SEAT = { y: 0.3, z: 0.03 };
+const SOFA_SEAT = { y: SEAT_Y - 0.005, z: 0.05 }, CHAIR_SEAT = { y: SEAT_Y - 0.007, z: 0.03 };
 // Origem (pés) perto do pé da cama: deitado de costas, a cabeça cai no travesseiro.
-const BED_POSE = { y: 0.45, z: 0.45 };
+const BED_POSE = { y: BED_Y + 0.02, z: 0.45 };
 
 const SPAWN = { x: 0, z: 1.45, rot: PI }, MAT_SPOT = { x: 0, z: 2.17 };
 
@@ -123,7 +126,9 @@ export function createInterior(ctx) {
     dummy.rotation.set(0, f.rot, 0);
     dummy.updateMatrix();
     flats.push(assets.geo(f.model).clone().applyMatrix4(dummy.matrix));
-    if (f.model === 'window') panes.push(windowPane(assets.geo('window')).applyMatrix4(dummy.matrix));
+    if (f.model !== 'window') continue;
+    panes.push(windowPane().applyMatrix4(dummy.matrix));
+    if (assets.has?.(VALANCE)) flats.push(assets.geo(VALANCE).clone().applyMatrix4(dummy.matrix));
   }
   addMerged(scene, flats, false);
 
@@ -153,13 +158,13 @@ export function createInterior(ctx) {
   for (const it of items) {
     scene.add(it.group);
     if (it !== lampItem && it !== byId.tv) addMerged(it.group, [assets.geo(it.model)], it.solid);
+    if (it.solid) it.group.add(contactShadow(it.lw, it.ld));
   }
 
   // ---------- TV (vai junto com o rack) ----------
-  const tvTop = topOf('tvstand');
-  const tvAt = [TV.x - byId.tv.home.x, tvTop, TV.z - byId.tv.home.z];
+  const tvAt = [TV.x - byId.tv.home.x, STAND_Y, TV.z - byId.tv.home.z];
   addMerged(byId.tv.group, [assets.geo('tvstand'), assets.geo('tv').clone().translate(...tvAt)], true);
-  byId.tv.height = tvTop + topOf('tv');
+  byId.tv.height = STAND_Y + topOf('tv');
   const screen = createScreen(assets.make('tv'));
   screen.mesh.position.add(dummy.position.set(...tvAt));
   byId.tv.group.add(screen.mesh);
@@ -167,7 +172,7 @@ export function createInterior(ctx) {
   // ---------- rádio (vai junto com a mesa) ----------
   const radio = new THREE.Group();
   addMerged(radio, [assets.geo('radio')], false);
-  radio.position.set(RADIO.x - byId.table.home.x, topOf('table'), RADIO.z - byId.table.home.z);
+  radio.position.set(RADIO.x - byId.table.home.x, TABLE_Y, RADIO.z - byId.table.home.z);
   radio.rotation.y = RADIO.rot;
   byId.table.group.add(radio);
   let radioOn = false, radioWait = 0; // ligado, repete o trechinho a cada 10 s
@@ -186,6 +191,9 @@ export function createInterior(ctx) {
     lampLight.position.y = new THREE.Box3().setFromObject(bulb).getCenter(new THREE.Vector3()).y;
   }
   scene.add(lampLight);
+  const lampHalo = halo(0.75);
+  lampHalo.position.y = lampLight.position.y;
+  lampItem.group.add(lampHalo);
   let lampChoice = null; // null = automático (acende à noite)
   let lampGlow = 0;
   ctx.events.on('hour', ({ hour }) => { if (hour === 6 || hour === 18) lampChoice = null; });
@@ -201,7 +209,8 @@ export function createInterior(ctx) {
     r.x0 = it.x - w / 2; r.x1 = it.x + w / 2; r.z0 = it.z - d / 2; r.z1 = it.z + d / 2;
     it.group.position.set(it.x, 0, it.z);
     it.group.rotation.y = k * PI / 2;
-    if (it === lampItem) { // a luz fica um pouco para dentro da sala, longe da parede
+    if (it === lampItem) { // o halo olha sempre para a câmera (sul, do alto); a luz fica um pouco para dentro da sala, longe da parede
+      lampHalo.rotation.set(0, -it.group.rotation.y, 0);
       const far = Math.hypot(it.x, it.z) || 1, pull = Math.min(0.35, far) / far;
       lampLight.position.x = it.x * (1 - pull);
       lampLight.position.z = it.z * (1 - pull);
@@ -660,7 +669,8 @@ export function createInterior(ctx) {
 
     lampGlow = damp(lampGlow, lampIsOn() ? 1 : 0, 10, dt);
     bulbMat.color.lerpColors(BULB_OFF, BULB_ON, lampGlow);
-    lampLight.intensity = 3.5 * lampGlow;
+    lampLight.intensity = 3.9 * lampGlow;
+    lampHalo.material.opacity = lampGlow * (0.35 + 0.65 * nightNow());
 
     screen.update(dt);
     if (radioOn && (radioWait -= dt) <= 0) { radioWait = 10; ctx.audio.play('radio'); }
@@ -690,9 +700,9 @@ export function createInterior(ctx) {
 
 // ---------- construção ----------
 
-/** Luz de uma sala de 2x por 2z metros: clara de dia, morna à noite. */
+/** Luz de uma sala de 2x por 2z metros: de dia entra sol pelas janelas; à noite fica o azul do luar e a luz morna das luminárias. */
 export function roomLight(ctx, scene, x, z) {
-  const hemi = new THREE.HemisphereLight('#fff6e6', '#b98a5a', 2);
+  const hemi = new THREE.HemisphereLight('#fff6e6', '#efd6b4', 2);
   const sun = new THREE.DirectionalLight('#fff0d2', 1.5);
   sun.position.set(-2.5, 6, 4.5);
   sun.castShadow = true;
@@ -703,8 +713,15 @@ export function roomLight(ctx, scene, x, z) {
   sun.shadow.normalBias = 0.02;
   sun.shadow.intensity = 0.55;
   scene.add(hemi, sun, sun.target);
-  const HEMI_DAY = new THREE.Color('#fff6e6'), HEMI_NIGHT = new THREE.Color('#ffc99a');
-  const SUN_DAY = new THREE.Color('#fff0d2'), SUN_NIGHT = new THREE.Color('#ff9f5e');
+  const HEMI_DAY = new THREE.Color('#fff8ec'), HEMI_NIGHT = new THREE.Color('#dabfc6');
+  const LOW_DAY = new THREE.Color('#efd6b4'), LOW_NIGHT = new THREE.Color('#a56f5c');
+  const SUN_DAY = new THREE.Color('#ffeccb'), SUN_NIGHT = new THREE.Color('#c2b6e8');
+
+  // Arandelas da sala (buildRoom): cúpula, halo e uma luz só.
+  const lamps = scene.userData.lamps;
+  const point = lamps && new THREE.PointLight('#ffbf73', 0, 9, 1.5);
+  if (point) { point.position.set(0, 1.9, -z * 0.35); scene.add(point); }
+  const SHADE_OFF = new THREE.Color('#f0b98c'), SHADE_ON = new THREE.Color('#ffe9b4');
 
   const hourNow = () => (ctx.state.minutes / 60) % 24;
   const nightNow = () => {
@@ -720,19 +737,167 @@ export function roomLight(ctx, scene, x, z) {
     return out.copy(c0).lerp(c1, clamp((h - h0) / (h1 - h0), 0, 1));
   }
 
+  let rays = null;
   return {
     nightNow,
     /** glass: material do vidro das janelas, que mostra a cor do céu. */
     update(glass) {
       const night = nightNow();
-
+      if (!rays) { // a primeira vez: o vidro ganha a paisagem e cada janela, o seu raio de sol
+        glass.vertexColors = true;
+        glass.needsUpdate = true;
+        rays = sunRays(scene.children.find((o) => o.material === glass));
+        scene.add(rays);
+      }
       skyColor(hourNow(), glass.color);
       hemi.color.lerpColors(HEMI_DAY, HEMI_NIGHT, night);
-      hemi.intensity = 2.0 - 0.85 * night;
+      hemi.groundColor.lerpColors(LOW_DAY, LOW_NIGHT, night);
+      hemi.intensity = 2.35 - 1.25 * night;
       sun.color.lerpColors(SUN_DAY, SUN_NIGHT, night);
-      sun.intensity = 1.5 - 0.8 * night;
+      sun.intensity = 1.35 - 0.85 * night;
+      rays.material.opacity = (1 - night) ** 2;
+      rays.visible = night < 0.98;
+      if (!point) return;
+      point.intensity = 7 * night;
+      lamps.shade.color.lerpColors(SHADE_OFF, SHADE_ON, night);
+      lamps.halo.opacity = night;
     },
   };
+}
+
+/** Rascunho de malha: junta polígonos planos com cor por vértice (alpha só nos véus de luz e sombra). */
+class Draft {
+  constructor(size) { this.size = size; this.p = []; this.n = []; this.c = []; this.i = []; }
+
+  /** Polígono convexo, pontos em ordem anti-horária vista de fora. color: cor, ou uma por ponto; k clareia ou escurece. */
+  poly(points, color, k = 1) {
+    const first = this.p.length / 3;
+    let nx = 0, ny = 0, nz = 0; // soma das arestas: vale também com pontos alinhados
+    points.forEach((a, j) => {
+      const b = points[(j + 1) % points.length];
+      nx += (a[1] - b[1]) * (a[2] + b[2]); ny += (a[2] - b[2]) * (a[0] + b[0]); nz += (a[0] - b[0]) * (a[1] + b[1]);
+    });
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    points.forEach((q, j) => {
+      const o = Array.isArray(color) ? color[j] : color;
+      this.p.push(...q);
+      this.n.push(nx, ny, nz);
+      this.c.push(o.r * k, o.g * k, o.b * k);
+      if (this.size === 4) this.c.push(o.a ?? 1);
+      if (j > 1) this.i.push(first, first + j - 1, first + j);
+    });
+  }
+
+  geometry() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, this.size));
+    g.setIndex(this.i);
+    return g;
+  }
+}
+
+const tint = (hex) => new THREE.Color(hex);
+const mix = (a, b, k) => tint(a).lerp(tint(b), k);
+const veil = (hex, a) => Object.assign(tint(hex), { a });
+/** Material dos véus (luz e sombra leve por cima do que já está desenhado). */
+const veilMaterial = (light) => new THREE.MeshBasicMaterial({
+  vertexColors: true, transparent: true, depthWrite: false, blending: light ? THREE.AdditiveBlending : THREE.NormalBlending,
+});
+const SHADE_VEIL = veilMaterial(false);
+
+/** Sombra macia no chão em volta da base de um móvel de w x d. */
+function contactShadow(w, d) {
+  const g = new Draft(4), y = 0.006, dark = veil('#4a2c1c', 0.42), none = veil('#4a2c1c', 0);
+  const x = w / 2 - 0.05, z = d / 2 - 0.05, o = 0.17, r = o * 0.7;
+  const ring = [[x + o, z], [x + r, z + r], [x, z + o], [-x, z + o], [-x - r, z + r], [-x - o, z], [-x - o, -z], [-x - r, -z - r], [-x, -z - o], [x, -z - o], [x + r, -z - r], [x + o, -z]];
+  const near = [[x, z], [x, z], [x, z], [-x, z], [-x, z], [-x, z], [-x, -z], [-x, -z], [-x, -z], [x, -z], [x, -z], [x, -z]];
+  const at = ([px, pz]) => [px, y, pz];
+  g.poly([at([-x, z]), at([x, z]), at([x, -z]), at([-x, -z])], dark);
+  ring.forEach((p, i) => { const j = (i + 1) % 12; g.poly([at(near[j]), at(near[i]), at(p), at(ring[j])].reverse(), [none, none, dark, dark]); });
+  return new THREE.Mesh(g.geometry(), SHADE_VEIL);
+}
+
+/** Clarão redondo virado para a câmera (que olha do sul, ~42° do alto). */
+function halo(r, material = veilMaterial(true), flat = false) { // flat: encostado na parede; senão, virado para a câmera
+  const g = new Draft(4), mid = veil('#ffb861', 0.5), soft = veil('#ff9a45', 0.16), none = veil('#ff8a3a', 0), n = 20;
+  const at = (k, i) => { const a = (i / n) * PI * 2; return [Math.cos(a) * r * k, Math.sin(a) * r * k, 0]; };
+  for (let i = 0; i < n; i++) {
+    g.poly([[0, 0, 0], at(0.4, i), at(0.4, i + 1)], [mid, soft, soft]);
+    g.poly([at(0.4, i), at(1, i), at(1, i + 1), at(0.4, i + 1)], [soft, none, none, soft]);
+  }
+  return new THREE.Mesh(flat ? g.geometry() : g.geometry().rotateX(-0.73).translate(0, 0.06, 0.07), material);
+}
+
+// Vidro da janela: as mesmas medidas de VIDRO em blender/moveis.py.
+const GLASS = { w: 0.36, y0: -0.36, y1: 0.34, z: 0.01 };
+let PANE_POINTS = 0;
+
+/** Vidro de uma janela com a paisagem: as cores multiplicam a do céu (light.update), então anoitece junto. */
+export function windowPane() {
+  const { w, y0, y1, z } = GLASS, d = new Draft(3);
+  const sky = (y) => { const k = (y - y0) / (y1 + 0.08 - y0); return new THREE.Color(1.5 - 0.6 * k, 1.16 - 0.24 * k, 1.05 - 0.07 * k); };
+  const top = (x) => y1 + 0.075 - 0.3 * (x / w) ** 4 * 0.5;
+  const n = 8, X = (i) => -w + (2 * w * i) / n;
+  // o primeiro polígono traz os dois cantos de baixo (sunRays lê daí o lugar da janela)
+  d.poly([[-w, y0, z], [w, y0, z], [w, 0, z], [-w, 0, z]], [sky(y0), sky(y0), sky(0), sky(0)]);
+  for (let i = 0; i < n; i++) {
+    const q = [[X(i), 0, z], [X(i + 1), 0, z], [X(i + 1), top(X(i + 1)), z], [X(i), top(X(i)), z]];
+    d.poly(q, q.map((p) => sky(p[1])));
+  }
+  const blob = (cx, cy, r, sy, color, out) => {
+    const p = [];
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * PI * 2; p.push([cx + Math.cos(a) * r, cy + Math.max(-0.35, Math.sin(a)) * r * sy, z + out]); }
+    d.poly(p, color);
+  };
+  const cloud = new THREE.Color(2.1, 1.3, 1.08);
+  for (const [cx, cy, r] of [[-0.19, 0.19, 0.055], [-0.12, 0.215, 0.075], [-0.045, 0.19, 0.055], [0.17, 0.09, 0.04], [0.225, 0.1, 0.05]]) blob(cx, cy, r, 0.85, cloud, 0.001);
+  const hill = (f, c0, c1, out) => {
+    for (let i = 0; i < n; i++) {
+      const a = X(i), b = X(i + 1);
+      d.poly([[a, y0, z + out], [b, y0, z + out], [b, f(b), z + out], [a, f(a), z + out]], [c0, c0, c1, c1]);
+    }
+  };
+  hill((x) => -0.1 + 0.05 * Math.cos(x * 7 + 1), new THREE.Color(0.75, 0.75, 0.3), new THREE.Color(0.95, 0.92, 0.45), 0.002);
+  for (const [cx, cy, r] of [[0.2, -0.12, 0.075], [0.27, -0.15, 0.06], [-0.26, -0.13, 0.05]]) blob(cx, cy, r, 1, new THREE.Color(0.32, 0.5, 0.1), 0.003);
+  hill((x) => -0.2 + 0.04 * Math.sin(x * 6), new THREE.Color(0.35, 0.55, 0.09), new THREE.Color(0.62, 0.75, 0.16), 0.004);
+  PANE_POINTS = d.p.length / 3;
+  return d.geometry();
+}
+
+/** Sol que entra: dois feixes finos por janela e o desenho dos quatro vidros no chão. */
+function sunRays(glass) {
+  const g = new Draft(4), pos = glass?.geometry.attributes.position, { w } = GLASS;
+  const sunny = (a) => veil('#ffdf9e', a);
+  for (let first = 0; pos && first + 1 < pos.count; first += PANE_POINTS) {
+    const ax = pos.getX(first), ay = pos.getY(first), az = pos.getZ(first), bx = pos.getX(first + 1), bz = pos.getZ(first + 1);
+    const rx = (bx - ax) / (2 * w), rz = (bz - az) / (2 * w), nx = -rz, nz = rx; // direita da janela e para dentro da sala
+    const cx = (ax + bx) / 2, cz = (az + bz) / 2;
+    // (s, t) no chão: s ao longo da parede, t para dentro; o sol vem um pouco de lado
+    const floor = (s, t, y = 0.045) => [cx + rx * (s + t * 0.12) + nx * t, y, cz + rz * (s + t * 0.12) + nz * t];
+    const edge = 0.05;
+    for (const s of [-1, 1]) for (const [t0, t1] of [[0.62, 1.12], [1.18, 1.72]]) {
+      const s0 = s < 0 ? -w * 1.12 : 0.03, s1 = s < 0 ? -0.03 : w * 1.12;
+      const inner = [floor(s0 + edge, t0 + edge), floor(s1 - edge, t0 + edge), floor(s1 - edge, t1 - edge), floor(s0 + edge, t1 - edge)];
+      const outer = [floor(s0, t0), floor(s1, t0), floor(s1, t1), floor(s0, t1)];
+      const a = sunny(t0 < 1 ? 0.3 : 0.22), o = sunny(0);
+      g.poly(inner.slice().reverse(), a);
+      for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; g.poly([outer[i], outer[j], inner[j], inner[i]].reverse(), [a, a, o, o]); }
+    }
+    for (const [y, t] of [[ay + 0.04, 0.62], [ay + 0.7, 1.72]]) {
+      const L = -w * 0.8, R = w * 0.8, up = (s) => [cx + rx * s + nx * 0.2, y, cz + rz * s + nz * 0.2];
+      const a = sunny(0.13), o = sunny(0.01), z0 = sunny(0);
+      const m0 = up(0), m1 = floor(0, t);
+      g.poly([floor(L * 1.2, t), m1, m0, up(L)], [z0, o, a, z0]);
+      g.poly([m1, floor(R * 1.2, t), up(R), m0], [o, z0, z0, a]);
+    }
+  }
+  const mesh = new THREE.Mesh(g.geometry(), veilMaterial(true));
+  mesh.material.side = THREE.DoubleSide;
+  mesh.renderOrder = 2;
+  return mesh;
 }
 
 /** Pinta uma geometria inteira de uma cor (cor por vértice) e tira o que não é usado. */
@@ -747,58 +912,289 @@ function paint(g, hex, size) {
 }
 
 const HOUSE_LOOK = {
-  floor: 'tabuas', floorColors: ['#d8a56c', '#d09b62', '#dfb07a', '#cc965e'], base: '#7a5033',
-  wall: '#fbf0d9', panel: '#b9cf9c', trim: '#d8a56c', skirt: '#9a6b45',
+  floor: 'tabuas', floorColors: ['#dba56a', '#d1985c', '#e3b27a', '#c98f55'], base: '#7a5033',
+  wall: '#fff6e4', panel: '#a9c79a', trim: '#fff6e2', skirt: '#a9683a',
+  paper: { motif: 'raminho', colors: ['#ec9a86', '#8fb77c'], stripe: '#f8e3bf' }, wainscot: 'lambri',
 };
 
-/** Piso, paredes, meia-parede e rodapé numa malha só. floor: 'tabuas' ou 'ladrilho' (size = lado do ladrilho). */
+/** Piso, papel de parede, lambri, rodapé, molduras e arandelas. look: ver ROOMS em data/rooms.js. */
 export function buildRoom(scene, colorSize, X, Z, look = HOUSE_LOOK) {
-  const list = [];
-  const box = (hex, w, h, d, x, y, z) => list.push(paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex, colorSize));
-  const plane = (hex, w, d, x, z) => list.push(paint(new THREE.PlaneGeometry(w, d).rotateX(-PI / 2).translate(x, 0, z), hex, colorSize));
+  const d = new Draft(colorSize), list = [];
+  const box = (hex, w, h, dp, x, y, z) => list.push(paint(new THREE.BoxGeometry(w, h, dp).translate(x, y, z), hex, colorSize));
+  box(look.base, X * 2 + 0.3, 0.2, Z * 2 + 0.15, 0, -0.112, -0.075); // base escura: frestas e borda sul
+  if (look.floor === 'ladrilho') tiledFloor(d, X, Z, look); else plankFloor(d, X, Z, look);
 
-  // Base escura (aparece nas frestas e na borda sul) e o piso por cima.
-  box(look.base, X * 2 + 0.3, 0.2, Z * 2 + 0.15, 0, -0.112, -0.075);
-  const gap = 0.014, colors = look.floorColors;
-  if (look.floor === 'ladrilho') {
-    const nx = Math.round((X * 2) / look.size), nz = Math.round((Z * 2) / look.size), w = (X * 2) / nx, d = (Z * 2) / nz;
-    for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
-      const hex = look.xadrez ? colors[(i + k) % 2] : colors[Math.floor(hash(i, k, 3) * colors.length)];
-      plane(hex, w - gap, d - gap, -X + w * (i + 0.5), -Z + d * (k + 0.5));
+  const T = 0.15, C = colors(look);
+  box(look.wall, X * 2 + T * 2, WALL_H, T, 0, WALL_H / 2, -Z - T / 2);
+  for (const s of [-1, 1]) box(look.wall, T, WALL_H, Z * 2, s * (X + T / 2), WALL_H / 2, 0);
+  // cada parede: metade do comprimento e um mapa (u ao longo, y, quanto avança para dentro da sala)
+  const walls = [
+    [X, (u, y, o) => [u, y, -Z + o]],
+    [Z, (u, y, o) => [-X + o, y, -u], -1],
+    [Z, (u, y, o) => [X - o, y, u], 1],
+  ];
+  walls.forEach(([L, at, south], w) => {
+    paperWall(d, L, at, look, C, w);
+    wainscot(d, L, at, look, C, w);
+    const end = south ? L + 0.012 : L;
+    const u0 = south === -1 ? -end : -L, u1 = south === 1 ? end : L;
+    for (const [line, color] of [[RAIL, C.trim], [SKIRT, C.skirt], [CROWN, C.trim]]) molding(d, at, line, u0, u1, color, south);
+  });
+  // topo da parede: friso arredondado
+  const cap = (x0, x1, z0, z1) => {
+    const b = 0.03, y = WALL_H, h = 0.055, p = [[x0, z1], [x1, z1], [x1, z0], [x0, z0]], q = [[x0 + b, z1 - b], [x1 - b, z1 - b], [x1 - b, z0 + b], [x0 + b, z0 + b]];
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      d.poly([[p[i][0], y - 0.03, p[i][1]], [p[j][0], y - 0.03, p[j][1]], [p[j][0], y + h - b, p[j][1]], [p[i][0], y + h - b, p[i][1]]], C.skirt, 0.95);
+      d.poly([[p[i][0], y + h - b, p[i][1]], [p[j][0], y + h - b, p[j][1]], [q[j][0], y + h, q[j][1]], [q[i][0], y + h, q[i][1]]], C.skirt, 1.1);
     }
-  } else { // tábuas em fiadas desencontradas
-    const rows = Math.round(Z * 6.4), depth = (Z * 2) / rows;
-    for (let r = 0; r < rows; r++) {
-      let x = -X;
-      let len = 0.9 + hash(r, 7) * 1.3;
-      for (let k = 0; x < X - 0.01; k++) {
-        if (X - x - len < 0.5) len = X - x;
-        plane(colors[Math.floor(hash(r, k, 3) * colors.length)], len - gap, depth - gap, x + len / 2, -Z + depth * (r + 0.5));
-        x += len;
-        len = 1.5 + hash(r, k, 5) * 0.9;
+    d.poly(q.map(([x, z]) => [x, y + h, z]), C.skirt, 1.05);
+  };
+  cap(-X - T - 0.02, X + T + 0.02, -Z - T - 0.02, -Z + 0.045);
+  for (const s of [-1, 1]) cap(Math.min(s * (X - 0.045), s * (X + T + 0.02)), Math.max(s * (X - 0.045), s * (X + T + 0.02)), -Z, Z + 0.02);
+
+  if (look.lamps) scene.userData.lamps = sconces(scene, list, look.lamps, walls, colorSize);
+  list.push(d.geometry());
+  const mesh = new THREE.Mesh(mergeGeometries(list.map((g) => (g.index ? g.toNonIndexed() : g))), toon);
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+  scene.add(cornerShade(X, Z));
+}
+
+function colors(look) {
+  return { wall: tint(look.wall), panel: tint(look.panel), trim: tint(look.trim), skirt: tint(look.skirt) };
+}
+
+// Perfis das molduras: [quanto avança, altura], de baixo para cima.
+const DADO = 0.86; // altura da meia-parede
+const SKIRT = [[0.045, 0], [0.045, 0.1], [0.036, 0.13], [0.018, 0.145], [0.012, 0.16]];
+const RAIL = [[0.012, DADO - 0.045], [0.03, DADO - 0.03], [0.034, DADO - 0.008], [0.055, DADO + 0.006], [0.055, DADO + 0.03], [0.02, DADO + 0.046], [0, DADO + 0.046]];
+const CROWN = [[0, 2.42], [0.02, 2.43], [0.03, 2.5], [0.06, 2.55], [0.06, WALL_H]];
+
+/** Moldura corrida de u0 a u1; `south` diz em que ponta o corte fica à vista. */
+function molding(d, at, line, u0, u1, color, south) {
+  for (let i = 0; i + 1 < line.length; i++) {
+    const [a, y0] = line[i], [b, y1] = line[i + 1];
+    if (a === b && y0 === y1) continue;
+    d.poly([at(u0, y0, a), at(u1, y0, a), at(u1, y1, b), at(u0, y1, b)], color, b < a ? 1.05 : 0.97);
+  }
+  if (!south) return;
+  const u = south < 0 ? u0 : u1, y0 = line[0][1], y1 = line.at(-1)[1];
+  const face = [at(u, y0, -0.02), ...line.map(([o, y]) => at(u, y, o)), at(u, y1, -0.02)];
+  d.poly(south < 0 ? face : face.reverse(), color, 0.9);
+}
+
+/** Papel de parede: listras no tom da parede e um desenho miúdo repetido. */
+function paperWall(d, L, at, look, C, w) {
+  const y0 = DADO, y1 = 2.44, p = look.paper ?? {}, o = 0.003;
+  const low = C.wall.clone().multiplyScalar(1), high = C.wall.clone().multiplyScalar(0.97);
+  d.poly([at(-L, y0, o), at(L, y0, o), at(L, y1, o), at(-L, y1, o)], [low, low, high, high]);
+  const step = p.step ?? 0.3, n = Math.round((2 * L) / step), s = (2 * L) / n;
+  if (p.stripe) {
+    const c = tint(p.stripe), wide = s * (p.wide ?? 0.36);
+    for (let i = 0; i < n; i++) {
+      const u = -L + s * (i + 0.5);
+      if (p.wide) d.poly([at(u - wide / 2, y0, o * 2), at(u + wide / 2, y0, o * 2), at(u + wide / 2, y1, o * 2), at(u - wide / 2, y1, o * 2)], c);
+      else {
+        for (const k of [-1, 1]) { // risquinhos aos pares, entre os desenhos
+          const v = u + s / 2 + k * wide * 0.5;
+          if (v < L - 0.01) d.poly([at(v - 0.006, y0, o * 2), at(v + 0.006, y0, o * 2), at(v + 0.006, y1, o * 2), at(v - 0.006, y1, o * 2)], c);
+        }
       }
     }
   }
-
-  // Cada camada: cor, altura, centro em y e quanto avança para dentro da sala.
-  const T = 0.15;
-  const layers = [
-    [look.wall, WALL_H, WALL_H / 2, 0],
-    [look.panel, 0.8, 0.4, 0.015],
-    [look.trim, 0.05, 0.82, 0.03],
-    [look.skirt, 0.12, 0.06, 0.035],
-    [look.skirt, 0.06, WALL_H + 0.03, 0.02],
-  ];
-  for (const [hex, h, y, out] of layers) {
-    const t = T + out;
-    box(hex, X * 2 + T * 2, h, t, 0, y, -Z - T + t / 2);
-    // Pontas ao sul escalonadas por `out`, para as camadas não brigarem no mesmo plano.
-    for (const s of [-1, 1]) box(hex, t, h, Z * 2 + out, s * (X + T - t / 2), y, out / 2);
+  if (!p.motif) return;
+  const rows = Math.floor((y1 - y0 - 0.1) / (step * 0.95));
+  for (let i = 0; i < n; i++) for (let k = 0; k < rows; k++) {
+    if ((i + k) % 2) continue;
+    let lift = o * 3;
+    const put = (x, y) => at(-L + s * (i + 0.5) + x, y0 + 0.2 + k * step * 0.95 + y, lift);
+    put.over = () => { lift += 0.0015; }; // próxima camada do desenho
+    MOTIFS[p.motif](d, put, p.colors.map((c) => mix(look.wall, c, p.force ?? 0.6)), hash(i, k, w));
   }
+}
 
-  const mesh = new THREE.Mesh(mergeGeometries(list), toon);
-  mesh.receiveShadow = true;
-  scene.add(mesh);
+const petal = (d, put, cx, cy, a, len, wide, color) => {
+  const c = Math.cos(a), s = Math.sin(a), q = (x, y) => put(cx + c * x - s * y, cy + s * x + c * y);
+  d.poly([q(0, 0), q(len * 0.45, -wide), q(len * 0.85, -wide * 0.7), q(len, 0), q(len * 0.85, wide * 0.7), q(len * 0.45, wide)], color);
+};
+const dot = (d, put, cx, cy, r, color, n = 7) => {
+  const p = [];
+  for (let i = 0; i < n; i++) p.push(put(cx + r * Math.cos((i / n) * PI * 2), cy + r * Math.sin((i / n) * PI * 2)));
+  d.poly(p, color);
+};
+const MOTIFS = {
+  raminho(d, put, [flower, leaf], h) {
+    const flip = h < 0.5 ? 1 : -1;
+    petal(d, put, 0, -0.055, PI / 2 + 0.75 * flip, 0.055, 0.013, leaf);
+    petal(d, put, 0, -0.045, PI / 2 - 0.75 * flip, 0.05, 0.012, leaf);
+    d.poly([put(-0.003, -0.075), put(0.003, -0.075), put(0.003, 0), put(-0.003, 0)], leaf);
+    put.over();
+    for (let i = 0; i < 5; i++) petal(d, put, 0, 0.018, PI / 2 + (i * PI * 2) / 5, 0.03, 0.011, flower);
+  },
+  cruzinha(d, put, [a, b], h) {
+    const c = h < 0.65 ? a : b, r = 0.03, t = 0.01;
+    d.poly([put(-r, -t), put(r, -t), put(r, t), put(-r, t)], c);
+    d.poly([put(-t, t), put(t, t), put(t, r), put(-t, r)], c);
+    d.poly([put(-t, -r), put(t, -r), put(t, -t), put(-t, -t)], c);
+  },
+  flores(d, put, list, h) {
+    const c = list[Math.floor(h * (list.length - 1))], leaf = list.at(-1), k = 0.85 + h * 0.4, dx = (h - 0.5) * 0.08;
+    for (const a of [-0.5, 2.4, 4.1]) petal(d, put, dx, 0, a + h * 3, 0.085 * k, 0.018, leaf);
+    put.over();
+    for (let i = 0; i < 5; i++) petal(d, put, dx, 0, h * 6 + (i * PI * 2) / 5, 0.052 * k, 0.021 * k, c);
+    put.over();
+    dot(d, put, dx, 0, 0.012, list[0].clone().lerp(new THREE.Color('#ffd257'), 0.8));
+  },
+  citros(d, put, [a, b, leaf], h) {
+    const r = 0.042;
+    petal(d, put, r * 0.7, r * 0.7, 0.9, 0.055, 0.014, leaf);
+    put.over();
+    dot(d, put, 0, 0, r, h < 0.5 ? a : b, 12);
+    put.over();
+    dot(d, put, 0, 0, r * 0.8, a.clone().lerp(new THREE.Color('#fffbe8'), 0.65), 12);
+    put.over();
+    for (let i = 0; i < 6; i++) petal(d, put, 0, 0, h * 5 + (i * PI) / 3, r * 0.72, r * 0.2, h < 0.5 ? a : b);
+  },
+  real(d, put, [a, b]) {
+    d.poly([put(0, -0.085), put(0.05, 0), put(0, 0.085), put(-0.05, 0)], a);
+    put.over();
+    petal(d, put, 0, -0.03, PI / 2, 0.075, 0.013, b);
+    petal(d, put, 0, -0.025, PI / 2 + 0.85, 0.045, 0.01, b);
+    petal(d, put, 0, -0.025, PI / 2 - 0.85, 0.045, 0.01, b);
+  },
+};
+
+/** Meia-parede: `lambri` (ripas com friso), `almofadas` (quadros em relevo) ou `azulejo`. */
+function wainscot(d, L, at, look, C, w) {
+  const y0 = 0.14, y1 = DADO - 0.03, o = 0.008, kind = look.wainscot ?? 'lambri';
+  const rect = (a, b, c, e, out, color, k = 1) => d.poly([at(a, c, out), at(b, c, out), at(b, e, out), at(a, e, out)], color, k);
+  const raised = (a, b, c, e, h, bevel, color, k = 1) => { // almofada com chanfro (h < 0: rebaixo)
+    const p = [[a, c], [b, c], [b, e], [a, e]], q = [[a + bevel, c + bevel], [b - bevel, c + bevel], [b - bevel, e - bevel], [a + bevel, e - bevel]];
+    for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; d.poly([at(...p[i], o), at(...p[j], o), at(...q[j], o + h), at(...q[i], o + h)], color, k * [1.1, 0.93, 0.8, 0.97][i]); }
+    rect(q[0][0], q[1][0], q[0][1], q[2][1], o + h, color, k);
+  };
+  if (kind === 'azulejo') {
+    rect(-L, L, y0, y1, o * 0.5, C.panel.clone().multiplyScalar(0.72));
+    const rows = 6, h = (y1 - y0) / rows, n = Math.round((2 * L) / 0.2), t = (2 * L) / n, g = 0.006;
+    for (let k = 0; k < rows; k++) for (let i = -1; i < n; i++) {
+      const a = Math.max(-L, -L + t * (i + (k % 2 ? 0.5 : 0)) + g / 2), b = Math.min(L, -L + t * (i + 1 + (k % 2 ? 0.5 : 0)) - g / 2);
+      if (b - a < 0.02) continue;
+      const v = 0.95 + hash(i, k, w) * 0.09, c = k === rows - 2 ? C.skirt.clone().lerp(C.panel, 0.35) : k === 0 ? C.panel : tint('#f4fbf5').lerp(C.panel, 0.16);
+      raised(a, b, y0 + h * k + g / 2, y0 + h * (k + 1) - g / 2, 0.006, 0.009, c, v);
+    }
+    return;
+  }
+  const n = Math.round((2 * L) / (kind === 'almofadas' ? 0.6 : 0.17)), t = (2 * L) / n;
+  if (kind === 'almofadas') rect(-L, L, y0, y1, o, C.panel);
+  for (let i = 0; i < n; i++) {
+    const a = -L + t * i, v = 0.96 + hash(i, w, 8) * 0.07;
+    if (kind === 'almofadas') {
+      raised(a + 0.06, a + t - 0.06, y0 + 0.09, y1 - 0.08, 0.02, 0.022, C.trim, 0.98);
+      raised(a + 0.09, a + t - 0.09, y0 + 0.12, y1 - 0.11, 0.022, 0.02, C.panel, 0.9);
+      raised(a + 0.14, a + t - 0.14, y0 + 0.17, y1 - 0.16, 0.034, 0.03, C.panel, 1.08);
+    } else raised(a, a + t, y0, y1, 0.013, 0.012, C.panel, v);
+  }
+}
+
+/** Assoalho: tábuas desencontradas com borda chanfrada, veios, nós e preguinhos. */
+function plankFloor(d, X, Z, look) {
+  const list = look.floorColors, rows = Math.round(Z * 9.6), depth = (Z * 2) / rows, e = 0.009;
+  const flat = (points, color, k) => d.poly(points.map(([x, z, y = 0]) => [x, y, z]), color, k);
+  for (let r = 0; r < rows; r++) {
+    let x = -X, len = 0.9 + hash(r, 7) * 1.3;
+    const z0 = -Z + depth * r, z1 = z0 + depth;
+    for (let k = 0; x < X - 0.01; k++) {
+      if (X - x - len < 0.5) len = X - x;
+      const c = tint(list[Math.floor(hash(r, k, 3) * list.length)]).multiplyScalar(0.96 + hash(r, k, 11) * 0.08);
+      const a = x + 0.002, b = x + len - 0.002, warm = c.clone().multiplyScalar(0.95);
+      flat([[a + e, z1 - e], [b - e, z1 - e], [b - e, z0 + e], [a + e, z0 + e]], [c, warm, warm, c]);
+      flat([[a, z1, -0.006], [b, z1, -0.006], [b - e, z1 - e], [a + e, z1 - e]], c, 0.72);
+      flat([[a + e, z0 + e], [b - e, z0 + e], [b, z0, -0.006], [a, z0, -0.006]], c, 0.8);
+      flat([[a, z1, -0.006], [a + e, z1 - e], [a + e, z0 + e], [a, z0, -0.006]], c, 0.85);
+      flat([[b - e, z1 - e], [b, z1, -0.006], [b, z0, -0.006], [b - e, z0 + e]], c, 0.7);
+      const dark = c.clone().multiplyScalar(0.8), mid = c.clone().multiplyScalar(0.88);
+      for (let q = 0; q < 3; q++) { // veios
+        const l = len * (0.22 + hash(r * 7 + q, k, 21) * 0.4), cx = x + l / 2 + 0.05 + hash(r, k * 5 + q, 22) * Math.max(0, len - l - 0.1);
+        const cz = z0 + depth * (0.22 + 0.28 * q + (hash(r, k, 30 + q) - 0.5) * 0.12), t = 0.0045 + hash(r, k, 40 + q) * 0.004, w = (hash(r, k, 50 + q) - 0.5) * 0.016;
+        flat([[cx - l / 2, cz, 0.0015], [cx - l * 0.15, cz + t + w, 0.0015], [cx + l * 0.2, cz + t + w * 0.6, 0.0015], [cx + l / 2, cz, 0.0015], [cx + l * 0.2, cz - t + w * 0.6, 0.0015], [cx - l * 0.15, cz - t + w, 0.0015]], q % 2 ? mid : dark);
+      }
+      if (hash(r, k, 60) > 0.72) { // nó da madeira
+        const cx = x + len * (0.3 + hash(r, k, 61) * 0.4), cz = z0 + depth * 0.5;
+        for (const [rad, col, y] of [[0.034, mid, 0.002], [0.022, c, 0.0025], [0.013, dark, 0.003]]) flat(Array.from({ length: 10 }, (_, i) => [cx + rad * 1.5 * Math.cos((-i / 5) * PI), cz + rad * 0.75 * Math.sin((-i / 5) * PI), y]), col);
+      }
+      for (const nx of [a + 0.035, b - 0.035]) for (const nz of [z0 + depth * 0.25, z0 + depth * 0.75]) flat(Array.from({ length: 5 }, (_, i) => [nx + 0.007 * Math.cos((-i / 2.5) * PI), nz + 0.007 * Math.sin((-i / 2.5) * PI), 0.002]), c, 0.58);
+      x += len;
+      len = 1.5 + hash(r, k, 5) * 0.9;
+    }
+  }
+}
+
+/** Ladrilhos chanfrados; com `flor`, alguns levam um desenho, e com `xadrez` as cores alternam e um losango cobre os cantos. */
+function tiledFloor(d, X, Z, look) {
+  const nx = Math.round((X * 2) / look.size), nz = Math.round((Z * 2) / look.size), w = (X * 2) / nx, h = (Z * 2) / nz, g = 0.006, e = 0.012;
+  const flat = (points, color, k) => d.poly(points.map(([x, z, y = 0]) => [x, y, z]), color, k);
+  for (let i = 0; i < nx; i++) for (let k = 0; k < nz; k++) {
+    const c = tint(look.xadrez ? look.floorColors[(i + k) % 2] : look.floorColors[Math.floor(hash(i, k, 3) * look.floorColors.length)]);
+    const x0 = -X + w * i + g, x1 = x0 + w - 2 * g, z0 = -Z + h * k + g, z1 = z0 + h - 2 * g;
+    const shade = (n) => c.clone().multiplyScalar(0.95 + hash(i * 3 + n, k, 5) * 0.1);
+    const p = [[x0, z1], [x1, z1], [x1, z0], [x0, z0]], q = [[x0 + e, z1 - e], [x1 - e, z1 - e], [x1 - e, z0 + e], [x0 + e, z0 + e]];
+    flat(q, [shade(0), shade(1), shade(2), shade(3)]);
+    for (let j = 0; j < 4; j++) { const n = (j + 1) % 4; flat([[...p[j], -0.008], [...p[n], -0.008], q[n], q[j]], c, [0.8, 0.86, 1.06, 0.98][j]); }
+    if (look.xadrez && i && k) {
+      const r = 0.052, X0 = -X + w * i, Z0 = -Z + h * k;
+      flat([[X0, Z0 + r, 0.002], [X0 + r, Z0, 0.002], [X0, Z0 - r, 0.002], [X0 - r, Z0, 0.002]], tint(look.skirt), 1);
+      flat([[X0, Z0 + r * 0.6, 0.003], [X0 + r * 0.6, Z0, 0.003], [X0, Z0 - r * 0.6, 0.003], [X0 - r * 0.6, Z0, 0.003]], tint(look.panel), 1.08);
+    }
+    if (look.flor && (i + 2 * k) % 5 === 0) {
+      let up = 0.002;
+      const put = (x, y) => [(x0 + x1) / 2 + x, up, (z0 + z1) / 2 - y], cream = mix('#fff0cf', look.floorColors[0], 0.25), leaf = mix(look.panel, look.floorColors[0], 0.25);
+      for (let j = 0; j < 4; j++) petal(d, put, 0, 0, (j * PI) / 2 + PI / 4, w * 0.42, w * 0.085, leaf);
+      up = 0.003;
+      for (let j = 0; j < 4; j++) petal(d, put, 0, 0, (j * PI) / 2, w * 0.33, w * 0.1, cream);
+      up = 0.004;
+      dot(d, put, 0, 0, w * 0.07, mix('#ffb84d', look.floorColors[0], 0.1), 9);
+    }
+  }
+}
+
+/** Sombra leve onde o piso encontra as paredes e nas quinas do fundo. */
+function cornerShade(X, Z) {
+  const g = new Draft(4), y = 0.004, a = veil('#4a2c1c', 0.34), o = veil('#4a2c1c', 0), r = 0.42;
+  g.poly([[-X, y, -Z + r], [X, y, -Z + r], [X, y, -Z], [-X, y, -Z]], [o, o, a, a]);
+  for (const s of [-1, 1]) {
+    const f = [[s * X, y, Z], [s * X, y, -Z], [s * (X - r), y, -Z], [s * (X - r), y, Z]], c = [a, a, o, o];
+    g.poly(s < 0 ? f.reverse() : f, s < 0 ? c.reverse() : c);
+    const H = 2.42, k = 0.3, v = veil('#4a2c1c', 0.2), n = [[s * X, 0.16, -Z + 0.07], [s * X, H, -Z + 0.07], [s * (X - k), H, -Z + 0.07], [s * (X - k), 0.16, -Z + 0.07]];
+    g.poly(s > 0 ? n : n.reverse(), s > 0 ? [v, v, o, o] : [o, o, v, v]);
+  }
+  return new THREE.Mesh(g.geometry(), SHADE_VEIL);
+}
+
+/** Arandelas: espelho e braço de latão na malha da sala; cúpula de vidro e halo acendem à noite. */
+function sconces(scene, list, places, walls, size) {
+  const shade = new THREE.MeshBasicMaterial({ color: '#f0b98c' }), glow = veilMaterial(true), shades = [];
+  const cup = [[0.034, -0.075], [0.06, -0.06], [0.074, -0.02], [0.072, 0.03], [0.088, 0.075]].map(([r, y]) => new THREE.Vector2(r, y));
+  for (const [wall, u, y] of places) {
+    const [, at] = walls['nol'.indexOf(wall)], [x, , z] = at(wall === 'o' ? -u : u, y, 0.13), [bx, , bz] = at(wall === 'o' ? -u : u, y, 0.012);
+    const rot = wall === 'n' ? 0 : wall === 'o' ? PI / 2 : -PI / 2;
+    const add = (g, hex) => list.push(paint(g, hex, size));
+    add(new THREE.CylinderGeometry(0.05, 0.058, 0.024, 14).rotateX(PI / 2).rotateY(rot).translate(bx, y - 0.1, bz), '#dd9d2c');
+    add(new THREE.SphereGeometry(0.022, 10, 6).translate(bx + (x - bx) * 0.15, y - 0.1, bz + (z - bz) * 0.15), '#ffdf7d');
+    add(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(bx, y - 0.1, bz), new THREE.Vector3(x, y - 0.16, z), new THREE.Vector3(x, y - 0.07, z)), 6, 0.011, 6), '#dd9d2c');
+    add(new THREE.CylinderGeometry(0.04, 0.026, 0.03, 12).translate(x, y - 0.075, z), '#ffdf7d');
+    add(new THREE.TorusGeometry(0.088, 0.006, 5, 18).rotateX(PI / 2).translate(x, y + 0.075, z), '#ffdf7d');
+    const g = new THREE.LatheGeometry(cup, 14).translate(x, y, z);
+    g.deleteAttribute('uv');
+    shades.push(g);
+    const h = halo(0.62, glow, true), [hx, , hz] = at(wall === 'o' ? -u : u, y, 0.02);
+    h.position.set(hx, y, hz);
+    h.rotation.y = rot;
+    scene.add(h);
+  }
+  shade.side = THREE.DoubleSide;
+  scene.add(new THREE.Mesh(mergeGeometries(shades), shade));
+  return { shade, halo: glow };
 }
 
 /** Junta geometrias numa malha (uma só é usada direto, sem cópia); se os formatos não baterem, usa uma malha por peça. */
@@ -842,19 +1238,6 @@ function createOutline() {
       pos.needsUpdate = color.needsUpdate = true;
     },
   };
-}
-
-/** Vidro da janela: quatro quadradinhos, deixando a cruz da moldura aparecer. */
-export function windowPane(geo) {
-  if (!geo.boundingBox) geo.computeBoundingBox();
-  const b = geo.boundingBox;
-  const w = (b.max.x - b.min.x) * 0.34, h = (b.max.y - b.min.y) * 0.34;
-  const cx = (b.max.x + b.min.x) / 2, cy = (b.max.y + b.min.y) / 2;
-  const list = [];
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
-    list.push(new THREE.PlaneGeometry(w, h).translate(cx + sx * (w / 2 + 0.02), cy + sy * (h / 2 + 0.02), b.max.z + 0.004));
-  }
-  return mergeGeometries(list);
 }
 
 /** Tela da TV: canvas de 64x48 redesenhado 8 vezes por segundo, só quando ligada. */
