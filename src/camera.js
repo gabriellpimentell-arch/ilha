@@ -155,9 +155,21 @@ export function createCam(ctx) {
     const max = ed.raio * clamp(1.25 - ed.dist / ed.cabe, 0.3, 0.92), dx = ed.x - ed.cx, dz = ed.z - ed.cz, d = Math.hypot(dx, dz);
     if (d > max) { ed.x = ed.cx + dx / d * max; ed.z = ed.cz + dz / d * max; }
   }
+  /** Inclinação e recuo do ponto olhado na distância `d`. */
+  function jeito(d) {
+    const longe = clamp(d / ed.cabe, 0, 1);
+    return [lerp(EDICAO.pitch[1], EDICAO.pitch[0], clamp((longe - 0.3) / 0.7, 0, 1)), ed.recuo * longe * longe];
+  }
+  /** Onde o ponto da tela cai no chão, contado de (ed.x, ed.z), com a vista de edição parada na distância `d`. */
+  function sob(clientX, clientY, d) {
+    const b = ctx.renderer.domElement.getBoundingClientRect(), th = Math.tan((cam.fov * RAD) / 2), [p, r] = jeito(d);
+    const nx = ((clientX - b.left) / b.width * 2 - 1) * th * cam.aspect, ny = (1 - (clientY - b.top) / b.height * 2) * th;
+    const S = Math.sin(p), C = Math.cos(p), t = d * S / Math.max(0.08, S - ny * C);
+    const lado = nx * t, perto = r + d * C - (C + ny * S) * t, s = Math.sin(yaw), c = Math.cos(yaw);
+    return [c * lado + s * perto, c * perto - s * lado];
+  }
   function placeEdicao() {
-    const k = suave(ed.k), s = Math.sin(yaw), c = Math.cos(yaw), longe = clamp(ed.sd / ed.cabe, 0, 1);
-    const p = lerp(EDICAO.pitch[1], EDICAO.pitch[0], clamp((longe - 0.3) / 0.7, 0, 1)), r = ed.recuo * longe * longe;
+    const k = suave(ed.k), s = Math.sin(yaw), c = Math.cos(yaw), [p, r] = jeito(ed.sd);
     const d = dist * (ed.sd / dist) ** k; // afasta por igual o tempo todo, sem disparar no começo
     const ex = ed.sx + s * r, ez = ed.sz + c * r;
     poe(lerp(x, ex, k), lerp(y, LEVEL_H, k), lerp(z, ez, k), d, lerp(pitch, p, k), s, c);
@@ -173,7 +185,7 @@ export function createCam(ctx) {
     ed.k = alvo > ed.k ? Math.min(1, ed.k + dt / EDICAO.tempo) : Math.max(alvo, ed.k - dt / EDICAO.tempo);
     ed.sx = damp(ed.sx, ed.x, 10, dt);
     ed.sz = damp(ed.sz, ed.z, 10, dt);
-    ed.sd = damp(ed.sd, ed.dist, 9, dt);
+    ed.sd = damp(ed.sd, ed.dist, 10, dt);
     if (!naEdicao()) fimEdicao();
   }
   function fimEdicao() {
@@ -354,15 +366,11 @@ export function createCam(ctx) {
     },
     /** Multiplica a distância: menos de 1 chega perto, mais de 1 afasta. Com (clientX, clientY), o lugar sob o ponteiro fica onde está. */
     zoomEdicao(f, clientX, clientY) {
-      const d = clamp(ed.dist * f, EDICAO.perto, ed.cabe * EDICAO.folga), k = d / ed.dist;
+      const d = clamp(ed.dist * f, EDICAO.perto, ed.cabe * EDICAO.folga);
       if (clientX !== undefined) {
-        mira(clientX, clientY);
-        const t = raio.y < -0.05 ? (LEVEL_H - cam.position.y) / raio.y : 0;
-        if (t > 0) {
-          const px = cam.position.x + raio.x * t, pz = cam.position.z + raio.z * t;
-          ed.x = px + (ed.x - px) * k;
-          ed.z = pz + (ed.z - pz) * k;
-        }
+        const a = sob(clientX, clientY, ed.dist), b = sob(clientX, clientY, d);
+        ed.x += a[0] - b[0];
+        ed.z += a[1] - b[1];
       }
       ed.dist = d;
       limitaEdicao();
