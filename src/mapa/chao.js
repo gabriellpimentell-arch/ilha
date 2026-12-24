@@ -69,11 +69,11 @@ export function mar(b, c, area, terra, dist, costa) {
   g.globalAlpha = 0.13; pinta(manchas, escura(fundo, 0.3)); pinta(luzes, raso[1]); g.globalAlpha = 1;
   // faixas cada vez mais claras, cada uma com a beirada um pouco mais viva, como tinta que secou
   [7, 4.4, 2.5, 1.2].forEach((l, i) => {
-    const p = contorno((x, z) => dist(x, z) <= l, 6, 0.38 - i * 0.07, i * 2.1);
+    const p = contorno((x, z) => dist(x, z) <= l, 6, 0.38 - i * 0.07, i * 2.1, true);
     pinta(p, raso[i], mistura(raso[i], '#ffffff', 0.34), 0.14);
   });
   // ondinha que chega: linha branca partida
-  const onda1 = contorno((x, z) => dist(x, z) <= 1.2, 7, 0.34, 9), tinta = 'rgba(255,255,255,.85)';
+  const onda1 = contorno((x, z) => dist(x, z) <= 1.2, 7, 0.34, 9, true), tinta = 'rgba(255,255,255,.85)';
   g.setLineDash([3.2, 1.1, 1.3, 0.8, 5, 1.6]); risco(onda1, tinta, 0.17); g.setLineDash([]);
   // espuma encostada na areia: gominhos irregulares
   const espuma = new Path2D(), fofa = new Path2D();
@@ -162,7 +162,7 @@ export function pisos(b, w, c, est, terra, costa) {
           g.save(); g.translate(0.08, 0.16); pinta(p, mistura(areia, '#b98a4a', 0.4)); g.restore();
           pinta(p, cor, escura(mistura(cor, '#4f9a45', est === 3 ? 0.1 : 0.4), 0.05), 0.3);
           verdeJa = true;
-        } else if (verde) { g.globalAlpha = 0.3; pinta(p, null, cor, 1.1); g.globalAlpha = 0.45; pinta(p, null, cor, 0.55); g.globalAlpha = 1; pinta(p, cor); }
+        } else if (verde) { g.globalAlpha = 0.45; pinta(p, null, cor, 0.75); g.globalAlpha = 1; pinta(p, cor); }
         else { g.globalAlpha = 0.5; pinta(p, null, escura(mistura(cor, '#8a6238', 0.4), 0.1), 0.36); g.globalAlpha = 1; pinta(p, cor, clara(cor, 0.35), 0.1); }
       }
       if (verde || id === 'caminho') dentro(p, () => { // manchas de aquarela
