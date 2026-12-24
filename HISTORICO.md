@@ -118,3 +118,21 @@ Entradas novas vão no fim. Nunca apague as antigas.
 - Peso: vista mais cheia ~685 mil triângulos. Sombra dos prédios só com as partes grandes; detalhe virado para o norte é apagado.
 - Regra aprendida: conferir o sentido das faces em toda superfície gerada (face invertida some no jogo). O teste `bichos` falhava às vezes porque a borboleta voa alto sobre as árvores; agora espera ela descer.
 **Pendências:** medir quadros por segundo em aparelho de verdade.
+
+## Versão 0.7: repaginada geral, em equipe (2026-12-24) — jogável, com revisão pendente
+**Pedido do criador:** grama, pisos, objetos do mapa e barracas melhores; mais pisos, mapa maior, mais frutas; menu principal; janela única com abas; tela limpa; ícones novos; ajuste automático ao aparelho. Trabalho dividido entre agentes (`.claude/agents/`, 15 fichas do criador adaptadas + 5 dedicadas). Contrato: `docs/contrato-0.7.md`.
+- **Mundo:** ilha 64x64 (+48% de terra) com pomar, praia e píer a leste e praia rosa. Save v3; os da 0.2 e da 0.3 a 0.6 são convertidos.
+- **Frutas:** laranjeira, pereira, cerejeira, pessegueiro e bananeira, com sementes no hortifruti; três objetivos novos.
+- **Chão:** 20 pisos redesenhados no shader (8 novos), com bordas irregulares entre eles; água nova. Gramado novo.
+- **Objetos:** banco, poste, baú, chafariz, correio, barril, caixote, cercas, placa, guarda-sol, concha, cadeira e luminária (`blender/praca.py`, `moveis.py`); barracas de lanche e de peixe (`blender/barracas.py`).
+- **Tela:** só o relógio com sol ou lua. Janela com Mochila, Coleção (com catálogo de todos os itens), Mapa, Objetivos e Opções. Menu principal. Detecção de computador, celular e tablet (`device.js`), opções fora do save (`options.js`). Todos os ícones refeitos; mapa ilustrado (`mapview.js`).
+- **Testes:** cenários novos `menu`, `janela`, `frutas`, `tablet`, `celular_pequeno`.
+
+**O criador pediu para parar aqui e continuar depois. Pendências, em ordem:**
+1. **Desempenho:** parte das vistas passa do teto do teste (`desempenho` reprova), e o chão novo custa mais na placa de vídeo. Trabalho começado e não testado no branch `v7-tecnico` (só `src/props.js`); não juntar sem conferir.
+2. **Revisão do Diretor do Jogo:** foi interrompida antes do resultado. Refazer com fotos, item por item do pedido.
+3. `celular_pequeno` (320x568): a lista do guarda-roupa passa 1 px da tela, às vezes.
+4. `docs/JOGO.md` ainda descreve a 0.6.
+5. Testar em celular, tablet e computador fraco de verdade; ouvir os sons.
+
+**Lições:** cada agente numa cópia (git worktree) com arquivos próprios juntou sem nenhum conflito. Com os quadros parados no teste, o navegador engole o toque logo depois de um arrasto: esperar antes de tocar.

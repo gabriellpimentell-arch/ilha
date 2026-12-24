@@ -941,7 +941,7 @@ async function telas(opcoes, nome) {
   await tocar('#relogio');
   for (const aba of ABAS) {
     await tocar(`#aba${aba}`);
-    await conferir(`aba ${aba}`, ['#fechar', '#marcadores', '#corpo', ...ABAS.map((a) => `#aba${a}`)]);
+    await conferir(`aba ${aba}`, ['#fechar', '#marcadores', aba === 'Mapa' ? '#corpo canvas' : '#corpo', ...ABAS.map((a) => `#aba${a}`)]);
     const cabe = await j.js(() => { const c = document.getElementById('corpo'); return c.scrollWidth - c.clientWidth; });
     if (cabe > 1) ruins.push(`aba ${aba}: o conteúdo passa ${cabe} px para o lado`);
   }
@@ -964,6 +964,7 @@ async function telas(opcoes, nome) {
     if (!(await j.js((z) => __jogo.player.pos.z - z > 0.4, a.pz))) ruins.push('o direcional não anda');
     await j.passo(0.5);
     if (await j.js(() => __jogo.touch.x || __jogo.touch.z)) ruins.push('o direcional ficou preso');
+    await j.page.waitForTimeout(2500); // com os quadros parados (só no teste), o navegador engole o toque logo depois de um arrasto
   }
   await j.js(() => { __jogo.state.tool = 'hand'; __jogo.state.hold = 'seed_tree'; });
   await conferir('item na mao');
