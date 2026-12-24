@@ -598,7 +598,7 @@ def correio():
     m = Obra(8, .05)
     for i in range(6):  # pedras do pe'
         a = math.tau * i / 6 + .3
-        m.bola((.12 * math.cos(a), .12 * math.sin(a), .025), (.066 * m.r.uniform(.85, 1.15), .055, .05), m.r.choice(PEDRA_CLARA), '#efe7d6', 8, 4)
+        m.bola((.12 * math.cos(a), .12 * math.sin(a), .051), (.066 * m.r.uniform(.85, 1.15), .055, .05), m.r.choice(PEDRA_CLARA), '#efe7d6', 8, 4)
     m.bloco((0, 0, .33), (.095, .095, .66), '#8a5a36', '#c08650', .02)
     m.bloco((0, -.01, .63), (.3, .4, .04), '#8a5a36', '#c08650', .014)
     for s in (-1, 1):
@@ -757,7 +757,7 @@ def placa():
     m.gira([(.075, 1.12, .8), (.088, 1.135), (.07, 1.17, 1.06), (.03, 1.205, 1.1), (0, 1.21)], 10, '#cf5743', '#f58a6e')
     for i in range(7):
         a = math.tau * i / 7
-        m.bola((.12 * math.cos(a), .12 * math.sin(a), .02), (.058 * m.r.uniform(.8, 1.15), .05, .045), m.r.choice(PEDRA_CLARA), '#efe7d6', 7, 4)
+        m.bola((.12 * math.cos(a), .12 * math.sin(a), .046), (.058 * m.r.uniform(.8, 1.15), .05, .045), m.r.choice(PEDRA_CLARA), '#efe7d6', 7, 4)
 
     def seta(s, z, h, giro, c, t):
         p = [(-.3, z), (.25, z), (.27, z - .03), (.42, z + h / 2), (.27, z + h + .03), (.25, z + h), (-.3, z + h), (-.275, z + h * .66), (-.31, z + h * .4)]

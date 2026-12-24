@@ -10,7 +10,7 @@ const ROOT = path.join(__dirname, '..');
 const ARQUIVO = process.env.JOGO || path.join(ROOT, 'dist/index.html'); // JOGO=outro.html testa outra versão
 const URL_JOGO = `${pathToFileURL(ARQUIVO)}?teste`;
 const [PASTA, FILTRO] = process.argv.slice(2);
-const KEY1 = 'ilha-prototipo-v1', KEY2 = 'ilha-prototipo-v2';
+const KEY1 = 'ilha-prototipo-v1', KEY2 = 'ilha-prototipo-v3';
 // Teto por vista, contando a sombra: no zoom normal e com a câmera toda afastada.
 const LIMITE = { calls: 205, tri: 580000 }, LONGE = { calls: 270, tri: 740000 };
 const NPCS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra'];
@@ -29,7 +29,7 @@ function saveAntigo() {
 
 // ---------- ajudantes que rodam dentro da página ----------
 function ajudantes() {
-  const N = 48, X = (c) => c - N / 2 + 0.5, cel = (v) => Math.floor(v + N / 2);
+  const N = 64, X = (c) => c - N / 2 + 0.5, cel = (v) => Math.floor(v + N / 2);
   const T = (window.T = {
     X, cel,
     sons: [],
@@ -301,7 +301,7 @@ const CENARIOS = {
     deve((await celula())[0] === 1, `Abaixar deixou o nível ${(await celula())[0]}`);
     await j.botao('Piso', '#modosPa');
     await j.passo(0.2);
-    deve(await j.page.locator('#pisos button:visible').count() === 12, 'deviam aparecer 12 pisos');
+    deve(await j.page.locator('#pisos button:visible').count() === 20, 'deviam aparecer 20 pisos');
     await j.foto('03-pisos');
     for (const [nome, k] of [['Pedra', 7], ['Grama florida', 5], ['Deque de madeira', 9]]) {
       await j.page.click(`#pisos button[aria-label="Piso: ${nome}"]`);
