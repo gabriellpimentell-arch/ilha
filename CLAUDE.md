@@ -57,6 +57,7 @@ grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, 
 | `src/terrain.js`, `src/sky.js`, `src/props.js` | exteriores |
 | `src/interior.js` | interiores |
 | `src/anim.js`, `src/player.js`, `src/camera.js` | movimento |
+| `src/empunha.js` | pá e rede seguradas com as duas mãos: tabela de poses (parado, correndo, cada ação) no espaço do tronco; os braços alcançam o cabo sozinhos (`rig.hold` e `grab` em `anim.js`) |
 | `src/npc.js`, `src/critters.js`, `src/data/npcs.js` | simulacao |
 | `src/systems.js` | sistemas |
 | `src/data/items.js`, `src/shop.js` | economia |
@@ -92,7 +93,7 @@ Início: `minutes=480` (8h), `day=1`, `coins` e `inv` vêm de `START` em `data/i
   Jogador: peças do guarda-roupa `hair_<estilo>` (filho de `head`), `top_<estilo>` (de `body`, `armL`, `armR`) e `bottom_<estilo>` (de `body`, `legL`, `legR`), com o MESMO pivô da parte. Pintadas em cinza: `outfit.js` troca o cinza pela cor (0,8 = a cor, abaixo escurece, acima clareia) e junta a peça à malha da parte. Estilos e cores ficam em `LOOK` (`src/outfit.js`).
   Criaturas: raiz → `body`; opcionais `head`, `wingL`, `wingR`, `legL`, `legR`, `clawL`, `clawR`.
   No GLB os nomes de nós repetidos viram `head.001` etc.; assets.js corta o sufixo.
-- **objetos.glb**: `tree`, `sapling`, `sprout`, `fruit`, `bush`, `flower_red`, `flower_yellow`, `flower_blue`, `rock`, `shell`, `house`(nós `body`, `door` com pivô na dobradiça, `windows` malha das janelas), `sellbox`, `mailbox`, `lamp`(nós `body`, `bulb`), `fence`, `bench`, e ferramentas `shovel`, `can`, `brush` (pivô no cabo, pendendo para baixo -Y do jogo/ -Z do Blender).
+- **objetos.glb**: `tree`, `sapling`, `sprout`, `fruit`, `bush`, `flower_red`, `flower_yellow`, `flower_blue`, `rock`, `shell`, `house`(nós `body`, `door` com pivô na dobradiça, `windows` malha das janelas), `sellbox`, `mailbox`, `lamp`(nós `body`, `bulb`), `fence`, `bench`, e ferramentas `can`, `brush` (a pá `shovel` fica em bichos.glb, com a rede; pivô no cabo, pendendo para baixo -Y do jogo/ -Z do Blender).
   Origem no chão, no centro da célula. `tree` sem frutas (props pendura `fruit`).
 - **flora.glb** (0.5): todas as plantas saíram de objetos.glb para cá, com os mesmos nomes. `tree_b` e `bush_b` são desenhos alternativos que `props.js` sorteia pela célula (o tipo salvo não muda). `relva_*` são miudezas do gramado, só enfeite. As normais das folhas são as do volume da copa (atributo `nalvo`, aplicado em `lib.suaviza`).
 - **Prédios (0.6):** `enxuga` apaga o que nunca se vê (a câmera fica sempre ao sul); por isso o lado norte não tem telhas nem pedras. A sombra dos prédios desenha só os triângulos grandes (`bigFirst` em props.js). `rock_b` e `rock_c` são desenhos alternativos de `rock`, sorteados pela célula.

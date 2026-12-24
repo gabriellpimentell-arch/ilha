@@ -1161,12 +1161,7 @@ def banco():
 
 # ---------- ferramentas (pivo na empunhadura, pendendo para -Z) ----------
 def ferramentas():
-    modelo('shovel', [
-        cone(TRONCO, .022, .022, .56, (0, 0, -.16), seg=6, top=MADEIRA),
-        box(CORAL, (.16, .045, .045), (0, 0, .12)),
-        cone(METAL, .022, .036, .1, (0, 0, -.4), seg=6),
-        prisma('#a3b2ba', [(0, -.7), (.085, -.64), (.11, -.43), (-.11, -.43), (-.085, -.64)],
-               -.014, .014, top='#d5dfe3')])
+    # pa', rede e vara: bichos.py
     modelo('can', [
         torno('#3fb0c0', [(.15, -.42), (.16, -.38), (.12, -.17)], 8, base=True, top='#8fe0e6'),
         torno('#2f8d9c', [(.095, -.158), (0, -.15)], 8),

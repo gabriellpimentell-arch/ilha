@@ -149,3 +149,10 @@ Entradas novas vão no fim. Nunca apague as antigas.
 - **Desempenho:** nenhuma vista passa do teto (eram 20 de 112). No Automático o jogo mede a fluidez e alivia por passos (`createGraphics` em `device.js`): resolução, gramado e piso, sombra.
 - **Revisão do Diretor:** aprovada com 9 ajustes, 8 feitos por inteiro; os 25 cenários de `jogo.cjs` passam.
 **Pendências:** (1) medir em celular e computador de verdade; se ainda travar, simplificar o piso no nível alto (é o que mais custa por pixel). (2) Ouvir os sons novos. (3) Dormir debaixo da coberta (hoje é por cima). (4) `docs/JOGO.md` ainda descreve a 0.6. (5) Arquivo do jogo com ~27 MB: comprimir os modelos ajudaria a abrir mais rápido.
+
+## Versão 0.8.1: pá e rede refeitas, seguradas com as duas mãos (2026-12-24)
+
+- **Modelos** (`blender/bichos.py`; a pá saiu de `objetos.py`): pá com cabo em D, haste torneada, alvado de aço e lâmina côncava de fio claro; rede com punho enrolado, aro grosso e saco de fios de verdade (dá para ver através).
+- **Pegada** (`src/empunha.js`): o cabo é preso ao tronco, na frente do corpo, com a face que cava voltada para a frente; as duas mãos vão até ele parado, andando, correndo e em `dig`, `build` e `net`. Antes a ferramenta pendia da mão direita, de lado.
+- **Aprendido:** ferramenta de duas mãos não pode ser filha de uma mão. Primeiro se decide onde fica o cabo, depois os braços alcançam. `__passo` é assíncrono: sem `await` a foto sai de outro instante.
+- **Teste novo** no cenário `pa`: as duas palmas a menos de 2 cm do cabo em todas as poses.

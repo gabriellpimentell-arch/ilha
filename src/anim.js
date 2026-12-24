@@ -10,7 +10,7 @@
 // Os membros continuam sendo uma peça só no GLB: cotovelo, joelho e tornozelo são dobras macias feitas nos
 // vértices (makeLimb), sem emenda e sem desenho a mais. As pernas são resolvidas a partir do pé (solveLeg):
 // quem anima diz onde a sola está; quadril, joelho e tornozelo se ajeitam.
-import { Euler, Quaternion, Vector3 } from 'three';
+import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { clamp, lerp, damp } from './core.js';
 import { createFace } from './face.js';
 
@@ -533,7 +533,7 @@ export function createRig(group) {
   let phase = 0, moveW = 0, runW = 0, airW = 0, talkW = 0, lookW = 0;
   let lastRot = null, turnV = 0;                   // giro do grupo, rad/s
   let lastSpeed = 0, accel = 0, pitch = 0, pitchV = 0, bank = 0, glance = 0;
-  let landT = 9, wasAir = false, guardW = 0;
+  let landT = 9, wasAir = false, guardW = 0, holdW = 0;
   let blinkIn = 1 + Math.random() * 3, blinkT = 9;
   let lookIn = 2, lookY = 0, lookX = 0, headY = 0, headX = 0;
   let twitchIn = 3, twitchT = 9, twitchEar = 'earL.rz', twitchDir = 1;
@@ -800,6 +800,35 @@ export function createRig(group) {
     }
   }
 
+  // ---------- mãos no cabo (rig.hold) ----------
+  const palm = new Vector3(), pole = new Vector3(), side3 = new Vector3(), want = new Vector3(), quatB = new Quaternion(), quatC = new Quaternion();
+  const mA = new Matrix4(), mB = new Matrix4(), palmas = { L: new Vector3(), R: new Vector3() };
+  /** Onde a palma fica, no espaço do braço, com o cotovelo em e. */
+  const palmAt = (arm, e) => { palm.copy(arm.pos); arm.carry(palm, quatC.identity(), e); return palm; };
+  /** Leva a palma ao ponto `alvo` (espaço do tronco): dobra o cotovelo, que aponta para fora e para baixo, e gira o ombro. Devolve o cotovelo. */
+  function grab(arm, node, side, alvo, e0) {
+    want.copy(alvo).sub(node.position);
+    const d = want.length();
+    let lo = 0, hi = 2.5;
+    for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (palmAt(arm, m).length() > d) lo = m; else hi = m; }
+    const e = (lo + hi) / 2;
+    palmAt(arm, e).normalize();
+    // base de cá: linha ombro-palma e o lado do cotovelo
+    pole.set(Math.sin(ARM) * side, -Math.cos(ARM), 0);
+    pole.addScaledVector(palm, -pole.dot(palm));
+    if (pole.lengthSq() < 1e-6) pole.set(0, 0, -1).addScaledVector(palm, palm.z);
+    pole.normalize();
+    mA.makeBasis(palm, pole, side3.crossVectors(palm, pole)).transpose();
+    // base de lá
+    want.normalize();
+    pole.set(0.75 * side, -0.65, -0.25);
+    pole.addScaledVector(want, -pole.dot(want)).normalize();
+    mB.makeBasis(want, pole, side3.crossVectors(want, pole));
+    quatB.setFromRotationMatrix(mB.multiply(mA));
+    node.quaternion.slerp(quatB, holdW);
+    return lerp(e0, e, holdW);
+  }
+
   function apply(dt) {
     for (const n of nodes) {
       const { o, base: b, pos, s } = n;
@@ -814,7 +843,8 @@ export function createRig(group) {
       legs[s]?.pose(-out[C['knee' + s]], out[C['ank' + s]]);
       const arm = arms[s];
       if (!arm) continue;
-      const e = out[C['elb' + s]];
+      let e = out[C['elb' + s]];
+      if (holdW > 0.001) e = grab(arm, parts['arm' + s], s === 'L' ? 1 : -1, palmas[s], e);
       arm.pose(e);
       if (!arm.hand) continue;
       const h = arm.hand, b = s === 'R' ? PARTS.indexOf('handR') * CH.length : -1;
@@ -853,6 +883,7 @@ export function createRig(group) {
     parts,
     still: false, // true: não fica olhando em volta (guarda-roupa)
     guard: 0, // 0..1: escudo erguido à frente
+    hold: null, // fn(dt) => { L, R } ou null: pontos (espaço do tronco) que as duas mãos seguram; ver empunha.js
     load: 0, // 0..1: quanto a mão direita está ocupada (balança menos ao andar)
     onStep: null, // fn(run): chamada em cada contato do pé
     get playing() { return cur ? cur.name : null; },
@@ -865,6 +896,12 @@ export function createRig(group) {
     stop,
     /** Balanço do corpo agora (para a bolsa acompanhar). */
     get sway() { return spring; },
+    /** Segundos da ação em curso, e quanto ela dura. */
+    get clock() { return cur ? cur.t : 0; },
+    get length() { return cur ? cur.def.dur : 0; },
+    /** Para quem segura algo balançar junto: corrida (0..1) e passada (-1..1). */
+    get running() { return runW; },
+    get beat() { return Math.sin(phase * TAU * 2) * moveW; },
     /** Giro do antebraço direito em relação ao corpo (rad, como armR.rx): quem segura algo compensa com ele. */
     get reach() { return out[C['armR.rx']] - out[C.elbR]; },
     /** air: 0/false no chão; 0..1 = progresso do pulinho (true vale 0,5). look: ângulo até para onde vai (vira a cabeça antes).
@@ -898,6 +935,9 @@ export function createRig(group) {
         if (cur.lift) P[C['root.py']] += cur.lift * smooth(cur.t / 0.28);
       }
       defend(dt);
+      const pegando = rig.hold?.(dt);
+      if (pegando) { palmas.L.copy(pegando.L); palmas.R.copy(pegando.R); }
+      holdW = damp(holdW, pegando ? 1 : 0, 26, dt); // ao largar, as mãos descem macio
       P[C['body.py']] -= P[C.crouch];
       solveLeg('L', stepW);
       solveLeg('R', stepW);

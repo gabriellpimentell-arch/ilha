@@ -1261,12 +1261,12 @@ const originOf = (node) => new THREE.Vector3().setFromMatrixPosition(node.world)
 
 const PEOPLE = ['player', ...NPC_IDS];
 const FLIERS = ['borboleta', 'borboleta_azul', 'libelula', 'vagalume', 'abelha', 'joaninha', 'besouro']; // podem ter a origem no corpo
-const GEAR = ['net', 'rod', 'bobber', 'bag'];
+const GEAR = ['shovel', 'net', 'rod', 'bobber', 'bag'];
 const ONE_CELL = ['tree', 'sapling', 'sprout', 'bush', 'flower_red', 'flower_yellow', 'flower_blue', 'rock', 'shell', 'sellbox', 'mailbox', 'lamp', 'fence', 'bench', ...HARD, ...SOFT];
 const TREES = FRUTAS.map((f) => `tree_${f}`), FRUITS = FRUTAS.map((f) => `fruit_${f}`); // 0.7: uma árvore e uma fruta por tipo
 const GREEN = [...TREES, ...FRUITS, 'tree', 'sapling', 'sprout', 'bush', 'pine', 'palm', 'flowerpot', 'fruit', ...['red', 'yellow', 'blue', 'pink', 'white', 'purple'].map((c) => `flower_${c}`)];
 const GREEN_MORE = ['tree_b', 'bush_b', 'relva_flor', 'relva_feto', 'relva_cogumelo', 'relva_trevo']; // variações e miudezas do gramado
-const OBJECTS = [...ONE_CELL, 'rock_b', 'rock_c', 'fruit', ...Object.keys(BUILDINGS).filter((n) => n !== 'portal'), 'shovel', 'can'];
+const OBJECTS = [...ONE_CELL, 'rock_b', 'rock_c', 'fruit', ...Object.keys(BUILDINGS).filter((n) => n !== 'portal'), 'can'];
 const STALLS = ['stall_fish', 'stall_food', 'fountain', 'portal'];
 /** 0.7: praca.glb e barracas.glb são lidos depois e trocam os modelos de mesmo nome. Tetos do contrato. */
 const PRACA = { bench: 2500, lamp: 2500, sellbox: 5000, mailbox: 2500, fountain: 12000, barrel: 1500, crate: 1500, fence: 900, fence_white: 900, sign: 1500, parasol: 2500, shell: 600 };
@@ -1291,11 +1291,12 @@ const SHOPWARE = [...new Set(Object.values(ROOMS).flatMap((r) => [...r.props, ..
 function checkModels() {
   const budget = {
     player: 5000, ...Object.fromEntries(NPC_IDS.map((n) => [n, 4500])), // corpo da 0.8
-    ...Object.fromEntries([...ONE_CELL, 'fruit', ...GEAR, 'shovel', 'can'].map((n) => [n, 500])),
+    ...Object.fromEntries([...ONE_CELL, 'fruit', ...GEAR, 'can'].map((n) => [n, 500])),
     // plantas: teto folgado, a pedido (a vista mais cheia é medida em jogo.cjs)
     ...Object.fromEntries(GREEN.map((n) => [n, 2500])), tree: 8000, tree_b: 8000, bush: 5500, bush_b: 5500, rock: 5000, rock_b: 5000, rock_c: 5000, palm: 3500, pine: 3500, sapling: 1200, fruit: 300,
     ...Object.fromEntries(TREES.map((n) => [n, 6000])), ...Object.fromEntries(FRUITS.map((n) => [n, 400])),
-    relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, relva_trevo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, /^sala_(balcao_|banca_|expositor_flor$)/.test(n) ? 6000 : 4000])), net: 1200,
+    relva_flor: 250, relva_feto: 500, relva_cogumelo: 500, relva_trevo: 500, bag: 1700, ...Object.fromEntries(SHOPWARE.map((n) => [n, /^sala_(balcao_|banca_|expositor_flor$)/.test(n) ? 6000 : 4000])), net: 2400, shovel: 1500, // na mão, sempre de perto
+   
     ...Object.fromEntries(Object.keys(BUILDINGS).map((n) => [n, n === 'house' || n === 'florist' ? 27000 : STALLS.includes(n) ? 18000 : 21000])), ...PRACA,
     ...Object.fromEntries(CRITTERS.map((n) => [n, 350])), ...Object.fromEntries(FURNISH.map((n) => [n, 4000])),
     ...DESERTO,

@@ -3,6 +3,7 @@ import { Box3, Euler, Group, Quaternion, Vector3 } from 'three';
 import { N, cellX, cellZ, toCell, inMap, clamp, damp, lerp } from './core.js';
 import { createRig } from './anim.js';
 import { createOutfit } from './outfit.js';
+import { DUAS_MAOS, createGrip } from './empunha.js';
 
 const R = 0.28;
 const WALK = 2.1, RUN = 3.9;
@@ -18,11 +19,11 @@ const RECOVER = 1.5; // m/s para se afastar de uma borda que acabou de virar só
 
 // Ferramenta na mão. Modelo com o cabo na origem, pendendo para -Y.
 // actions: ações em que ela aparece (nas outras some). alto: comprimento desejado do cabo à ponta, em metros.
-// carry: ao andar, vai com a ponta para cima e para fora, longe do chão e da cabeça.
+// maos: segura com as duas mãos, presa ao tronco (empunha.js). carry: ao andar, vai com a ponta para cima e para fora, longe do chão e da cabeça.
 const TOOLS = {
-  shovel: { actions: ['dig', 'build'], scale: 0.8, y: 0.28 }, // pelo meio do cabo: a mão fica a só 0,4 m do chão
+  shovel: { actions: ['dig', 'build'], scale: 0.86, y: 0, maos: DUAS_MAOS.shovel },
   can: { actions: ['water'], scale: 0.85, y: 0 },
-  net: { actions: ['net'], alto: 0.8, y: 0.04, carry: true },
+  net: { actions: ['net'], alto: 0.78, y: 0, maos: DUAS_MAOS.net },
   rod: { actions: ['cast', 'fishing', 'reel'], alto: 1.15, y: 0.04, carry: true },
 };
 const DOWN = new Vector3(0, -1, 0), SIDE = new Vector3(1, 0, 0);
@@ -58,6 +59,7 @@ export function createPlayer(ctx) {
   let arms = null, armed = false;     // espada e escudo
   let tool = null, toolId;             // { def, holder, tip } na mão, ou null
   const toolCache = {}, aim = new Quaternion();
+  const grip = createGrip();
 
   const inside = () => ctx.mode === 'dentro' && !!ctx.interior;
 
@@ -259,17 +261,30 @@ export function createPlayer(ctx) {
       toolCache[id] = { def, holder, tip };
     }
     tool = toolCache[id];
+    if (def.maos) { grip.reset(); rig.parts.body.add(tool.holder); return; }
     if (def.carry) tool.holder.quaternion.copy(CARRY);
     rig.parts.handR.add(tool.holder);
   }
   /** Com um item na mão (state.hold), a ferramenta fica guardada. */
   const wantedTool = () => (ctx.state.hold ? 'hand' : ctx.state.tool);
 
-  function updateTool(dt) {
+  /** Chamada pelo rig no meio do quadro, já com a ação avançada: põe o cabo no lugar e diz onde vão as mãos. */
+  rig.hold = (dt) => {
     const id = wantedTool();
     if (id !== toolId) setTool(id);
+    const maos = tool?.def.maos;
+    if (!maos) return null;
+    const { playing } = rig, { holder } = tool;
+    holder.visible = !inside() && !armed && (!playing || tool.def.actions.includes(playing));
+    if (!holder.visible) { grip.reset(); return null; }
+    grip.update(maos, dt, { nome: playing, t: rig.clock, dur: rig.length, corre: rig.running, passo: rig.beat });
+    holder.position.copy(grip.pos);
+    holder.quaternion.copy(grip.quat);
+    return grip;
+  };
+  function updateTool(dt) {
     rig.load = 0;
-    if (!tool) return;
+    if (!tool || tool.def.maos) return;
     const using = tool.def.actions.includes(rig.playing);
     tool.holder.visible = !inside() && (!rig.playing || using);
     if (tool.holder.visible) rig.load = tool.def.carry ? 0.7 : 0.4;

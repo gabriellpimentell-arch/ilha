@@ -486,35 +486,111 @@ def caracol():
 # ---------- ferramentas e apetrechos (pivo no cabo, pendendo para -Z, como a pa') ----------
 
 TRONCO, MADEIRA, CORAL, OURO, METAL = '#9a6b45', '#d8a56c', '#e2705a', '#ffcf5a', '#8a9aa3'
+CORAL2 = '#ff9a80'
+
+
+def grade(cor, linhas, top=None, vira=False):
+    """Superficie lisa por linhas de pontos (todas com o mesmo numero)."""
+    m = len(linhas[0])
+    fs = [(i * m + k, i * m + k + 1, (i + 1) * m + k + 1, (i + 1) * m + k) for i in range(len(linhas) - 1) for k in range(m - 1)]
+    return poly(cor, [v for l in linhas for v in l], [f[::-1] for f in fs] if vira else fs, True, top)
+
+
+def virada(cor, vs, fs, fora, top=None):
+    """poly com cada face virada para fora(centro)."""
+    ok = []
+    for f in fs:
+        q = [vs[i] for i in f]
+        c = sum(q, Vector()) / len(q)
+        nor = (q[2] - q[0]).cross(q[3] - q[1])
+        ok.append(f if nor.dot(fora(c)) >= 0 else f[::-1])
+    return poly(cor, vs, ok, True, top)
+
+
+def pa():
+    """Segurada com as duas maos: origem na travessa do cabo; a face que cava (concava) olha para a frente (-Y)."""
+    raiz = group('shovel')
+    aco, fio, claro = '#93a5b0', '#eaf1f4', '#cfdbe1'
+    # cabo em D: travessa, dois bracos e o no' em que se juntam
+    ps = tubo(CORAL, [((x, 0, 0), r, r) for x, r in ((-.066, 0), (-.063, .013), (-.045, .0175), (0, .019), (.045, .0175), (.063, .013), (.066, 0))],
+              8, ref=(0, 1, 0), top=CORAL2)
+    for s in (-1, 1):
+        ps += tubo(MADEIRA, [((s * x, 0, z), r, r) for x, z, r in ((.055, .012, .012), (.056, -.02, .0135), (.045, -.055, .0135), (.022, -.082, .0145), (0, -.10, .016))],
+                   7, True, ref=(0, 1, 0), top='#e8bd88')
+    # haste torneada, com barriguinha onde a mao de baixo segura
+    ps += tubo(MADEIRA, [((0, 0, z), r, r) for z, r in ((-.085, .016), (-.12, .020), (-.17, .0175), (-.25, .0195), (-.33, .0185), (-.42, .0185))], 9, True, top='#e8bd88')
+    ps += tubo(OURO, [((0, 0, z), r, r) for z, r in ((-.112, .017), (-.114, .0225), (-.126, .0225), (-.128, .017))], 9, ref=(1, 0, 0))
+    # alvado: o tubo de aco que abraca a haste e vira a espinha da lamina
+    ps += tubo(aco, [((0, y, z), a, b) for y, z, a, b in ((0, -.375, .0195, .0195), (0, -.378, .025, .025), (0, -.395, .0255, .0255), (0, -.40, .0225, .0225), (0, -.445, .0245, .0235),
+                                                          (0, -.475, .026, .014), (.003, -.52, .017, .010), (.007, -.57, .004, .004))], 9, ref=(1, 0, 0), top=claro)
+    ps += [ball(OURO, (.0065, .0055, .0065), (0, -.0235, -.418), seg=6, rings=4)]
+    # lamina
+    Z0, ALT, E = -.452, .232, .0075
+    meia = lambda v: .094 * (min(1, (v / .06 + .55) / 1.55) ** .5 if v < .06 else 1) * (1 if v < .5 else math.sqrt(max(0, 1 - ((v - .5) / .5) ** 2.6)))
+    def linha(v, d, folga=0.0, us=[k / 6 - 1 for k in range(13)]):
+        w = max(.004, meia(v) - folga)
+        return [Vector((u * w, .013 - .034 * u * u * min(1, w / .07) - .020 * v * v + d, Z0 - v * (ALT - folga * .9))) for u in us]
+    vs = [0, .03, .06, .15, .27, .4, .52, .64, .75, .84, .91, .96, .99]
+    ps.append(grade(aco, [linha(v, 0) for v in vs], claro, True))                 # frente (-Y)
+    ps.append(grade(aco, [linha(v, E) for v in vs], '#a3b3bc'))        # costas
+    borda = [(linha(v, 0)[k], linha(v, E)[k]) for k in (0,) for v in vs] + [(linha(v, 0)[-1], linha(v, E)[-1]) for v in vs[::-1]]
+    borda.append(borda[0])
+    ps.append(virada(fio, [p for par in borda for p in par], [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(borda) - 1)],
+                     lambda c: c - Vector((0, c.y, Z0 - .5 * ALT))))
+    # fio claro, gasto de cavar: faixa que acompanha o contorno de baixo
+    vb = [.05, .15, .27, .4, .52, .64, .75, .84, .91, .96, .99]
+    fora = [linha(v, -.0012)[0] for v in vb] + [linha(v, -.0012)[-1] for v in vb[::-1]]
+    dentro = []
+    for q in fora:
+        c = Vector((0, 0, Z0 - .45 * ALT))
+        d = Vector((c.x - q.x, 0, c.z - q.z)).normalized() * (.004 + .014 * clamp01((Z0 - q.z) / ALT / .75))
+        dentro.append(Vector((q.x + d.x, 0, q.z + d.z)))
+    for q in dentro:  # encosta na superficie concava
+        v = clamp01((Z0 - q.z) / ALT)
+        w = max(.004, meia(v))
+        u = max(-1, min(1, q.x / w))
+        q.y = .013 - .034 * u * u * min(1, w / .07) - .020 * v * v - .0016
+    m = len(fora)
+    ps.append(virada(fio, fora + dentro, [(i, i + 1, m + i + 1, m + i) for i in range(m - 1)], lambda c: Vector((0, -1, 0))))
+    # degrau para o pe', dobrado nos ombros
+    for s in (-1, 1):
+        ps += tubo(claro, [((s * x, y, Z0 + z), .0062, .0085) for x, y, z in ((.022, .006, .0), (.045, .002, .001), (.068, -.006, -.001), (.084, -.013, -.007))], 6, True, True, ref=(0, 1, 0))
+    part('body', ps, (0, 0, 0), raiz)
+    return raiz
+
+
+def clamp01(v):
+    return max(0.0, min(1.0, v))
 
 
 def rede():
-    """Aro em pe' no plano XZ; o saco vai para a frente (-Y), a boca abre para tras (lado do golpe)."""
+    """Origem na ponta do cabo. Aro no plano XZ; a boca olha para a frente (-Y) e o saco, de fios, fica para tras."""
     raiz = group('net')
-    zc, ra, n = -.590, .165, 14
-
-    def circ(y, r, dz=0.0):
-        return [Vector((r * math.cos(2 * math.pi * i / n), y, zc + dz + r * math.sin(2 * math.pi * i / n))) for i in range(n)]
-    perfil = [(0, .160), (-.070, .150), (-.140, .118), (-.195, .064), (-.215, .012)]
-    fora = [circ(y, r, y * .25) for y, r in perfil]
-    dentro = [circ(y + .005, r - .005, y * .25) for y, r in perfil]
-    ps = [cone(TRONCO, .021, .021, .56, (0, 0, -.145), seg=6, top=MADEIRA),
-          box(CORAL, (.052, .052, .10), (0, 0, .10), bevel=.015),
-          cone(OURO, .028, .028, .05, (0, 0, -.415), seg=6),
-          arruma(loft('#d3f2e6', fora[::-1] + dentro, cap0=True, cap1=True, top='#fbfffb'))]
-    # aro
-    aro = []
-    for i in range(n * 2 + 1):
-        a = math.pi * i / n
-        aro.append(((ra * math.cos(a), 0, zc + ra * math.sin(a)), .013, .013))
-    ps += tubo('#5fb8a8', aro, 5, ref=(0, 1, 0))
-    # fios da malha
-    for i in range(0, n, 2):
-        ps += tubo('#8fc9b8', [(v[i] * 1.0 + (v[i] - Vector((0, v[i].y, zc))).normalized() * .002, .0045, .0045) for v in fora], 3)
-    for k in (1, 2):
-        c = Vector((0, perfil[k][0], zc + perfil[k][0] * .25))
-        ps += tubo('#8fc9b8', [(c + (fora[k][i % n] - c) * 1.012, .0045, .0045) for i in range(n + 1)], 3, ref=(0, 1, 0))
+    zc, ra, n, FIO = -.655, .165, 14, '#fbfdf6'
+    # cabo de madeira com punho enrolado, ponteira e casquilho
+    ps = tubo(MADEIRA, [((0, 0, z), r, r) for z, r in ((-.02, .0165), (-.12, .0175), (-.22, .0185), (-.34, .0175), (-.47, .016))], 9, top='#e8bd88')
+    ps += tubo(CORAL, [((0, 0, z), r, r) for z, r in ((.036, 0), (.033, .013), (.022, .0205), (.006, .0215), (-.006, .0205), (-.016, .017))], 9, ref=(1, 0, 0), top=CORAL2)
+    volta = [((0, 0, z), r, r) for i in range(7) for z, r in ((-.012 - i * .0165, .0185), (-.0195 - i * .0165, .0222))]
+    ps += tubo('#3f9a94', volta + [((0, 0, -.13), .0185, .0185)], 9, ref=(1, 0, 0), top='#7fd0c2')
+    ps += tubo(OURO, [((0, 0, z), r, r) for z, r in ((-.43, .017), (-.433, .0235), (-.447, .0235), (-.455, .021), (-.478, .0195), (-.492, .014))], 9, ref=(1, 0, 0), top='#ffe49a')
+    # aro com emenda em V no casquilho
+    aro = [((ra * math.sin(a), 0, zc + ra * math.cos(a)), .0125, .0125) for a in [math.tau * i / 36 for i in range(37)]]
+    ps += tubo('#3f9a94', aro, 7, ref=(0, 1, 0), top='#7fd0c2')
+    for s in (-1, 1):
+        ps += tubo('#3f9a94', [((s * .006, 0, -.475), .010, .010), ((s * .030, 0, -.488), .011, .011), ((s * .062, 0, zc + ra * math.cos(math.asin(.062 / ra))), .0105, .0105)], 6, ref=(0, 1, 0))
+    # saco: malha de fios, com o fundo caido para baixo (perto do cabo quando a rede esta' em pe')
+    perfil = [(.004, .160, 0), (.060, .157, .004), (.120, .140, .016), (.172, .106, .036), (.205, .060, .056), (.216, .016, .066)]
+    ponto = lambda k, i: Vector((perfil[k][1] * math.sin(math.tau * i / n), perfil[k][0], zc + perfil[k][2] + perfil[k][1] * math.cos(math.tau * i / n)))
+    for i in range(n):
+        ps += tubo(FIO, [(ponto(k, i), .0043, .0043) for k in range(len(perfil))], 3, ref=(1, .3, .2))
+    for k in range(1, len(perfil)):
+        ps += tubo(FIO, [(ponto(k, i), .0043, .0043) for i in range(n + 1)], 3, ref=(0, 1, 0))
+    # costura da boca
+    for i in range(n):
+        a = math.tau * (i + .5) / n
+        ps.append(ball('#ffe49a', (.0085, .0165, .0085), (ra * math.sin(a), .002, zc + ra * math.cos(a)), seg=5, rings=3))
     part('body', ps, (0, 0, 0), raiz)
+    group('tip', (0, 0, zc), raiz)
     return raiz
 
 
@@ -644,7 +720,7 @@ def modelos():
         borboleta('borboleta', '#7a4a6e', '#ff9ec4', '#ffc46b', '#fffdf8'),
         borboleta('borboleta_azul', '#2f3f73', '#5ec3f2', '#8f9cf0', '#fff6c2', cauda=True),
         caranguejo(), joaninha(), besouro(), sapo(), caracol(), libelula(), vagalume(), abelha(),
-        rede(), vara(), boia(), bolsa()]
+        pa(), rede(), vara(), boia(), bolsa()]
 
 
 if __name__ == '__main__':

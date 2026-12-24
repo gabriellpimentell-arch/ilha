@@ -286,6 +286,32 @@ const CENARIOS = {
 
   async pa() {
     const j = await abrir();
+    // pá e rede: as duas palmas ficam no cabo, parado, andando, correndo e em cada ação
+    const maos = await j.js(async () => {
+      const { player: p, state } = __jogo, { rig } = p, ruins = [];
+      p.locked = true;
+      for (const [tool, acoes] of [['shovel', ['dig', 'build']], ['net', ['net']]]) {
+        state.tool = tool;
+        rig.stop();
+        await __passo(0.5);
+        const cabo = rig.parts.body.children.find((o) => o.visible && o.children[0]?.name === tool);
+        if (!cabo) { ruins.push(`${tool} fora das mãos`); continue; }
+        const mede = (onde) => {
+          p.group.updateMatrixWorld(true);
+          for (const l of ['L', 'R']) {
+            const v = cabo.worldToLocal(rig.parts['hand' + l].getWorldPosition(p.pos.clone())), d = Math.hypot(v.x, v.z);
+            if (d > 0.02 || v.y > 0.02 || v.y < -0.3) ruins.push(`${tool} ${onde}: mão ${l} a ${d.toFixed(3)} m do cabo, altura ${v.y.toFixed(2)}`);
+          }
+        };
+        for (const v of [0, 2.1, 3.9]) for (let i = 0; i < 60; i++) { rig.update(1 / 60, { speed: v, run: v > 3 }); if (i > 20) mede(`a ${v} m/s`); }
+        for (const a of acoes) { rig.play(a); for (let i = 0; i < 45; i++) { rig.update(1 / 60, {}); if (i > 14) mede(a); } }
+      }
+      state.tool = 'hand';
+      p.locked = false;
+      await __passo(0.3);
+      return ruins;
+    });
+    deve(maos.length === 0, `mãos fora do cabo (${maos.length}): ${maos.slice(0, 4).join('; ')}`);
     const alvo = await j.js(() => { const [x, z] = T.lugar((a, b) => __jogo.world.kind(a, b + 1) === 0); T.ir(x, z, 0); return [x, z + 1]; });
     const celula = () => j.js(([x, z]) => [__jogo.world.h(x, z), __jogo.world.kind(x, z)], alvo);
     const usar = async () => { await j.page.keyboard.press('Escape'); await j.passo(0.2); await j.page.keyboard.press('Space'); await j.passo(1); };
