@@ -4,7 +4,7 @@
 // js (código rodado com `c` = ctx antes da foto). Usa dist/index.html da pasta em que o arquivo está. Só 3 navegadores por vez na máquina.
 const fs = require('node:fs'), path = require('node:path'), { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
-const VAGAS = '/tmp/claude-0/s/497096774076/scratchpad/vagas';
+const VAGAS = require('path').join(require('os').tmpdir(), 'ilha-vagas');
 async function vaga() {
   fs.mkdirSync(VAGAS, { recursive: true });
   for (;;) {
