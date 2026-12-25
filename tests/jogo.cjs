@@ -1,6 +1,7 @@
 // Teste de ponta a ponta no navegador: node tests/jogo.cjs [pasta-das-fotos] [filtro]
 // Abre dist/index.html?teste, joga pelos botões e teclas de verdade e avança o tempo com __passo.
 // Rode antes: node tools/build.mjs. Termina com código 1 se algum cenário falhar.
+// Em paralelo, cada parte num processo (até ~100 s): "node tests/jogo.cjs lista" mostra as partes; depois "node tests/jogo.cjs fotos parte=1", "parte=2"...
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -9,11 +10,20 @@ const { chromium } = require('playwright');
 const ROOT = path.join(__dirname, '..');
 const ARQUIVO = process.env.JOGO || path.join(ROOT, 'dist/index.html'); // JOGO=outro.html testa outra versão
 const URL_JOGO = `${pathToFileURL(ARQUIVO)}?teste`;
-const [PASTA, FILTRO = ''] = process.argv.slice(2); // filtro: nomes com vírgulas, ou parte=2/8 (ver PARTES), ou lista
+const [PASTA, FILTRO = ''] = process.argv.slice(2); // filtro: nomes com vírgulas, parte=2 ou lista
 const KEY1 = 'ilha-prototipo-v1', KEY2 = 'ilha-prototipo-v3';
 // Teto por vista, contando a sombra: no zoom normal e com a câmera toda afastada.
-const LIMITE = { calls: 205, tri: 580000 }, LONGE = { calls: 270, tri: 740000 };
+const LIMITE = { calls: 205, tri: 580000 }, LONGE = { calls: 270, tri: 740000 }, GIRADA = { calls: 270, tri: 780000 }; // GIRADA: afastada e olhando de 90, 180 ou 270 graus
 const NPCS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra', 'esquilo', 'tartaruga', 'pinguim'];
+/** Segundos que cada cenário leva nesta máquina, sozinho (abrir o jogo já são uns 10 s). Só serve para repartir o trabalho: ver partes(). */
+const TEMPO = {
+  carregar: 22, mochila: 17, pa: 27, rede: 20, bichos: 17, pescar: 43, lojas: 43, prefeitura: 16,
+  andar: 29, conversas: 67, casa: 36, guardaroupa: 37, migracao: 19, desempenho: 80, desempenho_longe: 80, desempenho_90: 80, desempenho_180: 80, desempenho_270: 80, celular: 27,
+  celular_deitado: 28, computador: 33, tablet: 33, celular_pequeno: 24, combate: 21, portal: 31, menu: 42, janela: 19,
+  frutas: 17, camera: 36, camera_toque: 15, ferramentas: 22, testes: 48, enxada: 31, edicao: 90, fazenda: 78,
+  vendedores: 87, moradores: 72,
+};
+const TETO_PARTE = 100; // s
 const BICHOS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
 
 const falha = (msg) => { throw new Error(msg); };
@@ -819,37 +829,11 @@ const CENARIOS = {
     return j;
   },
 
-  async desempenho() {
-    const j = await abrir({ viewport: { width: 1280, height: 720 } });
-    const linhas = await j.js(async () => {
-      const c = __jogo, w = c.world, out = [];
-      const pontos = { inicio: w.spawn, ...w.points };
-      for (const longe of [false, true]) { // zoom normal primeiro; depois a câmera fica no mais longe
-        if (longe) for (let i = 0; i < 20; i++) c.cam.zoom(1);
-        for (const hora of [11, 21]) {
-          c.state.minutes = hora * 60;
-          await __passo(1);
-          for (const [nome, p] of Object.entries(pontos)) {
-            T.ir(p.cx, p.cz, 0);
-            await __passo(0.4);
-            c.cam.snap();
-            await __passo(0.1);
-            const { calls, triangles } = c.renderer.info.render;
-            out.push({ nome: `${nome} ${hora}h${longe ? ' longe' : ''}`, calls, tri: triangles });
-          }
-        }
-      }
-      return out;
-    });
-    const maior = (k) => [...linhas].sort((a, b) => b[k] - a[k]).slice(0, 3).map((l) => `${l.nome} ${l[k]}`).join(', ');
-    j.nota = `mais calls: ${maior('calls')} | mais tri: ${maior('tri')}`;
-    await j.js(() => { const p = __jogo.world.points.vila; __jogo.state.minutes = 660; T.ir(p.cx, p.cz, 0); });
-    await j.passo(2);
-    await j.foto('12-vila');
-    const cheios = linhas.filter((l) => { const t = l.nome.endsWith('longe') ? LONGE : LIMITE; return l.calls > t.calls || l.tri > t.tri; });
-    deve(!cheios.length, `${cheios.length} de ${linhas.length} vistas (${cheios.filter((l) => !l.nome.endsWith('longe')).length} no zoom normal) (${cheios.slice(0, 3).map((l) => `${l.nome} ${l.calls}/${l.tri}`).join(", ")}) acima de ${LIMITE.calls} calls / ${LIMITE.tri} tri; ${j.nota}`);
-    return j;
-  },
+  desempenho: () => medir(false),
+  desempenho_longe: () => medir(true),
+  desempenho_90: () => medir(true, 90),
+  desempenho_180: () => medir(true, 180),
+  desempenho_270: () => medir(true, 270),
 
   celular: () => telas({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '13-celular'),
   celular_deitado: () => telas({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }, '14-deitado'),
@@ -885,7 +869,7 @@ const CENARIOS = {
     // presente do Espinhudo
     const antes = await j.js(() => __jogo.state.inv.flor_cacto || 0);
     await j.js(async () => {
-      const c = __jogo, m = c.combate.monstros.lista.find((o) => o.tipo === 'mob_cacto');
+      const c = __jogo, m = c.combate.monstros.lista.find((o) => o.tipo === 'mob_cacto' && o.estado !== 'fora'); // a cada visita, até 2 bichinhos ficam de fora
       const sorteio = Math.random;
       Math.random = () => 0.1; // o presente é sorteado: aqui ele vem
       for (let i = 0; i < 40 && m.estado !== 'tchau' && m.estado !== 'fora'; i++) {
@@ -1394,12 +1378,14 @@ const CENARIOS = {
       await j.page.mouse.up();
       await j.passo(0.2);
     };
+    const metas = () => j.js(() => JSON.stringify([__jogo.state.coins, { ...__jogo.state.stats, edicoes: 0 }])), semPremio = await metas();
     await pinta('ponte', agua, 3);
     const lin = (n) => j.js(([x, z, k]) => Array.from({ length: k }, (_, i) => `${__jogo.world.h(x + i, z)}${__jogo.world.isBridge(x + i, z) ? 'p' : ''}${__jogo.world.kind(x + i, z) === 1 ? 'a' : ''}`).join(), [...agua, n]);
     deve(await lin(4) === '1p,1p,1p,0a', `a ponte ficou ${await lin(4)}`);
     await pinta('praia', [agua[0], agua[1] + 1], 2);
     deve(await j.js(([x, z]) => [0, 1].every((i) => __jogo.world.h(x + i, z + 1) === 1 && __jogo.world.kind(x + i, z + 1) === 1), agua), 'a praia não apareceu');
     await j.foto('34-ponte-praia');
+    deve(await metas() === semPremio, `pintar no modo edição contou para as metas: ${semPremio} -> ${await metas()}`);
     // desfazer volta igual, passo a passo
     const antes = await mundo();
     await pinta('subir', [agua[0], agua[1] + 1], 2);
@@ -1528,12 +1514,10 @@ const CENARIOS = {
           else { deve(s.dist < 1.6, `a ${s.dist.toFixed(1)} m da barraca`); await j.js(({ cx, cz }) => { T.ir(cx, cz, Math.PI); }, s.door); }
           const dica = await j.agir();
           await j.foto(`36-${tipo}-${h}h`);
-          if (s.sala) {
-            deve(dica.startsWith('Conversar com'), `dica "${dica}"`);
-            deve(await j.vis('#conversa'), 'a conversa não abriu');
-            await j.conversar(/Ver a loja|coleção/);
-            await j.passo(0.2);
-          } else deve(dica.endsWith('ver a loja'), `dica "${dica}"`); // na barraca a loja abre direto
+          deve(dica.startsWith('Conversar com'), `dica "${dica}"`);
+          deve(await j.vis('#conversa'), 'a conversa não abriu');
+          await j.conversar(/Ver a loja|coleção/);
+          await j.passo(0.2);
           deve(await j.titulo(), 'a loja não abriu');
           await j.page.keyboard.press('Escape');
           await j.passo(0.3);
@@ -1591,6 +1575,38 @@ const CENARIOS = {
   },
 };
 
+/** Calls e triângulos em cada lugar da ilha, de dia e de noite, no zoom normal ou com a câmera toda afastada, de frente ou girada. */
+async function medir(longe, graus = 0) {
+  const j = await abrir({ viewport: { width: 1280, height: 720 } });
+  const linhas = await j.js(async ([longe, graus]) => {
+    const c = __jogo, w = c.world, out = [];
+    const pontos = { inicio: w.spawn, ...w.points };
+    if (longe) for (let i = 0; i < 20; i++) c.cam.zoom(1);
+    c.cam.setYaw(graus * Math.PI / 180, true);
+    for (const hora of [11, 21]) {
+      c.state.minutes = hora * 60;
+      await __passo(1);
+      for (const [nome, p] of Object.entries(pontos)) {
+        T.ir(p.cx, p.cz, 0);
+        await __passo(0.4);
+        c.cam.snap();
+        await __passo(0.1);
+        const { calls, triangles } = c.renderer.info.render;
+        out.push({ nome: `${nome} ${hora}h`, calls, tri: triangles });
+      }
+    }
+    return out;
+  }, [longe, graus]);
+  const maior = (k) => [...linhas].sort((a, b) => b[k] - a[k]).slice(0, 3).map((l) => `${l.nome} ${l[k]}`).join(', ');
+  j.nota = `mais calls: ${maior('calls')} | mais tri: ${maior('tri')}`;
+  await j.js(() => { const p = __jogo.world.points.vila; __jogo.state.minutes = 660; T.ir(p.cx, p.cz, 0); });
+  await j.passo(2);
+  await j.foto(`12-vila-${longe ? `longe-${graus}` : 'perto'}`);
+  const teto = !longe ? LIMITE : graus ? GIRADA : LONGE, cheios = linhas.filter((l) => l.calls > teto.calls || l.tri > teto.tri).sort((a, z) => z.tri - a.tri);
+  deve(!cheios.length, `${cheios.length} de ${linhas.length} vistas acima de ${teto.calls} calls / ${teto.tri} tri: ${cheios.map((l) => `${l.nome} ${l.calls}/${l.tri}`).join(', ')}`);
+  return j;
+}
+
 /** Passa pelas telas principais procurando controles sobrepostos, fora da tela ou tapados. */
 async function telas(opcoes, nome) {
   const j = await abrir(opcoes);
@@ -1610,7 +1626,11 @@ async function telas(opcoes, nome) {
   await tocar('#relogio');
   for (const aba of ABAS) {
     await tocar(`#aba${aba}`);
-    await conferir(`aba ${aba}`, ['#fechar', '#marcadores', aba === 'Mapa' ? '#corpo canvas' : '#corpo', ...ABAS.map((a) => `#aba${a}`)]);
+    const abas = ABAS.map((a) => `#aba${a}`);
+    if (aba === 'Mapa') { // o mapa ocupa a janela toda e o X fica por cima do mar, de propósito
+      for (const r of await j.js((l) => T.conferirTela(l), ['#corpo canvas', '#marcadores', ...abas])) ruins.push(`aba Mapa: ${r}`);
+      await conferir('aba Mapa', ['#fechar', '#marcadores', ...abas]);
+    } else await conferir(`aba ${aba}`, ['#fechar', '#marcadores', '#corpo', ...abas]);
     const cabe = await j.js(() => { const c = document.getElementById('corpo'); return c.scrollWidth - c.clientWidth; });
     if (cabe > 1) ruins.push(`aba ${aba}: o conteúdo passa ${cabe} px para o lado`);
   }
@@ -1669,11 +1689,38 @@ async function telas(opcoes, nome) {
 }
 
 // ---------- execução ----------
+/** Reparte os cenários em grupos de até TETO_PARTE segundos: do mais demorado ao mais curto, cada um vai para o grupo em que ainda cabe. */
+function partes() {
+  const grupos = [];
+  for (const n of Object.keys(CENARIOS).sort((a, b) => (TEMPO[b] ?? 60) - (TEMPO[a] ?? 60))) {
+    const t = TEMPO[n] ?? 60;
+    let g = grupos.find((o) => o.t + t <= TETO_PARTE);
+    if (!g) grupos.push(g = { t: 0, nomes: [] });
+    g.t += t;
+    g.nomes.push(n);
+  }
+  return grupos;
+}
+/** Filtro da linha de comando: nada = todos; "camera,edicao"; "parte=3"; "lista" só mostra as partes. */
+function escolhe() {
+  const grupos = partes(), n = /^parte=(\d+)$/.exec(FILTRO)?.[1];
+  if (n) { deve(grupos[n - 1], `parte ${n} não existe: são ${grupos.length}`); return grupos[n - 1].nomes; }
+  if (!FILTRO) return Object.keys(CENARIOS);
+  const nomes = FILTRO.split(','), errado = nomes.filter((k) => !CENARIOS[k]);
+  deve(!errado.length, `cenário desconhecido: ${errado}. Há: ${Object.keys(CENARIOS).join(', ')}`);
+  return nomes;
+}
+
 (async () => {
+  if (FILTRO === 'lista' || PASTA === 'lista') {
+    partes().forEach((g, i) => console.log(`parte=${i + 1}  ~${g.t} s  ${g.nomes.join(', ')}`));
+    return;
+  }
+  const escolhidos = escolhe();
   deve(fs.existsSync(ARQUIVO), 'falta dist/index.html: rode node tools/build.mjs');
   if (PASTA) fs.mkdirSync(PASTA, { recursive: true });
   browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-  const nomes = Object.keys(CENARIOS).filter((n) => !FILTRO || FILTRO.split(',').includes(n));
+  const nomes = escolhidos;
   let falhas = 0;
   for (const nome of nomes) {
     const t0 = Date.now();

@@ -1753,7 +1753,7 @@ const STALLS = ['stall_fish', 'stall_food', 'fountain', 'portal'];
 const PRACA = { bench: 2500, lamp: 2500, sellbox: 5000, mailbox: 2500, fountain: 12000, barrel: 1500, crate: 1500, fence: 900, fence_white: 900, sign: 1500, parasol: 2500, shell: 600 };
 /** 0.9: a fazendinha, a placa, as emendas de cerca e as peças da ponte (praca.glb), e os bichos do cercado (bichos.glb). Tetos folgados: só a cerca e a ponte se repetem muito. */
 const NOVE = { placa_ilha: 3500, cocho: 2000, feno: 2000, porteira: 2200, ponte_tabua: 500, ponte_pilar: 500, ponte_corrimao: 500, fence_canto: 1000, fence_te: 1000, fence_cruz: 1000, fence_white_canto: 1400, fence_white_te: 1400, fence_white_cruz: 1400 };
-const REBANHO = { galinha: 1200, vaca: 2600, boi: 2600, porquinho: 2100 };
+const REBANHO = { galinha: 1200, vaca: 2500, boi: 2500, porquinho: 2500 };
 /** Peças que cada bicho do cercado precisa ter para a animação de fazenda.js. */
 const REBANHO_NOS = { galinha: ['body', 'head', 'eyes', 'legL', 'legR', 'wingL', 'wingR'], ...Object.fromEntries(['vaca', 'boi', 'porquinho'].map((n) => [n, ['body', 'head', 'eyes', 'legFL', 'legFR', 'legBL', 'legBR', 'tail', 'earL', 'earR']])) };
 const FURNISH = ['bed', 'tv', 'tvstand', 'sofa', 'table', 'chair', 'rug', 'plantpot', 'shelf', 'floorlamp', 'picture', 'stove', 'fridge', 'radio', 'wardrobe', 'window', 'doormat'];
@@ -2032,10 +2032,10 @@ function checkModels() {
   for (const n of PEOPLE) tris += models.get(n)?.tris ?? 0;
   tris += 18 * 350; // criaturas no limite
   // O mapa todo; a vista mais cheia é medida em tests/jogo.cjs (com sombra, terreno e gramado).
-  // Era 620 mil na 0.6 e 900 mil na 0.8; na 0.9 a terra cresceu 1,14 vez (a fazendinha). O teto sobe menos que isso.
+  // Era 620 mil na 0.6 e 900 mil na 0.8; na 0.9 a terra cresceu 1,14 vez (a fazendinha). Quem manda é a medida por vista, no cenário `desempenho` de jogo.cjs.
   for (const [n, k] of [['galinha', 3], ['vaca', 1], ['boi', 1], ['porquinho', 2]]) tris += k * (models.get(n)?.tris ?? 0);
-  must(tris <= 960000, `${tris} triângulos só de objetos e bonecos, limite 960000`);
-  should(tris <= 930000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
+  must(tris <= 920000, `${tris} triângulos só de objetos e bonecos, limite 920000`);
+  should(tris <= 915000, `${tris} triângulos sem contar terreno e sombras: pouca folga`);
   console.log(`  triângulos: ${[...models.values()].map((m) => `${m.name} ${m.tris}`).join(', ')}`);
   console.log(`  cena externa (objetos, bonecos e criaturas, sem terreno): ${tris}`);
 }
