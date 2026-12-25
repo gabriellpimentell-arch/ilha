@@ -73,6 +73,7 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   await sh(`input tap ${(+x0 + +x1) / 2 | 0} ${(+y0 + +y1) / 2 | 0}`);
   await p.waitForFunction(() => window.r !== null);
   deve(await p.evaluate(() => window.r) === true && (await sh('cat /sdcard/Download/minha-ilha.json')) === '{"a":"ção"}', 'o arquivo foi guardado inteiro');
+  await dorme(2000); // a janela anterior ainda está se fechando e engoliria o toque
   await p.setContent('<input type="file" id="f">');
   const cx = await p.evaluate(() => { const b = document.getElementById('f').getBoundingClientRect(); return [(b.x + 30) * devicePixelRatio, (b.y + 10) * devicePixelRatio]; });
   await sh(`input tap ${cx[0] | 0} ${cx[1] | 0}`);
