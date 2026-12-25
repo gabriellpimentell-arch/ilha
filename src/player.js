@@ -1,0 +1,478 @@
+// Jogador: movimento, colisão, pulinho de nível e ferramenta na mão.
+import { Box3, Euler, Group, Quaternion, Vector3 } from 'three';
+import { N, cellX, cellZ, toCell, inMap, clamp, damp, lerp } from './core.js';
+import { createRig } from './anim.js';
+import { createOutfit } from './outfit.js';
+import { DUAS_MAOS, createGrip } from './empunha.js';
+
+const R = 0.28;
+const WALK = 2.1, RUN = 3.9;
+const ACCEL = 13, BRAKE = 19, HALT = 40;      // m/s²: arrancar, frear e parar para uma ação
+const TURN_WALK = 14, TURN_RUN = 10.5;        // rad/s: correndo, faz a curva mais aberta
+const HOP = 0.28;
+const WOOD = 9;       // piso da casa em KINDS (madeira)
+const BONUS = 1.25;   // correr mais (fruta, lanche, vitamina)
+const NPC_GAP = 0.5; // m entre o centro do jogador e o do vizinho
+const GUARD = 1.3;   // m/s com o escudo erguido
+const SLIP = 9;      // 1/s: quanto o empurrão perde força (anda força/9 metros)
+const RECOVER = 1.5; // m/s para se afastar de uma borda que acabou de virar sólida
+
+// Ferramenta na mão. Modelo com o cabo na origem, pendendo para -Y.
+// actions: ações em que ela aparece (nas outras some). alto: comprimento desejado do cabo à ponta, em metros.
+// maos: segura com as duas mãos, presa ao tronco (empunha.js). carry: ao andar, vai com a ponta para cima e para fora, longe do chão e da cabeça.
+const TOOLS = {
+  shovel: { actions: ['dig', 'build'], scale: 0.86, y: 0, maos: DUAS_MAOS.shovel },
+  hoe: { actions: ['hoe'], scale: 0.86, y: 0, maos: DUAS_MAOS.hoe },
+  can: { actions: ['water'], scale: 0.85, y: 0 },
+  net: { actions: ['net'], alto: 0.78, y: 0, maos: DUAS_MAOS.net },
+  rod: { actions: ['cast', 'fishing', 'reel'], alto: 1.15, y: 0.04, carry: true },
+};
+const DOWN = new Vector3(0, -1, 0), SIDE = new Vector3(1, 0, 0);
+const CARRY = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.5, 0.85, 0.12).normalize());
+const GRIP = new Quaternion(); // em uso: segue o braço
+// Espada: em descanso, ponta para cima, para a frente e um pouco para fora. Escudo: de lado no braço, ou de frente ao defender.
+const SWORD_REST = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.35, 0.8, 0.5).normalize());
+const SWORD_ACTIONS = ['slash', 'slash2'];
+const SHIELD_SIDE = new Quaternion().setFromEuler(new Euler(0.1, 1.15, 0)), SHIELD_FRONT = new Quaternion().setFromEuler(new Euler(-0.1, 0.06, 0));
+
+export function createPlayer(ctx) {
+  const group = ctx.assets.make('player');
+  const outfit = createOutfit(group); // cabelo, blusa e calça do guarda-roupa
+  const rig = createRig(group);
+  for (const p of ['legL', 'legR']) if (rig.parts[p]) rig.parts[p].castShadow = true; // pernas à mostra fazem sombra
+  /** Veste e troca os olhos; devolve o visual válido. */
+  function dress(look) {
+    const valid = outfit.apply(look);
+    rig.face?.setStyle?.(valid.eyes, valid.eyesColor);
+    return valid;
+  }
+  if (outfit) ctx.state.look = dress(ctx.state.look);
+  const pos = new Vector3();
+  let rot = 0, rotTo = 0;
+  let spin = 0, speed = 0;            // giro (rad/s) e velocidade: anda sempre para onde o corpo aponta
+  let vx = 0, vz = 0, shown = 0;      // velocidade no chão e a mostrada na animação
+  let offX = 0, offZ = 0;             // suaviza o desenho quando a posição é corrigida
+  let sx = 0, sz = 0, rising = false; // célula que sustenta os pés
+  let hop = null;                     // { t, from, to }
+  let mode = ctx.mode;
+  let kx = 0, kz = 0;                 // empurrão levado (m/s)
+  let dir = 0;                        // defendendo: rumo em relação ao corpo
+  let arms = null, armed = false;     // espada e escudo
+  let tool = null, toolId;             // { def, holder, tip } na mão, ou null
+  const toolCache = {}, aim = new Quaternion();
+  const grip = createGrip();
+
+  const inside = () => ctx.mode === 'dentro' && !!ctx.interior;
+
+  // ---------- regras do terreno ----------
+  const standable = (cx, cz) => inMap(cx, cz) && ctx.world.h(cx, cz) > 0 && !ctx.world.blocked(cx, cz);
+  function passable(ax, az, bx, bz) {
+    if (!standable(bx, bz)) return false;
+    if (ax === bx && az === bz) return true;
+    if (Math.abs(ax - bx) + Math.abs(az - bz) === 1) return !!ctx.world.canStep(ax, az, bx, bz);
+    // diagonal: as quinas das laterais são tratadas pela própria colisão
+    return Math.abs(ctx.world.h(ax, az) - ctx.world.h(bx, bz)) <= 1;
+  }
+
+  // ---------- colisão: círculo contra retângulos ----------
+  const p2 = { x: 0, z: 0 };
+  function pushOut(x0, z0, x1, z1) {
+    const dx = p2.x - clamp(p2.x, x0, x1), dz = p2.z - clamp(p2.z, z0, z1);
+    const d = Math.hypot(dx, dz);
+    if (d >= R || d < 1e-6) return; // centro dentro é caso de evict()
+    p2.x += (dx / d) * (R - d);
+    p2.z += (dz / d) * (R - d);
+  }
+  function resolve(cx, cz) {
+    for (let pass = 0; pass < 2; pass++) {
+      if (inside()) {
+        const b = ctx.interior.bounds; // limites do CENTRO do jogador (raio já descontado)
+        for (const c of ctx.interior.colliders) pushOut(c.x0, c.z0, c.x1, c.z1);
+        p2.x = clamp(p2.x, b.x0, b.x1);
+        p2.z = clamp(p2.z, b.z0, b.z1);
+      } else {
+        // Vizinhos primeiro; as paredes por último, para nunca empurrar para dentro de uma.
+        for (const n of ctx.npcs?.list ?? []) {
+          if (n.sala) continue; // está dentro de um prédio: a posição dele é a da sala
+          const dx = p2.x - n.pos.x, dz = p2.z - n.pos.z, d = Math.hypot(dx, dz);
+          if (d < NPC_GAP && d > 1e-4) { p2.x = n.pos.x + dx / d * NPC_GAP; p2.z = n.pos.z + dz / d * NPC_GAP; }
+        }
+        // Bichos do cercado: cápsulas compridas como o corpo deles.
+        for (const b of ctx.fazenda?.list ?? []) {
+          if (b.cede || Math.abs(p2.x - b.pos.x) + Math.abs(p2.z - b.pos.z) > 2) continue; // cede: ficou apertado, deixa passar
+          const s = Math.sin(b.rot), c = Math.cos(b.rot), k = clamp((p2.x - b.pos.x) * s + (p2.z - b.pos.z) * c, -b.meio, b.meio);
+          const dx = p2.x - b.pos.x - s * k, dz = p2.z - b.pos.z - c * k, d = Math.hypot(dx, dz), r = b.raio + R * 0.7;
+          if (d < r && d > 1e-4) { p2.x += dx / d * (r - d); p2.z += dz / d * (r - d); }
+        }
+        for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) {
+          if ((x !== cx || z !== cz) && !passable(cx, cz, x, z)) {
+            pushOut(x - N / 2, z - N / 2, x - N / 2 + 1, z - N / 2 + 1);
+          }
+        }
+      }
+    }
+  }
+  const inCollider = (x, z) => ctx.interior.colliders.some((c) => x > c.x0 && x < c.x1 && z > c.z0 && z < c.z1);
+  /** O centro do jogador pode ir da célula (cx,cz) para o ponto (x,z)? */
+  const centerOk = (cx, cz, x, z) => (inside() ? !inCollider(x, z) : passable(cx, cz, toCell(x), toCell(z)));
+
+  function move(dx, dz, dt) {
+    const ox = pos.x, oz = pos.z;
+    const cx = toCell(ox), cz = toCell(oz);
+    p2.x = ox + dx;
+    p2.z = oz + dz;
+    resolve(cx, cz);
+    // Limita a correção: sempre vence o avanço, mas sem dar tranco perto de degraus.
+    let ex = p2.x - (ox + dx), ez = p2.z - (oz + dz);
+    const e = Math.hypot(ex, ez), max = Math.hypot(dx, dz) + RECOVER * dt;
+    if (e > max) { ex *= max / e; ez *= max / e; }
+    const nx = ox + dx + ex, nz = oz + dz + ez;
+    // Garantia final: o centro nunca entra em lugar proibido; tenta deslizar em cada eixo.
+    if (centerOk(cx, cz, nx, nz)) { pos.x = nx; pos.z = nz; }
+    else if (centerOk(cx, cz, nx, oz)) pos.x = nx;
+    else if (centerOk(cx, cz, ox, nz)) pos.z = nz;
+  }
+
+  /** Posição atual inválida (terreno ou objeto mudou): vai ao ponto válido mais próximo. */
+  function evict() {
+    let bx = 0, bz = 0, best = Infinity;
+    const tryPoint = (x, z) => {
+      const d = (x - pos.x) ** 2 + (z - pos.z) ** 2;
+      if (d < best) { best = d; bx = x; bz = z; }
+    };
+    if (inside()) {
+      if (!inCollider(pos.x, pos.z)) return;
+      const { bounds: b, colliders, spawn } = ctx.interior;
+      const free = (x, z) => x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1
+        && colliders.every((c) => Math.hypot(x - clamp(x, c.x0, c.x1), z - clamp(z, c.z0, c.z1)) >= R);
+      const g = R + 0.01;
+      for (const c of colliders) {
+        for (const [x, z] of [[c.x0 - g, pos.z], [c.x1 + g, pos.z], [pos.x, c.z0 - g], [pos.x, c.z1 + g]]) {
+          if (free(x, z)) tryPoint(x, z);
+        }
+      }
+      if (best === Infinity) tryPoint(spawn.x, spawn.z);
+    } else {
+      if (standable(toCell(pos.x), toCell(pos.z))) return;
+      const m = 0.5 - R; // o círculo inteiro cabe na célula
+      for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+        if (standable(x, z)) tryPoint(clamp(pos.x, cellX(x) - m, cellX(x) + m), clamp(pos.z, cellZ(z) - m, cellZ(z) + m));
+      }
+      if (best === Infinity) return;
+    }
+    const far = best > 2.25;
+    if (!far) { offX += pos.x - bx; offZ += pos.z - bz; }
+    pos.x = bx;
+    pos.z = bz;
+    if (far) snapHeight();
+  }
+
+  // ---------- altura ----------
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  /** Gira para rotTo e ajusta a velocidade; numa virada brusca freia, gira e arranca de novo. */
+  function steer(dt, wanted) {
+    const left = wrap(rotTo - rot);
+    const limit = lerp(TURN_WALK, TURN_RUN, clamp((speed - WALK) / (RUN - WALK), 0, 1));
+    spin = damp(spin, clamp(left * 15, -limit, limit), 32, dt);
+    const by = spin * dt;
+    if (Math.abs(left) < 0.002 || (by * left > 0 && Math.abs(by) >= Math.abs(left))) { rot = rotTo; spin = 0; }
+    else rot += by;
+    const aligned = clamp(Math.cos(left) + 0.3, 0, 1);
+    const goal = wanted * aligned;
+    speed += clamp((goal - speed) * 15 * dt, -(player.busy ? HALT : BRAKE) * dt, ACCEL * dt);
+    if (!wanted && speed < 0.06) speed = 0;
+    vx = Math.sin(rot) * speed;
+    vz = Math.cos(rot) * speed;
+  }
+
+  /** Escudo erguido: anda devagar para qualquer lado sem virar o corpo. */
+  function strafe(dt, ix, iz) {
+    spin = 0;
+    rotTo = rot;
+    const k = 1 - Math.exp(-14 * dt);
+    vx += (ix * GUARD - vx) * k;
+    vz += (iz * GUARD - vz) * k;
+    speed = Math.hypot(vx, vz);
+    if (speed > 0.15) dir = wrap(Math.atan2(vx, vz) - rot);
+  }
+
+  function snapHeight() {
+    hop = null;
+    rising = false;
+    sx = toCell(pos.x);
+    sz = toCell(pos.z);
+    pos.y = inside() ? 0 : ctx.world.topY(sx, sz);
+  }
+  function height(dt) {
+    if (inside()) { hop = null; pos.y = 0; return; }
+    const w = ctx.world;
+    const speed = Math.hypot(vx, vz);
+    const cx = toCell(pos.x), cz = toCell(pos.z);
+    // célula logo à frente: num degrau para cima o pulo começa antes da borda
+    let ax = cx, az = cz;
+    if (speed > 0.3) {
+      const reach = 0.2 + speed * 0.03;
+      ax = toCell(pos.x + (vx / speed) * reach);
+      az = toCell(pos.z + (vz / speed) * reach);
+    }
+    if (cx === sx && cz === sz) rising = false;
+    else if (rising) {
+      if (ax !== sx || az !== sz) { sx = cx; sz = cz; rising = false; } // desistiu de subir
+    } else {
+      // descendo: espera o corpo sair da borda
+      const d = Math.hypot(pos.x - clamp(pos.x, sx - N / 2, sx - N / 2 + 1), pos.z - clamp(pos.z, sz - N / 2, sz - N / 2 + 1));
+      if (d > 0.12 || speed < 0.1 || w.topY(cx, cz) >= w.topY(sx, sz)) { sx = cx; sz = cz; }
+    }
+    if (w.topY(ax, az) > w.topY(sx, sz) && passable(cx, cz, ax, az)) {
+      sx = ax; sz = az;
+      rising = ax !== cx || az !== cz;
+    }
+    const top = w.topY(sx, sz);
+    if (!hop && Math.abs(top - pos.y) > 0.05) {
+      hop = { t: 0, from: pos.y, to: top };
+      ctx.events.emit('jump', {});
+    }
+    if (!hop) { pos.y = top; return; }
+    hop.t += dt;
+    const k = Math.min(1, hop.t / HOP), up = hop.to > hop.from;
+    // subindo ganha altura cedo (passa da quina); descendo cai no fim
+    const e = up ? 1 - (1 - k) * (1 - k) : k * k;
+    pos.y = hop.from + (hop.to - hop.from) * e + 4 * (up ? 0.16 : 0.12) * k * (1 - k);
+    if (k >= 1) {
+      pos.y = hop.to;
+      hop = null;
+      ctx.events.emit('land', {});
+    }
+  }
+
+  rig.onStep = (run) => {
+    const kind = inside() ? ctx.interior.piso ?? WOOD : ctx.world.kind(toCell(pos.x), toCell(pos.z));
+    ctx.events.emit('step', { kind, run });
+  };
+
+  // ---------- ferramenta ----------
+  function setTool(id) {
+    toolId = id;
+    if (tool) tool.holder.removeFromParent();
+    tool = null;
+    const def = Object.hasOwn(TOOLS, id) ? TOOLS[id] : null;
+    if (!def || !rig.parts.handR || !ctx.assets.has(id)) return;
+    if (!toolCache[id]) {
+      const model = ctx.assets.make(id), holder = new Group();
+      const box = new Box3().setFromObject(model);
+      const scale = def.scale ?? def.alto / Math.max(0.1, -box.min.y);
+      model.scale.setScalar(scale);
+      model.position.y = def.y;
+      holder.add(model);
+      holder.updateMatrixWorld(true); // ainda solto: mundo = espaço da mão
+      const mark = model.userData.parts?.tip;
+      const tip = mark ? mark.getWorldPosition(new Vector3()) : new Vector3(0, box.min.y * scale + def.y, 0);
+      toolCache[id] = { def, holder, tip };
+    }
+    tool = toolCache[id];
+    if (def.maos) { grip.reset(); rig.parts.body.add(tool.holder); return; }
+    if (def.carry) tool.holder.quaternion.copy(CARRY);
+    rig.parts.handR.add(tool.holder);
+  }
+  /** Com um item na mão (state.hold), a ferramenta fica guardada. */
+  const wantedTool = () => (ctx.state.hold ? 'hand' : ctx.state.tool);
+
+  /** Chamada pelo rig no meio do quadro, já com a ação avançada: põe o cabo no lugar e diz onde vão as mãos. */
+  rig.hold = (dt) => {
+    const id = wantedTool();
+    if (id !== toolId) setTool(id);
+    const maos = tool?.def.maos;
+    if (!maos) return null;
+    const { playing } = rig, { holder } = tool;
+    holder.visible = !inside() && !armed && (!playing || tool.def.actions.includes(playing));
+    if (!holder.visible) { grip.reset(); return null; }
+    grip.update(maos, dt, { nome: playing, t: rig.clock, dur: rig.length, corre: rig.running, passo: rig.beat });
+    holder.position.copy(grip.pos);
+    holder.quaternion.copy(grip.quat);
+    return grip;
+  };
+  function updateTool(dt) {
+    rig.load = 0;
+    if (!tool || tool.def.maos) return;
+    const using = tool.def.actions.includes(rig.playing);
+    tool.holder.visible = !inside() && (!rig.playing || using);
+    if (tool.holder.visible) rig.load = tool.def.carry ? 0.7 : 0.4;
+    if (!tool.def.carry) return;
+    // ao andar, compensa quase todo o balanço do braço: a ponta não bate no chão nem na cabeça
+    if (using) aim.copy(GRIP);
+    else aim.setFromAxisAngle(SIDE, -0.8 * rig.reach).multiply(CARRY);
+    tool.holder.quaternion.slerp(aim, 1 - Math.exp(-(using ? 22 : 16) * dt));
+  }
+
+  // ---------- espada e escudo ----------
+  const qa = new Quaternion(), qb = new Quaternion();
+  /** Modelo de verdade, se já existir em deserto.glb. */
+  function armModel(id) {
+    const holder = new Group();
+    if (ctx.assets.has(id)) holder.add(ctx.assets.make(id));
+    holder.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    return holder;
+  }
+  function arm(on) {
+    armed = !!on;
+    if (armed && !arms) {
+      arms = { sword: armModel('espada'), shield: armModel('escudo'), front: 0 };
+      arms.sword.quaternion.copy(SWORD_REST);
+      rig.parts.handR?.add(arms.sword);
+      rig.parts.handL?.add(arms.shield);
+    }
+    if (arms) arms.sword.visible = arms.shield.visible = armed;
+    if (!armed) { player.guarding = false; rig.guard = 0; }
+  }
+  function updateArms(dt) {
+    if (!armed) return;
+    rig.guard = player.guarding ? 1 : 0;
+    rig.load = Math.max(rig.load, 0.55);
+    const { playing } = rig, using = SWORD_ACTIONS.includes(playing);
+    arms.sword.visible = arms.shield.visible = !playing || using || playing === 'hurt';
+    if (using) aim.copy(GRIP);
+    else aim.setFromAxisAngle(SIDE, -0.85 * rig.reach).multiply(SWORD_REST); // a ponta fica no alto enquanto o braço balança
+    arms.sword.quaternion.slerp(aim, 1 - Math.exp(-(using ? 45 : 14) * dt));
+    // o escudo aponta para onde o corpo olha, seja qual for a dobra do braço
+    const { shield } = arms;
+    arms.front = damp(arms.front, player.guarding && !using ? 1 : 0, 24, dt);
+    group.updateWorldMatrix(true, false);
+    shield.parent.updateWorldMatrix(true, false);
+    shield.parent.getWorldQuaternion(qa).invert().multiply(group.getWorldQuaternion(qb));
+    shield.quaternion.copy(qa).multiply(qb.copy(SHIELD_SIDE).slerp(SHIELD_FRONT, arms.front));
+    shield.position.set(0, 0, 0.035).applyQuaternion(shield.quaternion); // um palmo à frente da mão
+  }
+
+  const player = {
+    group,
+    rig,
+    pos,
+    busy: false,
+    guarding: false, // true: escudo erguido, anda a 1,3 m/s sem virar o corpo
+    get armed() { return armed; },
+    arm,
+    /** Empurrão curto (respeita a colisão). (dx, dz) = rumo; força em m/s: desliza cerca de força/9 metros. */
+    knock(dx, dz, force = 3) {
+      const d = Math.hypot(dx, dz);
+      if (d < 1e-5) return;
+      kx = dx / d * force;
+      kz = dz / d * force;
+    },
+    locked: false, // true: não anda, não colide e não corrige a posição; só anima
+    get rot() { return rot; },
+    set rot(v) { rot = rotTo = v; spin = 0; },
+    /** Para onde está indo olhar (rot ainda pode estar girando). */
+    get facing() { return rotTo; },
+    cell: () => [toCell(pos.x), toCell(pos.z)],
+    frontCell() {
+      const own = player.cell();
+      const dx = Math.sin(rotTo), dz = Math.cos(rotTo);
+      let c = own;
+      for (let d = 0.9; d < 1.6 && c[0] === own[0] && c[1] === own[1]; d += 0.05) {
+        c = [toCell(pos.x + dx * d), toCell(pos.z + dz * d)];
+      }
+      return c;
+    },
+    setTool() { setTool(wantedTool()); }, // quem manda é o state
+    /** Ponta da ferramenta na mão, no mundo (escreve em out); false se não houver nenhuma à vista. */
+    toolTip(out) {
+      if (!tool || !tool.holder.visible) return false;
+      tool.holder.updateWorldMatrix(true, false);
+      out.copy(tool.tip).applyMatrix4(tool.holder.matrixWorld);
+      return true;
+    },
+    /** Troca o visual (guarda-roupa) e salva. */
+    setLook(look) {
+      if (!outfit) return;
+      ctx.state.look = dress(look);
+      ctx.events.emit('look', ctx.state.look);
+    },
+    /** Mostra um visual sem salvar (prévia). */
+    previewLook(look) { if (outfit) dress(look); },
+    /** Resolve true ao terminar; false se já havia outra ação em curso (onHit não é chamado). */
+    act(name, opts = {}) {
+      if (player.busy) return Promise.resolve(false);
+      player.busy = true;
+      return new Promise((done) => {
+        rig.play(name, {
+          lift: opts.lift,
+          onHit: opts.onHit,
+          onDone() { player.busy = false; done(true); },
+        });
+      });
+    },
+    /** Desfaz a pose mantida: para sentar ou dormir, teleporte antes e chame a ação depois. */
+    teleport(x, z, r) {
+      pos.x = x;
+      pos.z = z;
+      if (r !== undefined && r !== null) rot = rotTo = r;
+      vx = vz = speed = spin = shown = offX = offZ = kx = kz = 0;
+      mode = ctx.mode;
+      if (rig.holding) rig.stop();
+      snapHeight();
+      group.position.copy(pos);
+      group.rotation.y = rot;
+    },
+    lookAt(x, z) {
+      if (Math.hypot(x - pos.x, z - pos.z) > 0.01) rotTo = Math.atan2(x - pos.x, z - pos.z);
+    },
+    update(dt) {
+      if (dt <= 0) return;
+      if (mode !== ctx.mode) { mode = ctx.mode; vx = vz = speed = 0; snapHeight(); }
+
+      // teclado, toque e controle passam pelo mesmo caminho; diagonal normalizada
+      let ix = ctx.input.x || 0, iz = ctx.input.z || 0;
+      let m = Math.hypot(ix, iz);
+      if (m < 0.15 || player.busy || player.locked) ix = iz = m = 0;
+      else { const n = Math.min(1, m) / m; ix *= n; iz *= n; }
+      const wants = m > 0, run = wants && !!ctx.input.run;
+      if (wants && rig.holding) rig.stop(); // mover desfaz sentar, dormir e pescar
+
+      const max = (run ? RUN : WALK) * (ctx.systems?.buff?.('correr') ? BONUS : 1);
+      const guard = armed && player.guarding && !player.busy && !player.locked;
+      if (guard) strafe(dt, ix, iz);
+      else {
+        if (wants) rotTo = Math.atan2(ix, iz);
+        steer(dt, Math.min(1, m) * max);
+        dir = damp(dir, 0, 20, dt);
+      }
+
+      if (player.locked) {
+        vx = vz = speed = kx = kz = 0;
+        shown = damp(shown, 0, 30, dt);
+        if (hop) height(dt); // só termina o pulinho que já tinha começado
+      } else if (rig.playing === 'sit' || rig.playing === 'sleep' || (rig.playing === 'faint' && !kx && !kz)) {
+        shown = speed = 0; // fica em cima do móvel
+      } else {
+        evict();
+        const ox = pos.x, oz = pos.z;
+        move(vx * dt, vz * dt, dt);
+        const real = Math.hypot(pos.x - ox, pos.z - oz) / dt;
+        if (kx || kz) {
+          move(kx * dt, kz * dt, dt);
+          const k = Math.exp(-SLIP * dt);
+          kx *= k; kz *= k;
+          if (Math.hypot(kx, kz) < 0.1) kx = kz = 0;
+        }
+        if (real < speed * 0.6) speed = Math.max(real, Math.min(speed, 0.6)); // parede: perde o embalo, mas segue empurrando
+        // anima pelo que andou de verdade: contra a parede não patina
+        shown = damp(shown, Math.min(real, Math.hypot(vx, vz)), 30, dt);
+        height(dt);
+      }
+      if (shown < 0.04) shown = 0;
+
+      offX = damp(offX, 0, 14, dt);
+      offZ = damp(offZ, 0, 14, dt);
+      group.position.set(pos.x + offX, pos.y, pos.z + offZ);
+      group.rotation.y = rot;
+      rig.update(dt, { speed: shown, run, air: hop ? Math.max(0.01, hop.t / HOP) : 0, look: wants && !player.locked ? wrap(rotTo - rot) : 0, dir });
+      updateTool(dt);
+      updateArms(dt);
+    },
+  };
+
+  const saved = ctx.state.pos, spawn = ctx.world.spawn;
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.z)) player.teleport(saved.x, saved.z, 0);
+  else player.teleport(cellX(spawn.cx), cellZ(spawn.cz), 0);
+  return player;
+}

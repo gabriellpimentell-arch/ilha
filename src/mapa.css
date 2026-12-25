@@ -1,0 +1,20 @@
+/* Aba Mapa (dono: 11, mapview.js): o desenho ocupa a folha toda; o título vira uma faixa por cima dele. */
+#janela[data-tipo=abas][data-aba=mapa] #corpo { padding: calc(9 * var(--u)); }
+#janela[data-aba=mapa] .mapa { position: relative; display: block; flex: 1 1 auto; min-height: 0; container-type: normal; }
+#janela[data-aba=mapa] .mapa canvas { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; border-radius: 20px; cursor: pointer; touch-action: manipulation; }
+#janela[data-tipo=abas][data-aba=mapa] header {
+  position: absolute; top: calc(9 * var(--u)); left: calc(9 * var(--u)); right: calc(9 * var(--u)); width: auto; z-index: 1; pointer-events: none;
+  padding: max(15px, calc(17 * var(--u))) max(13px, calc(13 * var(--u))) 0 max(24px, calc(28 * var(--u))); align-items: flex-start; justify-content: space-between;
+}
+#janela[data-aba=mapa] #fechar { pointer-events: auto; box-shadow: 0 0 0 3px #fff6e0, 0 3px 8px rgba(60, 40, 40, .35); }
+#janela[data-aba=mapa] h2 {
+  flex: 0 0 auto; padding: .22em .85em .28em; color: #7a3f2a; font-size: calc(20 * var(--u)); border-radius: .35em; position: relative;
+  background: linear-gradient(#fff9e8, #ffe9b8); box-shadow: 0 0 0 1.5px #a87448, 0 3px 0 rgba(90, 56, 40, .3);
+}
+/* pontas da faixa */
+#janela[data-aba=mapa] h2::before, #janela[data-aba=mapa] h2::after {
+  content: ""; position: absolute; z-index: -1; top: .3em; width: .9em; height: 100%; background: #e2b878; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 45% 50%);
+}
+#janela[data-aba=mapa] h2::before { left: -.55em; }
+#janela[data-aba=mapa] h2::after { right: -.55em; transform: scaleX(-1); }
+[data-forma=deitado] #janela[data-aba=mapa] h2 { font-size: max(14px, calc(15 * var(--u))); }
