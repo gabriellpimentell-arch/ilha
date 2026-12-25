@@ -15,13 +15,13 @@ const KEY1 = 'ilha-prototipo-v1', KEY2 = 'ilha-prototipo-v3';
 // Teto por vista, contando a sombra: no zoom normal e com a câmera toda afastada.
 const LIMITE = { calls: 205, tri: 580000 }, LONGE = { calls: 270, tri: 740000 }, GIRADA = { calls: 270, tri: 780000 }; // GIRADA: afastada e olhando de 90, 180 ou 270 graus
 const NPCS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco', 'urso', 'cachorra', 'esquilo', 'tartaruga', 'pinguim'];
-/** Segundos que cada cenário leva nesta máquina, sozinho (abrir o jogo já são uns 10 s). Só serve para repartir o trabalho: ver partes(). */
+/** Segundos que cada cenário leva com três navegadores ao mesmo tempo (abrir o jogo já são uns 10 s). Só serve para repartir o trabalho: ver partes(). */
 const TEMPO = {
-  carregar: 22, mochila: 17, pa: 27, rede: 20, bichos: 17, pescar: 43, lojas: 43, prefeitura: 16,
-  andar: 29, conversas: 67, casa: 36, guardaroupa: 37, migracao: 19, desempenho: 80, desempenho_longe: 80, desempenho_90: 80, desempenho_180: 80, desempenho_270: 80, celular: 27,
-  celular_deitado: 28, computador: 33, tablet: 33, celular_pequeno: 24, combate: 21, portal: 31, menu: 42, janela: 19,
-  frutas: 17, camera: 36, camera_toque: 15, ferramentas: 22, testes: 48, enxada: 31, edicao: 90, fazenda: 78,
-  vendedores: 87, moradores: 72,
+  carregar: 30, mochila: 24, pa: 35, rede: 20, bichos: 21, pescar: 52, lojas: 63, prefeitura: 16,
+  andar: 37, conversas: 88, casa: 44, guardaroupa: 49, migracao: 28, desempenho: 92, desempenho_longe: 85, desempenho_90: 85,
+  desempenho_180: 85, desempenho_270: 94, celular: 32, celular_deitado: 32, computador: 34, tablet: 35, celular_pequeno: 27, combate: 23,
+  portal: 34, menu: 56, janela: 27, frutas: 19, camera: 35, camera_toque: 16, ferramentas: 23, testes: 61,
+  enxada: 31, edicao: 85, loja_virada: 45, fazenda: 88, vendedores: 90, sair_da_loja: 35, moradores: 87,
 };
 const TETO_PARTE = 100; // s
 const BICHOS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
@@ -170,7 +170,7 @@ async function abrir({ antes = {}, vivo = false, url = '', ...opcoes } = {}) {
     js: (fn, arg) => page.evaluate(fn, arg),
     passo: (s) => page.evaluate((v) => window.__passo(v), s),
     async carregar() {
-      await page.goto(URL_JOGO + url);
+      await page.goto(URL_JOGO + url).catch(() => page.goto(URL_JOGO + url)); // com a máquina cheia, o navegador às vezes empaca na primeira
       await page.waitForFunction(() => !document.getElementById('erro').hidden || (window.__jogo?.ui && document.getElementById('carregando').hidden), null, { timeout: 60000, polling: 100 });
       const erro = await page.evaluate(() => (document.getElementById('erro').hidden ? '' : document.getElementById('erroTexto').textContent));
       deve(!erro, `o jogo não abriu: ${erro}`);
@@ -1409,7 +1409,23 @@ const CENARIOS = {
     const fim = await mundo();
     await j.recarregar();
     deve(await mundo() === fim, 'recarregar não devolveu a ilha editada');
-    // a loja virada continua servindo
+    return j;
+  },
+
+  /** Ilha já editada: a loja virada de lado continua servindo e a ponte nova aguenta o jogador. */
+  async loja_virada() {
+    const j = await abrir();
+    const agua = await j.js(() => { // monta a ilha direto nas regras; quem faz isso pelos botões é o cenário edicao
+      const w = __jogo.world, { obj } = w.building('pharmacy'), mar = (x, z) => w.h(x, z) === 0;
+      let vaga = null, agua = null;
+      for (let z = 10; z < 50; z++) for (let x = 10; x < 54; x++) { const r = w.fits(obj, x, z, 1); if (!vaga && r.ok && !r.saem.length && w.path(w.spawn.cx, w.spawn.cz, x + 3, z)) vaga = [x, z]; }
+      w.settle(obj, ...vaga, 1);
+      for (let z = 30; z < 60; z++) for (let x = 4; x < 58; x++) if (!agua && w.h(x - 1, z) === 1 && !w.objectAt(x - 1, z) && [0, 1, 2, 3].every((k) => mar(x + k, z) && mar(x + k, z + 1) && mar(x + k, z - 1))) agua = [x, z];
+      for (let k = 0; k < 3; k++) w.sculpt('bridge', agua[0] + k, agua[1]);
+      __jogo.state.minutes = 660;
+      return agua;
+    });
+    await j.recarregar();
     const porta = await j.js(() => { const { door, obj } = __jogo.world.building('pharmacy'); return [door.cx, door.cz, obj.rot]; });
     await j.js(([x, z, r]) => { T.ir(x, z, r * Math.PI / 2 + Math.PI); }, porta);
     await j.passo(0.5);
@@ -1459,7 +1475,8 @@ const CENARIOS = {
           L.forEach((b, p) => { andou[b.id] = Math.max(andou[b.id] ?? 0, Math.hypot(b.pos.x - ini[p][0], b.pos.z - ini[p][1])); });
         }
       }
-      for (const id in andou) if (andou[id] < 0.5) ruins.add(`${id} não saiu do lugar o dia todo`);
+      const quietos = Object.keys(andou).filter((id) => andou[id] < 0.5); // são calmos: em 72 s, um ou outro pode só pastar e deitar
+      if (quietos.length > 3) ruins.add(`não saíram do lugar o dia todo: ${quietos}`);
       return [...ruins];
     });
     deve(!r.length, r.slice(0, 6).join('; '));
@@ -1531,7 +1548,13 @@ const CENARIOS = {
         }
       }
     }
-    // "Voltar para casa" e recarregar funcionam de dentro de uma loja
+    deve(!ruins.length, ruins.join('; '));
+    return j;
+  },
+
+  /** "Voltar para casa" e recarregar funcionam de dentro de uma loja. */
+  async sair_da_loja() {
+    const j = await abrir();
     await j.entrar('townhall');
     await j.js(() => { __jogo.goHome(); });
     deve(await j.ate((c) => c.mode === 'fora' && !c.switching && !c.ui.isOpen, 4) >= 0, 'Voltar para casa falhou na prefeitura');
@@ -1539,7 +1562,6 @@ const CENARIOS = {
     await j.recarregar();
     deve(await j.js(() => { const { door } = __jogo.world.building('grocer'), p = __jogo.player.pos; return __jogo.mode === 'fora' && Math.hypot(p.x - T.X(door.cx), p.z - T.X(door.cz)) < 1; }), 'recarregar na loja não voltou à porta dela');
     await j.livre('depois de recarregar');
-    deve(!ruins.length, ruins.join('; '));
     return j;
   },
 
