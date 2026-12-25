@@ -19,3 +19,9 @@ Situação: **nova**, **aceita**, **recusada** (com o motivo) ou **feita** (com 
 | 12 | **Prefeitura em duas etapas:** primeiro um conserto pequeno, que já libera o terreninho; a reforma completa fica para quando houver vila | média | nova (extra) | 2 (2026-12-25) |
 
 **Rodada 2, ideias 1 a 5 no rumo novo (vila construída aos poucos):** a 1 cresce de valor (as cartas começam quando o Zeca chega e seguram o jogo depois da vila pronta); a 2 fica mais fácil (o rascunho dá casa a cada morador que passeia); a 3 cabe dentro dos pedidos (escolher a cor do telhado ou das flores); a 4 vem depois do celeiro; a 5 serve melhor como festa única de "vila completa".
+
+## Pareceres
+
+- **Tecnologia do jogo (2026-12-25):** ficar no navegador, com Three.js e JavaScript. É o caminho em que o time constrói, testa e fotografa sozinho e o criador só abre um link; trocar agora seria refazer quase todo o código no meio da história nova.
+- **Antes de qualquer troca:** comprimir os modelos (no ensaio, de 22,4 MB para 6,1 MB, sem conferir a imagem), medir em celular de verdade e guardar a ilha em arquivo. Para loja, embrulhar o mesmo jogo (Electron no computador, Capacitor no celular).
+- **Sinal para mudar:** se, já otimizado, travar num celular simples de verdade, ou se um console virar meta, fazer um ensaio pequeno em Godot antes de decidir. Unity é a segunda opção.
