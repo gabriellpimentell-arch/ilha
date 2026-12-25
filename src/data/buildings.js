@@ -16,6 +16,7 @@ export const BUILDINGS = {
   cottage_c: { w: 4, d: 4, porta: 1, nome: 'Casa de vizinho', acao: 'bater' },
   portal: { w: 3, d: 2, porta: 1, nome: 'Portal', acao: 'portal' }, // leva ao Deserto Dourado (deserto.js)
   fountain: { w: 3, d: 3, porta: 1, nome: 'Chafariz', acao: null },
+  porto: { w: 3, d: 2, porta: 1, nome: 'Porto', acao: 'porto' }, // 1.0: as costas dão para a água; o píer (pierOf) nasce quando fica pronto
   celeiro: { w: 4, d: 3, porta: 1, nome: 'Celeiro', acao: null }, // 0.9, na fazendinha
 };
 export const isBuilding = (type) => Object.hasOwn(BUILDINGS, type);
@@ -50,6 +51,18 @@ export function lotOf(o) {
 export function stripOf(o) {
   const { d, porta, acao } = BUILDINGS[o.type];
   return acao ? [-1, 0, 1].map((i) => cellAt(o, porta + i, d)) : [];
+}
+/** Células do píer de um porto, da terra para o mar: atrás dele, na coluna do meio. */
+export const PIER = 5;
+export const pierOf = (o) => (o.type === 'porto' ? Array.from({ length: PIER }, (_, i) => cellAt(o, 1, -1 - i)) : []);
+/**
+ * Canto noroeste do lote para quem está de frente para a célula (cx,cz), olhando para [dx,dz] (um dos 4 lados):
+ * o terreno começa ali e segue para longe do jogador, centrado nele. Se a porta der para o jogador, sobra a calçada.
+ */
+export function lotAhead(type, [cx, cz], [dx, dz], rot = 0) {
+  const o = { type, rot }, { w, d } = footprint(o), [fx, fz] = frontOf(o), gap = fx === -dx && fz === -dz ? 1 : 0;
+  if (dx) return { cx: dx > 0 ? cx + gap : cx - gap - w + 1, cz: cz - (d >> 1) };
+  return { cx: cx - (w >> 1), cz: dz > 0 ? cz + gap : cz - gap - d + 1 };
 }
 /** Ângulo em Y (rad) de qualquer objeto. */
 export const yawOf = ({ rot = 0 }) => rot * Math.PI / 2;

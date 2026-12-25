@@ -1,7 +1,7 @@
 // Mundo da ilha: alturas, pisos, objetos e as regras do terreno.
 // Lógica pura, sem THREE nem DOM (roda também nos testes em Node).
 import { ARADA, N, KINDS, LEVEL_H, PONTE, cellX, cellZ, toCell, idx, inMap, isTillable } from './core.js';
-import { BUILDINGS, cellAt, doorOf, footprint, isBuilding, lotOf, stripOf } from './data/buildings.js';
+import { BUILDINGS, cellAt, doorOf, footprint, isBuilding, lotOf, pierOf, stripOf } from './data/buildings.js';
 import { isObra, obraCells } from './data/vila.js';
 
 export const MAX_LEVEL = 3;
@@ -21,9 +21,9 @@ export const LETTERS = {
 
 const BLOCKING = new Set([...Object.keys(BUILDINGS), 'tree', 'sapling', 'rock', 'sellbox', 'mailbox', 'lamp',
   'fence', 'bench', 'bush', 'palm', 'pine', 'flowerpot', 'sign', 'fence_white', 'parasol', 'barrel', 'crate', 'vila_canteiro', 'vila_estatua',
-  'placa_ilha', 'cocho', 'feno']); // 0.9: a placa que abre o modo edição, e a fazendinha
+  'placa_ilha', 'cocho', 'feno', 'bancada']); // 0.9: a placa que abre o modo edição, e a fazendinha; 1.0: a bancada
 const TYPES = new Set([...BLOCKING, 'sprout', 'shell', 'flower_red', 'flower_yellow', 'flower_blue',
-  'flower_pink', 'flower_white', 'flower_purple', 'vila_varal', 'porteira']);
+  'flower_pink', 'flower_white', 'flower_purple', 'vila_varal', 'porteira', 'galho', 'pedrinha']);
 
 /** Plantas sem fruta que também nascem de muda (0.9). */
 export const WILD = new Set(['pine', 'palm', 'bush']);
@@ -32,6 +32,7 @@ export const WILD = new Set(['pine', 'palm', 'bush']);
 export const FRUTAS = ['orange', 'pear', 'cherry', 'peach', 'banana'];
 
 const isInt = Number.isInteger;
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 const okKinds = (t) => {
   for (let i = 0; i < t.length; i++) if (!(parseInt(t[i], 36) < KINDS.length)) return false;
@@ -44,7 +45,7 @@ export function validWorld(w) {
     && typeof w.heights === 'string' && w.heights.length === N * N && /^[0-3]+$/.test(w.heights)
     && typeof w.kinds === 'string' && w.kinds.length === N * N && okKinds(w.kinds)
     && Array.isArray(w.objects)
-    && w.objects.some((o) => o?.type === 'house' && buildingFits(o));
+    && w.objects.some((o) => (o?.type === 'house' || o?.type === 'townhall') && buildingFits(o)); // na história, a casa vem depois da prefeitura
 }
 
 const quarter = (rot) => (isInt(rot) ? ((rot % 4) + 4) % 4 : 0);
@@ -162,6 +163,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
       data.stage = data.stage === 0 ? 0 : 1;
     } else if (WILD.has(data.type) && (data.stage === 0 || data.stage === 1)) { /* muda plantada pelo jogador: 0 broto, 1 mudinha, sem o campo = adulta */
     } else delete data.stage;
+    if (!isObj(data.obra) || !isBuilding(data.type)) delete data.obra; // obra = { item: quantos já entregues }: terreno à espera de material
     if (!isInt(data.id) || data.id < 1 || byId.has(data.id)) data.id = nextId;
     nextId = Math.max(nextId, data.id + 1);
 
@@ -202,8 +204,13 @@ export function createWorld(map, saved, events = { emit() {} }) {
       if (objects.filter((o) => o.type === place.type).length >= obras.filter((o) => o.type === place.type).length) continue;
       for (const [x, z] of obraCells(place)) reserved[idx(x, z)] ||= 2;
     }
-    const { obj, door } = building('house');
-    Object.assign(house, { cx: obj.cx, cz: obj.cz, rot: obj.rot, ...footprint(obj), door });
+    const home = building('house');
+    if (home) Object.assign(house, { existe: !home.obj.obra, cx: home.obj.cx, cz: home.obj.cz, rot: home.obj.rot, ...footprint(home.obj), door: home.door });
+    else Object.assign(house, { existe: false, cx: spawn.cx, cz: spawn.cz, rot: 0, w: 0, d: 0, door: { cx: spawn.cx, cz: spawn.cz } }); // ainda sem casa (história)
+    for (const [name, { type, dono }] of Object.entries(map.moradas ?? {})) { // história: o ponto nasce ao lado da porta, onde o jogador puser a construção
+      const b = buildings.find(({ obj }) => obj.type === type && (!dono || obj.dono === dono)) ?? building('townhall');
+      if (b && points[name]) [points[name].cx, points[name].cz] = cellAt(b.obj, b.def.porta + 1, b.def.d);
+    }
     for (const [p, link] of links) {
       const b = building(link.type, link.n);
       if (!b) continue;
@@ -344,7 +351,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
     const lot = big ? lotOf(to) : isObra(obj.type) ? obraCells(to) : [[cx, cz]];
     for (const [x, z] of lot) {
       if (!inner(x, z)) return bad('Fica fora da ilha.');
-      if (h(x, z) === 0) return bad('Na água não dá.');
+      if (h(x, z) === 0) return bad(big ? 'Falta terra aqui. Aumente a ilha com a pá!' : 'Na água não dá.');
       if (isBridge(x, z)) return bad('Tem uma ponte aqui.');
       const o = objectAt(x, z);
       if (o && o.id !== obj.id) {
@@ -364,7 +371,48 @@ export function createWorld(map, saved, events = { emit() {} }) {
       const other = buildings.find((b) => b.obj.id !== obj.id && stripOf(b.obj).some(([a, c]) => a === x && c === z));
       if (other && Math.abs(baseOf(to) - h(other.obj.cx, other.obj.cz)) > 1) return bad(`Fecharia a porta: ${other.def.nome}.`);
     }
+    // Porto: atrás dele tem de haver água para o píer e o barquinho.
+    if (pierOf(to).slice(0, 3).some(([x, z]) => !inner(x, z) || (h(x, z) > 0 && !(isBridge(x, z) && pierOf(obj).some(([a, c]) => a === x && c === z))))) return bad('O porto fica de costas para o mar.');
     return { ok: true, reason: '', saem: [...saem] };
+  }
+
+  /** Píer do porto pronto: `on` estende as tábuas sobre a água (até a primeira terra); senão, recolhe. */
+  function pier(o, on) {
+    const cells = [];
+    for (const [x, z] of pierOf(o)) {
+      if (!inner(x, z) || (on ? h(x, z) > 0 : !isBridge(x, z))) break;
+      heights[idx(x, z)] = on ? 1 : 0;
+      kinds[idx(x, z)] = on ? PONTE : SAND;
+      cells.push([x, z]);
+    }
+    batch(on ? 'bridge' : 'unbridge', cells);
+  }
+  /** Célula livre mais próxima de (cx,cz), a pelo menos `longe` m: [cx, cz] ou null. */
+  function vaga(cx, cz, longe = 0) {
+    let best = null, dist = Infinity;
+    for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) {
+      const d = Math.hypot(x - cx, z - cz);
+      if (d >= longe && d < dist && canPlace(x, z) && Math.abs(h(x, z) - h(cx, cz)) <= 1) { best = [x, z]; dist = d; }
+    }
+    return best;
+  }
+  /** Terminou a obra: o terreno vira a construção de verdade. */
+  function finish(id) {
+    const o = byId.get(id);
+    if (!o?.obra) return false;
+    delete o.obra;
+    pier(o, true);
+    refresh();
+    events.emit('object:change', { obj: o });
+    return true;
+  }
+  /** Desfaz um terreno em obra (só enquanto é terreno). Devolve o objeto, ou null. */
+  function unplot(id) {
+    const o = byId.get(id);
+    if (!o?.obra) return null;
+    take(o);
+    refresh();
+    return o;
   }
 
   /**
@@ -377,10 +425,12 @@ export function createWorld(map, saved, events = { emit() {} }) {
     for (const o of r.saem) take(o);
     const mine = byId.get(obj.id) === obj, from = mine ? { cx: obj.cx, cz: obj.cz, rot: obj.rot } : null;
     if (mine) for (const k of cellsOf(obj)) grid[k] = null;
+    if (mine && !obj.obra) pier(obj, false);
     Object.assign(obj, { cx, cz, rot: quarter(rot) });
     if (isBuilding(obj.type)) level(obj);
     if (mine) for (const k of cellsOf(obj)) grid[k] = obj;
     else insert(obj);
+    if (!obj.obra) pier(obj, true);
     refresh();
     events.emit(mine ? 'object:change' : 'object:add', { obj });
     events.emit('object:move', { obj, from }); // from: null se veio da bandeja
@@ -516,8 +566,8 @@ export function createWorld(map, saved, events = { emit() {} }) {
 
   const list = usesSave ? saved.objects : map.objects;
   const homeData = list.find((o) => o?.type === 'house' && buildingFits(o));
-  if (!homeData) throw new Error('O mapa precisa de uma casa.');
-  insert({ ...homeData });
+  if (!homeData && !list.some((o) => o?.type === 'townhall')) throw new Error('O mapa precisa de uma casa ou da prefeitura.');
+  if (homeData) insert({ ...homeData });
   // Construções primeiro (têm prioridade no espaço); depois o resto, menos o que ficou na água ou sobreposto.
   const isOther = (o) => o && o !== homeData && o.type !== 'house';
   for (const o of list) if (isOther(o) && isBuilding(o.type)) insert({ ...o });
@@ -528,7 +578,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
   return {
     heights, kinds, objects, house, buildings, building, spawn, points,
     /** Modo edição. */
-    fits, settle, lift, sculpt, load, isBridge,
+    fits, settle, lift, sculpt, load, isBridge, finish, unplot, vaga,
     h, kind, topY, groundY, objectAt, blocked, canStep, canEdit, edit, canPlace,
     add, remove, change, find, path, serialize, restore, erect,
   };

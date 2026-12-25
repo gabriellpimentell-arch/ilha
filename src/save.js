@@ -5,7 +5,9 @@ import { N, KINDS, cellX, cellZ, idx, inMap, isGrass, toCell } from './core.js';
 import { ITEMS, START } from './data/items.js';
 import { doorOf, isBuilding, lotOf, stripOf } from './data/buildings.js';
 import { MAP, MUDOU_V5, OFFSET_V2, OLD_OFFSET, OLD_ROWS, PLACA, V2_AGORA, V2_ROWS, V3_OBJECTS, V4_OBJECTS, V4_SAIU, V5_OBJECTS } from './data/map.js';
+import { mapaDe } from './data/ilhota.js';
 import { MELHORIAS } from './data/vila.js';
+import { novaHistoria, validHistoria } from './historia.js';
 import { seedOf } from './systems.js';
 import { novoTempo, validTempo } from './tempo.js';
 import { LETTERS, WILD, createWorld, validWorld } from './world.js';
@@ -13,7 +15,8 @@ import { DEFAULT_LOOK, validLook } from './outfit.js';
 
 export const SAVE_VERSION = 3; // mude junto com o formato do state
 const KEY = `ilha-prototipo-v${SAVE_VERSION}`, KEY_V2 = 'ilha-prototipo-v2', KEY_V1 = 'ilha-prototipo-v1';
-const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod', 'hoe'];
+const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod', 'hoe', 'axe', 'pick'];
+const GUARDADA = 'ilha-prototipo-vila-guardada'; // cópia da vila pronta (até a 0.9) quando o jogador começa a história
 const SHOVEL = ['raise', 'lower', 'floor'];
 const WAIT = 1000;      // salva 1 s depois da última mudança...
 const MAX_WAIT = 5000;  // ...mas nunca espera mais que isto
@@ -36,6 +39,7 @@ export function newState() {
     tool: 'hand', shovel: 'raise', floor: 2, hold: null, friendship: {}, talkedDay: {}, goals: {}, stats: {},
     room: {}, album: {}, prizes: {}, buff: {}, visto: seen(START.inv), deserto: { visitas: 0, vencidos: 0, guardiao: 0, bau: 0 }, vila: {},
     tempo: novoTempo(), mapa: MAP.versao, bandeja: [], // bandeja: objetos fora do lugar no modo edição (editor.js)
+    historia: novaHistoria(), tem: {}, // tem: ferramentas já feitas { axe: true }; na vila pronta, todas
     world: null, pos: null, muted: false, look: { ...DEFAULT_LOOK },
   };
 }
@@ -59,7 +63,9 @@ export function validState(raw) {
   s.day = Math.trunc(num(raw.day, 1, 1e6, 1));
   s.coins = Math.trunc(num(raw.coins, 0, 1e9, s.coins));
   s.inv = numbers(raw.inv, 0, 9999, isItem);
-  s.tool = TOOLS.includes(raw.tool) ? raw.tool : 'hand';
+  s.historia = validHistoria(raw.historia); // null: save até a 0.9, com a vila já pronta
+  s.tem = Object.fromEntries(TOOLS.filter((t) => t !== 'hand' && (!s.historia || raw.tem?.[t] === true)).map((t) => [t, true]));
+  s.tool = TOOLS.includes(raw.tool) && (raw.tool === 'hand' || s.tem[raw.tool]) ? raw.tool : 'hand';
   s.shovel = SHOVEL.includes(raw.shovel) ? raw.shovel : 'raise';
   s.floor = KINDS[raw.floor] ? raw.floor : 2;
   s.hold = isItem(raw.hold) && s.inv[raw.hold] > 0 ? raw.hold : null;
@@ -136,6 +142,14 @@ function nearest(w, o, cx, cz, at = -1) {
 
 /** Põe no mundo de `s` o que o mapa ganhou depois dele, as melhorias da vila já feitas (`s.vila`) e o que sobrou na bandeja. */
 function complete(s) {
+  if (s.historia) { // a ilha é o que o jogador fez dela: só volta ao chão o que estava na bandeja
+    if (!s.bandeja.length) return;
+    const w = createWorld(mapaDe(s), s.world);
+    for (const { cx, cz, id, ...o } of s.bandeja) nearest(w, o, w.house.door.cx, w.house.door.cz, cellOf(s.pos));
+    s.bandeja = [];
+    s.world = w.serialize();
+    return;
+  }
   const w = createWorld(MAP, s.world), back = giveBack(s.inv);
   const at = cellOf(s.pos), inLot = (o) => lotOf(o).some(([x, z]) => idx(x, z) === at);
   const fresh = s.mapa < 5;
@@ -325,7 +339,7 @@ export function clearSave(store = storage()) {
 
 const CHANGES = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy',
   'talk', 'water', 'plant', 'enter', 'exit', 'day', 'hour', 'goal', 'sleep', 'friend', 'look',
-  'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'mob', 'vila', 'object:move', 'estacao', 'clima'];
+  'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'mob', 'vila', 'object:move', 'estacao', 'clima', 'historia', 'chegada', 'obra', 'fazer'];
 
 /** Salvamento automático. `getPos()` devolve a posição do jogador do lado de fora. */
 export function createSave(ctx, getPos, store = storage()) {
@@ -366,6 +380,13 @@ export function createSave(ctx, getPos, store = storage()) {
     /** Para de salvar (usado quando o jogo quebra, para não gravar estado ruim). */
     stop() { off = true; clearTimeout(timer); },
     /** Apaga tudo; quem chama recarrega a página. */
-    reset() { off = true; clearTimeout(timer); clearSave(store); },
+    reset() {
+      off = true;
+      clearTimeout(timer);
+      try { // a vila pronta de antes da história não se perde: fica guardada
+        if (!ctx.state.historia) store?.setItem(GUARDADA, JSON.stringify({ ...ctx.state, v: SAVE_VERSION, pos: getPos(), world: ctx.world.serialize() }));
+      } catch (e) { console.warn('Não deu para guardar a vila:', e); }
+      clearSave(store);
+    },
   };
 }
