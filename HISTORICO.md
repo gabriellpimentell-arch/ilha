@@ -187,4 +187,5 @@ Feita por um time de 30 chefes, trocado depois da versão pelos 17 agentes de `d
 - **No jogo** (`src/device.js`): dentro do aplicativo de Android o controle é sempre de toque, e o botão voltar, que chega como Esc, não troca para teclado.
 - **Aprendido:** há Android que diz ter mouse; não dá para confiar só em `pointer: coarse`. O aviso de tela cheia do Android pega o primeiro toque em voltar. O emulador com `swiftshader_indirect` trava e morre uns 70 s depois de o jogo abrir; com `swangle_indirect`, não.
 - **Revisão da casca antes de publicar o APK:** cópia da ilha ao sair (fechar pelos Recentes perdia até 1 minuto); se a página cair duas vezes seguidas, para e avisa; aviso para WebView antigo, aparelho sem WebGL2 e falta de espaço; download conferido também depois de gravado.
-- **Pendente:** testar num celular e num PC de verdade. Os aplicativos não têm certificado de loja: o Windows e o Android avisam na instalação.
+- **Decisão do criador:** o APK fica parado; só o de PC foi publicado. Como retomar: `docs/aplicativos.md`.
+- **Pendente:** testar num PC de verdade. O aplicativo não tem certificado: o Windows avisa na instalação.

@@ -2,6 +2,8 @@
 
 Pedido do criador (25/12/2026): abrir o jogo por um aplicativo no PC e no celular, sempre com o que está no GitHub, sem reinstalar.
 
+**Android: parado a pedido do criador (25/12/2026).** Só o PC está publicado. O código fica em `app/android/`, com o APK assinado em `pronto/`; o fluxo só roda à mão e não publica. Ao retomar: falta o teste completo passar com esse APK (a última falha era do teste, já corrigida mas não conferida) e experimentar num celular de verdade; depois, devolver o APK a `app/baixar.md` e à publicação.
+
 **Como funciona:** o aplicativo é só uma casca. Ao abrir, ele lê `versao.json` na [página de downloads](https://github.com/gabriellpimentell-arch/ilha/releases/tag/app); se o jogo mudou, baixa (uns 12 MB), confere e abre. Sem internet, com erro ou com download estragado, abre o último que já tinha.
 
 **O que faz a atualização chegar:** entrar na `main`. O fluxo **Jogo** (`.github/workflows/jogo.yml`) monta, testa e publica em poucos minutos. Se um teste falhar, nada é publicado. Outros ramos só testam.
@@ -24,7 +26,7 @@ Pedido do criador (25/12/2026): abrir o jogo por um aplicativo no PC e no celula
 - Cada aparelho tem a sua ilha. Levar de um para outro depende do botão de guardar em arquivo (prompt, parte 05, A2). A casca do Android já está pronta para ele: guardar é `window.Casca?.guarda(nome, texto)` (responde no evento `casca:guardou`), porque ali o download comum não funciona; abrir é um `<input type="file">` normal.
 
 ## Gerar outro APK
-O APK pronto e assinado fica em `app/android/pronto/`; o fluxo **Aplicativo de Android** só o copia para a página de downloads. Para trocar:
+O APK pronto e assinado fica em `app/android/pronto/`; hoje nada o publica. Para trocar:
 1. Aumente `versionCode` e `versionName` em `app/android/app/build.gradle`.
 2. Peça ao criador a chave `ilha.keystore` e a senha. **Ela nunca entra no repositório.** Sem ela, o Android recusa instalar por cima, e a pessoa teria de desinstalar e perder a ilha.
 3. `cd app/android && ILHA_CHAVE=/caminho/ilha.keystore ILHA_SENHA=... ./gradlew assembleRelease`, e copie `app/build/outputs/apk/release/app-release.apk` para `app/android/pronto/Ilha-Android.apk`.

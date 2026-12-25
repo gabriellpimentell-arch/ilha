@@ -3,7 +3,7 @@
 Jogo calmo de vida numa ilha, em 3D, direto no navegador: plantar, pescar, conversar com os vizinhos, mudar a terra e cuidar da vila. Versão 0.9.
 
 ## Jogar
-**Aplicativo de PC e de Android:** [página de downloads](https://github.com/gabriellpimentell-arch/ilha/releases/tag/app). Instala uma vez; depois, toda vez que abre, ele busca sozinho o jogo mais novo da `main`. Detalhes em `docs/aplicativos.md`.
+**Aplicativo de PC (Windows):** [página de downloads](https://github.com/gabriellpimentell-arch/ilha/releases/tag/app). Instala uma vez; depois, toda vez que abre, ele busca sozinho o jogo mais novo da `main`. Detalhes em `docs/aplicativos.md`.
 
 **No navegador:** baixe `dist/index.html` e abra no navegador. É um arquivo só. A ilha fica salva no navegador de cada aparelho.
 

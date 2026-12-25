@@ -1,13 +1,10 @@
-# Aplicativo de Android: monta a casca e testa num celular emulado. Na main, põe na página de downloads o APK já
-# assinado que está em app/android/pronto (a chave não fica no GitHub: ver docs/aplicativos.md).
+# PARADO a pedido do criador (25/12/2026): só roda à mão (Run workflow) e não publica nada. Ver docs/aplicativos.md.
+# Monta a casca de Android e testa num celular emulado.
 name: Aplicativo de Android
 on:
-  push:
-    branches: [main, 'claude/**']
-    paths: ['app/android/**', 'app/comum/**', 'tests/app-android.cjs', 'tests/github-falso.cjs', '.github/workflows/app-android.yml']
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -46,6 +43,3 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: android-fotos, path: fotos, if-no-files-found: ignore }
-      - if: github.ref == 'refs/heads/main'
-        run: bash tools/solta.sh app/android/pronto/Ilha-Android.apk
-        env: { GH_TOKEN: '${{ github.token }}' }

@@ -114,7 +114,7 @@ Quem tem a vila de hoje e quer começar a história **não pode perdê-la**.
 ## 4. C. Tecnologia decidida
 **Continua no navegador**, com as mesmas ferramentas de hoje. Motivos do parecer: a equipe constrói, testa e fotografa sozinha; o criador só abre o jogo; trocar agora seria refazer quase todo o código no meio da história.
 
-- **Aplicativos de PC e Android [criador, 25/12/2026]:** o mesmo jogo embrulhado, instalado por fora das lojas, que busca sozinho a versão nova no GitHub. Ver `docs/aplicativos.md`. **Loja, só na hora de vender.**
+- **Aplicativos de PC e Android [criador, 25/12/2026]:** o mesmo jogo embrulhado, instalado por fora das lojas, que busca sozinho a versão nova no GitHub. Ver `docs/aplicativos.md`. **O de Android está parado, a pedido dele, até ele retomar.** **Loja, só na hora de vender.**
 - **Sinais para reabrir a conversa:**
   1. Já com os modelos comprimidos, o jogo travar num celular simples **de verdade**.
   2. Um console virar meta.

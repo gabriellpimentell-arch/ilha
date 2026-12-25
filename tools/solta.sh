@@ -6,8 +6,9 @@ set -euo pipefail
 export GH_REPO="$GITHUB_REPOSITORY"
 
 ve() { gh release view app >/dev/null 2>&1; }
-ve || gh release create app --title 'Ilha: baixar para PC e Android' --notes-file app/baixar.md || ve # outro trabalho pode ter criado agora
-gh release edit app --notes-file app/baixar.md >/dev/null
+titulo='Ilha: baixar para PC'
+ve || gh release create app --title "$titulo" --notes-file app/baixar.md || ve # outro trabalho pode ter criado agora
+gh release edit app --title "$titulo" --notes-file app/baixar.md >/dev/null
 
 if [ "$1" != jogo ]; then
   gh release upload app "$1" --clobber
