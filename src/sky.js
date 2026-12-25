@@ -80,7 +80,7 @@ export function createSky(ctx) {
   function moveClouds(dt, nuvens) {
     drift += dt * 0.35 / CLOUD_D;
     const { position: at } = ctx.camera, giro = ctx.cam?.yaw ?? 0;
-    clouds.visible = !ctx.editor?.ativo; // vista do alto: ficariam na frente da ilha
+    clouds.visible = !(ctx.cam?.emEdicao > 0.3 || ctx.editor?.ativo); // vista do alto: ficariam na frente da ilha
     if (!clouds.visible) return;
     for (let c = 0, i = 0; c < CLOUDS; c++) {
       const lugar = (c + hash(c, 1, 5) * 0.7) * ARCO / CLOUDS - drift * (0.7 + hash(c, 2, 5) * 0.6) - giro;

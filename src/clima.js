@@ -145,7 +145,7 @@ export function createClima(ctx) {
       // a troca entre chuva e neve espera o que cai rarear
       if (tempo.cai < 0.05 || tempoUniforms.uNeve.value > 0.5 !== floco > 0.5) floco = tempo.neve ? 1 : 0;
       const cai = tempo.cai > 0.01 ? Math.round(CAI * (0.35 + 0.65 * q) * (0.4 + 0.6 * tempo.cai)) : 0;
-      mesh.visible = (voa || cai > 0) && !ctx.editor?.ativo;
+      mesh.visible = (voa || cai > 0) && !(ctx.cam?.emEdicao > 0.3 || ctx.editor?.ativo);
       if (!mesh.visible) return;
       geo.instanceCount = cai ? VOA + cai : VOA;
       uniforms.uTempo.value += dt;
