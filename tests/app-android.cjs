@@ -6,6 +6,7 @@ const { _android } = require('playwright');
 const { criaGithub, jogoFalso } = require('./github-falso.cjs');
 
 const APK = path.join(__dirname, '../app/android/app/build/outputs/apk/debug/app-debug.apk');
+const PRONTO = path.join(__dirname, '../app/android/pronto/Ilha-Android.apk');
 const PKG = 'ilha.jogo.teste';
 const [fotos] = process.argv.slice(2);
 const deve = (cond, msg) => { if (!cond) throw new Error(msg); console.log('  ok:', msg); };
@@ -104,6 +105,14 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   deve(await p.evaluate(() => document.body.classList.contains('toque')), 'os controles de toque continuam');
   await sh('input keyevent KEYCODE_BACK');
   deve(await ate(async () => !(await frente())), 'no menu inicial, o botão voltar sai do jogo');
+
+  console.log('O APK assinado, com o GitHub de verdade');
+  await sh(`am force-stop ${PKG}`);
+  await d.installApk(PRONTO);
+  await sh('am start -n ilha.jogo/ilha.jogo.Jogo');
+  await dorme(60000);
+  await foto('3-assinado'); // conferir no olho: nele não dá para espiar a página
+  deve(await sh('pidof ilha.jogo'), 'instala e fica aberto');
 
   await d.close();
   console.log('PASSOU');
