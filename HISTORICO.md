@@ -189,3 +189,6 @@ Feita por um time de 30 chefes, trocado depois da versão pelos 17 agentes de `d
 - **Revisão da casca antes de publicar o APK:** cópia da ilha ao sair (fechar pelos Recentes perdia até 1 minuto); se a página cair duas vezes seguidas, para e avisa; aviso para WebView antigo, aparelho sem WebGL2 e falta de espaço; download conferido também depois de gravado.
 - **Decisão do criador:** o APK fica parado; só o de PC foi publicado. Como retomar: `docs/aplicativos.md`.
 - **Pendente:** testar num PC de verdade. O aplicativo não tem certificado: o Windows avisa na instalação.
+
+## Equipe com 21 agentes (2026-12-25)
+**Pedido do criador:** uma equipe de construção para todas as áreas. O projeto já tinha 17 agentes; ele escolheu completar em vez de recomeçar. Entraram Testes, Telas e Menus, Som e Música, Aplicativo de PC e Publicação, com partes que eram todas do Técnico, agora Engenheiro-chefe. No jogo, nada mudou.

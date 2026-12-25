@@ -1,6 +1,6 @@
 # Equipe da Ilha
 
-17 agentes, com as fichas em `.claude/agents/`. Nenhum outro agente trabalha no jogo. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
+21 agentes, com as fichas em `.claude/agents/`. Nenhum outro agente trabalha no jogo. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
 
 | Nº | Agente | Cuida de |
 | --- | --- | --- |
@@ -14,26 +14,30 @@
 | 8 | Progressão | objetivos, missões, prêmios |
 | 9 | Economia | preços, lojas, quanto rende |
 | 10 | Level / Mundo | mapa, lugares, edição da ilha |
-| 11 | Técnico / Programador | código, interface, menu, som, salvar, **testes** |
+| 11 | Engenheiro-chefe (Técnico) | código principal, desempenho, salvar, juntar tudo |
 | 12 | Movimento e Animação | controles, câmera, animações |
 | 13 | Objetos | objetos, barracas, pontes, cercas, ícones |
 | 14 | Pesquisa | referências, com fontes |
 | 15 | Agrimensor | medidas, posição e acesso |
 | 16 | Crítico e Ideias | opinião e sugestões, direto ao criador |
 | 17 | Guardião do Prompt | `docs/prompt/PROMPT.md` |
+| 18 | Testes | jogar cada versão, achar erros, `tests/` |
+| 19 | Telas e Menus | botões, janelas, menu, opções |
+| 20 | Som e Música | músicas, efeitos, vozes, volumes |
+| 21 | Aplicativo de PC e Publicação | instalador, atualização pelo GitHub, página de downloads |
 
-As fichas 1 a 15 vieram do criador (projeto Estesia) e foram adaptadas para a Ilha.
+As fichas 1 a 15 vieram do criador (projeto Estesia) e foram adaptadas para a Ilha. As 18 a 21 dividem o que antes era tudo do Técnico (pedido do criador, 25/12/2026).
 
 ## Caminho de uma ideia
 1. O criador dá a ideia e o Crítico opina.
 2. **O criador confirma.** O agente de Prompt detalha no prompt.
 3. O criador manda começar. O Diretor divide, e todos seguem o prompt.
-4. O Técnico testa, o Diretor confere com fotos do jogo e o agente de Prompt atualiza.
+4. O Engenheiro-chefe junta, o de Testes testa, o Diretor confere com fotos do jogo e o agente de Prompt atualiza.
 
 ## Regras
 - Use só quem o pedido precisa. Dois agentes nunca mexem no mesmo arquivo ao mesmo tempo.
 - Cada um fica na sua área; problema na área de outro vai no relatório.
-- Nada está pronto sem teste. Sem teste, escreva "não testado".
+- Nada está pronto sem teste. Sem teste, escreva "não testado". Quem cria uma regra pode escrever o teste dela em `tests/`, se a tarefa entregar o arquivo; o dono é o de Testes.
 - Pergunte ao criador só quando a decisão muda a ideia do jogo, custa dinheiro ou é difícil de desfazer.
 - Português simples. Arte, nomes e textos originais.
 - **Relatório:** o que fiz, arquivos, como conferi, o que falta, o que outra área precisa saber.

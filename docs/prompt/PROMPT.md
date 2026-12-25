@@ -58,7 +58,7 @@ Uma ilha pequena, calma e bonita, que é sua: você planta, pesca, conversa com 
 - Texto do jogo é curto, com humor leve, e não supõe menino ou menina.
 
 ## 0.4. A equipe
-São 17 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
+São 21 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
 
 | Nº | Agente | Cuida de |
 | --- | --- | --- |
@@ -72,19 +72,23 @@ São 17 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor
 | 8 | Progressão | Objetivos, missões, prêmios |
 | 9 | Economia | Preços, lojas, quanto rende |
 | 10 | Level / Mundo | Mapa, lugares, edição da ilha |
-| 11 | Técnico / Programador | Código, interface, menu, som, salvar, testes |
+| 11 | Engenheiro-chefe (Técnico) | Código principal, desempenho, salvar, juntar tudo |
 | 12 | Movimento e Animação | Controles, câmera, animações |
 | 13 | Objetos | Objetos, barracas, pontes, cercas, ícones |
 | 14 | Pesquisa | Referências, com fontes |
 | 15 | Agrimensor | Medidas, posição e acesso |
 | 16 | Crítico e Ideias | Opinião e sugestões, direto ao criador |
 | 17 | Guardião do Prompt | Este documento |
+| 18 | Testes | Jogar cada versão, achar erros, `tests/` |
+| 19 | Telas e Menus | Botões, janelas, menu, opções |
+| 20 | Som e Música | Músicas, efeitos, vozes, volumes |
+| 21 | Aplicativo de PC e Publicação | Instalador, atualização pelo GitHub, página de downloads |
 
 ## 0.5. Jeito de trabalhar
 1. O criador dá a ideia e o Crítico opina.
 2. **O criador confirma.** Só mensagem dele é confirmação. O agente de Prompt detalha na parte 2.
 3. **O criador manda começar.** O Diretor divide, só com quem o pedido precisa. Todos seguem este prompt.
-4. O Técnico testa, o Diretor confere com fotos do jogo e o agente de Prompt passa o item para a parte 1, como ficou de verdade.
+4. O Engenheiro-chefe junta, o de Testes testa, o Diretor confere com fotos do jogo e o agente de Prompt passa o item para a parte 1, como ficou de verdade.
 
 - Dois agentes nunca mexem no mesmo arquivo ao mesmo tempo.
 - Nada está pronto sem teste. Sem teste, escreve-se "não testado".
@@ -108,3 +112,4 @@ São 17 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor
 | 25/12/2026 | Da parte 3 para a 2: ficar no navegador, comprimir modelos e guardar a ilha em arquivo; sugestões 6 a 12; plaquinha da história só move. Pedidos de cada vizinho, ordem das chegadas, contas e divisão da equipe detalhados | "Sim, incluir tudo", em resposta a "Seguimos no navegador, com as sugestões 6 a 12 e a plaquinha só movendo as coisas?" |
 | 25/12/2026 | Aplicativos de PC e Android que se atualizam pelo GitHub (parte 0 e parte 05, seção 4) | "crie um aplicativo do jogo Ilha. Para que eu consiga utilizar no PC. [...] as atualizações aconteçam automaticamente [...] Eu também quero que você crie um APK [...] ele rodaria as modificações que fizeram no GitHub para o jogo." |
 | 25/12/2026 | O aplicativo de Android fica parado; segue só o de PC (parte 0 e parte 05, seção 4) | "por enquanto, vamos trabalhar somente com o PC e deixa o APK de escanteio" |
+| 25/12/2026 | Equipe com 21 agentes: entram Testes, Telas e Menus, Som e Música, Aplicativo de PC e Publicação; o Técnico vira Engenheiro-chefe (parte 0.4 e parte 05, seção 6) | "Completar com mais 4", em resposta a "Completo a equipe com esses 4 ou seguimos com os 17?" |

@@ -133,7 +133,7 @@ Uma onda só começa quando a anterior foi testada e aprovada pelo Diretor. **[e
 | 5 | Os outros vizinhos, prefeitura completa, chafariz, inaugurações | **Joga até a vila completa** |
 | 6 | Falas, sons, objetivos, aparelhos de verdade, ilhas antigas | Versão final |
 
-## 6. O que cada um dos 17 agentes faz
+## 6. O que cada um dos 21 agentes faz
 Cada arquivo tem **um dono só** nesta obra. Precisa de algo no arquivo de outro? Escreve no relatório, e o dono faz. Com asterisco, arquivo novo [escolha da equipe]. `historia.js`, `ilhota.js` e `barco.js` ainda só existem no rascunho. **Ninguém mexe no deserto** (`src/deserto.js`, `src/combate.js`, `src/monstros.js`, `blender/deserto.py`) até o criador responder.
 
 | Agente | O que faz | Arquivos só dele |
@@ -148,15 +148,19 @@ Cada arquivo tem **um dono só** nesta obra. Precisa de algo no arquivo de outro
 | **8 Progressão** | Ordem dos passos, o que cada um abre, presentes, os 29 objetivos na história | `src/data/historia.js`, `src/data/goals.js`, `src/progress.js`, `src/data/vila.js` |
 | **9 Economia** | Itens novos, quanto pede cada receita e obra, preços | `src/data/items.js` |
 | **10 Level** | Ilhazinha, regras de onde cabe, terreno sobre a água, porto e píer, plaquinha que só move, mapa que mostra a obra | `src/data/ilhota.js`, `src/data/map.js`, `src/data/buildings.js`, `src/world.js`, `src/editor.js`, `src/editor.css`, `src/mapview.js`, `src/mapa.css`, `src/mapa/` |
-| **11 Técnico** | Compressão, guardar em arquivo, janela Fazer, janela da obra, botões da pá, menu, som, desenho, junção e **todos os testes** | `tools/`, `blender/lib.py`, `src/core.js`, `src/assets.js`, `src/save.js`, `src/main.js`, `src/ui.js`, `src/style.css`, `src/index.html`, `src/menu.js`, `src/menu.css`, `src/options.js`, `src/device.js`, `src/audio.js`, `src/props.js`, `tests/` |
+| **11 Engenheiro-chefe** | Compressão, guardar em arquivo, desenho, desempenho e junção de tudo | `tools/build.mjs`, `tools/serve.mjs`, `tools/foto.cjs`, `tools/vitrine.*`, `blender/lib.py`, `src/core.js`, `src/assets.js`, `src/save.js`, `src/main.js`, `src/device.js`, `src/props.js` |
 | **12 Movimento** | Golpes de machadinho e picareta, martelar, barquinho, câmera da chegada e da inauguração, deitar na cama de folhas | `src/anim.js`, `src/player.js`, `src/camera.js`, `src/empunha.js`, `src/barco.js` |
 | **13 Objetos** | Bancada, galho, pedrinha, cama de folhas, machadinho, picareta, pedaço de ponte, estacas, fita, barquinho; ícones de tudo | `blender/historia.py`*, `blender/barracas.py`, `blender/praca.py`, `blender/alvenaria.py`, `src/pontes.js`, `src/cercas.js`, `src/icons.js`, `src/icones/` |
 | **14 Pesquisa** | Como jogos calmos dosam material e ensinam a primeira ferramenta; só referência, com fontes | Nenhum |
-| **15 Agrimensor** | Portas acessíveis, passagem de 1 m, obra que cabe, em 50 ilhas inventadas | Nenhum; relata ao 10 e ao 11 |
+| **15 Agrimensor** | Portas acessíveis, passagem de 1 m, obra que cabe, em 50 ilhas inventadas | Nenhum; relata ao 10 e ao 18 |
 | **16 Crítico** | Joga cada onda e diz ao criador o que está chato | `docs/ideias.md` |
 | **17 Prompt** | Atualiza estas páginas a cada resposta e a cada entrega | `docs/prompt/` |
+| **18 Testes** | Joga cada onda em computador, celular e tablet; a história do começo ao fim em 10 arrumações da ilha; ilhas antigas | `tests/`, `.github/workflows/jogo.yml` |
+| **19 Telas e Menus** | Janela Fazer, janela da obra, botões da pá, menu, tela de guardar e trazer a ilha | `src/ui.js`, `src/menu.js`, `src/options.js`, `src/index.html`, `src/style.css`, `src/menu.css` |
+| **20 Som e Música** | Sons de machadinho, picareta, martelo, barquinho e chegada; música da ilhazinha e da inauguração | `src/audio.js` |
+| **21 Aplicativo de PC** | Cada onda aprovada chega ao aplicativo; o jogo mais leve deixa a atualização mais rápida | `app/pc/`, `app/comum/`, `tools/publica.mjs`, `tools/solta.sh`, `.github/workflows/app-pc.yml` |
 
-**Quem espera quem, na onda 2:** 9 (itens) e 8 (passos) entregam os dados; 10 (mundo) e 5 (regras) constroem em cima; 11 junta e testa. Arte (2, 3, 7, 13), falas (6) e movimento (12) trabalham ao mesmo tempo, porque nenhum arquivo se repete.
+**Quem espera quem, na onda 2:** 9 (itens) e 8 (passos) entregam os dados; 10 (mundo) e 5 (regras) constroem em cima; 11 junta e 18 testa. Arte (2, 3, 7, 13), falas (6), movimento (12), telas (19) e som (20) trabalham ao mesmo tempo, porque nenhum arquivo se repete.
 
 **Conflito de fronteira:** o objetivo dos pedidos fica nos dados do 8; a **conferência** (tem laguinho? o caminho chega?) fica com o 5; o texto, com o 6.
 

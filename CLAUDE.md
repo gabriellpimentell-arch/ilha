@@ -8,7 +8,7 @@
 >
 > **Versão 0.3:** leia também `docs/contrato-0.3.md` (mapa 48x48, vila, itens, ferramentas, pesca, bolsa, edição da casa). Onde os dois diferirem, vale o 0.3. Versão 0.4 (salas das lojas e bolsa nas costas): `docs/contrato-0.4.md`, que vale sobre os dois. Testes: `node tests/check.mjs` (regras e modelos) e, depois de `node tools/build.mjs`, `node tests/jogo.cjs [pasta-fotos] [cenários]` (navegador).
 
-**Equipe (só ela):** 17 agentes em `.claude/agents/`, regras em `docs/equipe.md`: os 15 do criador, o Crítico (só sugere) e o de Prompt, que mantém `docs/prompt/PROMPT.md`. Tudo o que for construído segue esse prompt; nele só entra o que o criador confirmou. Nenhum outro agente.
+**Equipe (só ela):** 21 agentes em `.claude/agents/`, regras em `docs/equipe.md`: os 15 do criador, o Crítico (só sugere), o de Prompt, que mantém `docs/prompt/PROMPT.md`, e os 4 que dividem a parte técnica (`testes`, `telas`, `som`, `aplicativo-pc`). Tudo o que for construído segue esse prompt; nele só entra o que o criador confirmou. Nenhum outro agente.
 
 Descrição completa do jogo (para ler, não é contrato): `docs/JOGO.md`.
 
@@ -52,7 +52,10 @@ grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, 
 | --- | --- |
 | `src/core.js`, `src/material.js`, `src/assets.js`, `blender/lib.py`, `tools/build.mjs`, `tools/vitrine.*` | coordenador (prontos) |
 | `src/face.js` (rosto em sprite), `src/outfit.js` (guarda-roupa) | personagens |
-| `src/world.js`, `src/main.js`, `src/ui.js`, `src/interact.js`, `src/save.js`, `src/index.html`, `src/style.css` | programador |
+| `src/main.js`, `src/save.js` | tecnico |
+| `src/world.js` | level |
+| `src/interact.js` | sistemas |
+| `src/ui.js`, `src/menu.js`, `src/options.js`, `src/index.html`, `src/style.css`, `src/menu.css` | telas |
 | `blender/personagens.py` → `assets/personagens.glb` | personagens |
 | `blender/objetos.py` → `assets/objetos.glb`; `blender/moveis.py` → `assets/moveis.glb` | objetos |
 | `blender/folhas.py` (folhas, pétalas, caules), `blender/flora.py` → `assets/flora.glb`; `src/grass.js` (gramado 3D) | exteriores |
@@ -67,8 +70,8 @@ grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, 
 | `src/data/items.js`, `src/shop.js` | economia |
 | `src/data/goals.js`, `src/progress.js` | progressao |
 | `src/data/dialogues.js` | roteirista |
-| `src/audio.js` | sonoridade |
-| `tests/check.mjs` | agrimensor |
+| `src/audio.js` | som |
+| `tests/` | testes |
 
 ## Objeto `ctx` (criado em main.js, passado a todos)
 `ctx = { scene, camera, renderer, assets, state, events, world, terrain, props, sky, player, cam, npcs, critters, systems, shop, progress, interior, audio, ui, grass, mode, input }`
