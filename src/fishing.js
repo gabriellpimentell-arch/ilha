@@ -216,7 +216,8 @@ export function createFishing(ctx) {
   function show() {
     go('show');
     play('catch');
-    player.lookAt(player.pos.x, player.pos.z + 1); // mostra para a câmera
+    const yaw = ctx.cam?.yaw ?? 0;
+    player.lookAt(player.pos.x + Math.sin(yaw), player.pos.z + Math.cos(yaw)); // mostra para a câmera
     player.act('show');
   }
 
