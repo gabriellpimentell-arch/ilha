@@ -5,7 +5,7 @@ import { N, KINDS, cellX, cellZ, idx, inMap, isGrass, toCell } from './core.js';
 import { ITEMS, START } from './data/items.js';
 import { doorOf, isBuilding, lotOf, stripOf } from './data/buildings.js';
 import { MAP, MUDOU_V5, OFFSET_V2, OLD_OFFSET, OLD_ROWS, PLACA, V2_AGORA, V2_ROWS, V3_OBJECTS, V4_OBJECTS, V4_SAIU, V5_OBJECTS } from './data/map.js';
-import { MELHORIAS, obraCells } from './data/vila.js';
+import { MELHORIAS } from './data/vila.js';
 import { seedOf } from './systems.js';
 import { novoTempo, validTempo } from './tempo.js';
 import { LETTERS, WILD, createWorld, validWorld } from './world.js';
@@ -178,7 +178,7 @@ function complete(s) {
   for (const { id, obras } of MELHORIAS) {
     const mine = w.objects.filter((o) => obras.some((p) => p.type === o.type)).length + s.bandeja.filter((o) => obras.some((p) => p.type === o.type)).length;
     if (!s.vila[id]) { for (const o of [...w.objects]) if (obras.some((p) => p.type === o.type)) w.lift(o.id); continue; }
-    const free = obras.filter((o) => !w.objects.some((p) => p.type === o.type && p.cx === o.cx && p.cz === o.cz) && !obraCells(o).some(([x, z]) => isBuilding(w.objectAt(x, z)?.type)));
+    const free = obras.filter((o) => !w.objects.some((p) => p.type === o.type && p.cx === o.cx && p.cz === o.cz));
     for (const o of free.slice(0, Math.max(0, obras.length - mine))) w.erect(o).saiu.forEach(back);
   }
   // Fechou o jogo no meio da edição: o que estava na bandeja volta para perto da placa.

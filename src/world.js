@@ -252,9 +252,22 @@ export function createWorld(map, saved, events = { emit() {} }) {
     kinds[k] = floor;
     events.emit('terrain', { op: 'obra', cx, cz });
   }
-  /** Ergue uma peça da vila: tira o que estiver no lugar, refaz o chão e põe. Devolve { obj, saiu: [objetos retirados] }. */
-  function erect(place) {
-    const saiu = [];
+  /** Onde a peça da vila vai: no lugar guardado ou, se uma construção (ou a frente dela) o tomou, na vaga mais próxima. */
+  function spotOf(place) {
+    const taken = ([x, z]) => isBuilding(objectAt(x, z)?.type) || objectAt(x, z)?.type === 'placa_ilha' || reserved[idx(x, z)] === 1;
+    if (!obraCells(place).some(taken)) return place;
+    let best = null, dist = Infinity;
+    for (let cz = 1; cz < N - 1; cz++) for (let cx = 1; cx < N - 1; cx++) {
+      const d = Math.hypot(cx - place.cx, cz - place.cz);
+      if (d < dist && obraCells({ ...place, cx, cz }).every(([x, z]) => canPlace(x, z) && h(x, z) === h(cx, cz))) { best = { ...place, cx, cz }; dist = d; }
+    }
+    return best;
+  }
+  /** Ergue uma peça da vila: tira o que estiver no lugar, refaz o chão e põe. Devolve { obj, saiu: [objetos retirados] }; obj null = não há vaga na ilha. */
+  function erect(wanted) {
+    const saiu = [], place = spotOf(wanted);
+    if (!place) return { obj: null, saiu };
+    if (place !== wanted) return { obj: add({ ...place }), saiu };
     for (const [cx, cz] of obraCells(place)) {
       const o = objectAt(cx, cz);
       if (o && remove(o.id)) saiu.push(o);
@@ -347,6 +360,9 @@ export function createWorld(map, saved, events = { emit() {} }) {
         if (isBuilding(o.type)) return bad('A porta ficaria tapada.');
         saem.add(o);
       }
+      // calçada dividida: aplainar para esta não pode deixar a porta da outra num degrau alto demais
+      const other = buildings.find((b) => b.obj.id !== obj.id && stripOf(b.obj).some(([a, c]) => a === x && c === z));
+      if (other && Math.abs(baseOf(to) - h(other.obj.cx, other.obj.cz)) > 1) return bad(`Fecharia a porta: ${other.def.nome}.`);
     }
     return { ok: true, reason: '', saem: [...saem] };
   }
@@ -371,11 +387,15 @@ export function createWorld(map, saved, events = { emit() {} }) {
     return { ok: true, reason: '', saiu: r.saem };
   }
 
+  /** Altura mais comum embaixo da construção: é nela que o chão fica plano. */
+  function baseOf(o) {
+    const count = [0, 0, 0, 0];
+    for (const [x, z] of lotOf(o)) count[h(x, z)]++;
+    return Math.max(1, count.indexOf(Math.max(...count)));
+  }
   /** Deixa plano o chão da construção e da frente da porta, na altura mais comum embaixo dela. */
   function level(obj) {
-    const lot = lotOf(obj), count = [0, 0, 0, 0], cells = [];
-    for (const [x, z] of lot) count[h(x, z)]++;
-    const to = Math.max(1, count.indexOf(Math.max(...count)));
+    const lot = lotOf(obj), cells = [], to = baseOf(obj);
     for (const [x, z] of [...lot, ...stripOf(obj)]) {
       const k = idx(x, z);
       if (kinds[k] === PONTE) kinds[k] = SAND;
@@ -447,7 +467,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
 
   /** Volta a ilha a um retrato tirado com serialize() (desfazer do modo edição). Só avisa do que mudou. */
   function load(data) {
-    const cells = [], want = new Map(data.objects.map((o) => [o.id, o]));
+    const cells = [], want = new Map(data.objects.map((o) => [o.id, o])), doors = new Map(buildings.map((b) => [b.obj.id, b.door]));
     for (const o of [...objects]) {
       const w = want.get(o.id);
       if (w && w.type === o.type && w.cx === o.cx && w.cz === o.cz && w.rot === o.rot) want.delete(o.id);
@@ -462,6 +482,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
     }
     batch('desfaz', cells);
     const back = [...want.values()].sort((a, b) => isBuilding(b.type) - isBuilding(a.type)).map((o) => insert({ ...o })).filter(Boolean);
+    for (const b of buildings) b.door = doors.get(b.obj.id) ?? b.door; // a porta é sempre o mesmo objeto
     refresh();
     for (const obj of back) {
       events.emit('object:add', { obj });
