@@ -21,7 +21,7 @@ const TEMPO = {
   andar: 37, conversas: 88, casa: 44, guardaroupa: 49, migracao: 28, desempenho: 92, desempenho_longe: 85, desempenho_90: 85,
   desempenho_180: 85, desempenho_270: 94, celular: 32, celular_deitado: 32, computador: 34, tablet: 35, celular_pequeno: 27, combate: 23,
   portal: 34, menu: 56, janela: 27, frutas: 19, camera: 35, camera_toque: 16, ferramentas: 23, testes: 61,
-  enxada: 31, edicao: 85, loja_virada: 45, fazenda: 88, vendedores: 90, sair_da_loja: 35, moradores: 87,
+  enxada: 31, edicao: 85, loja_virada: 45, fazenda: 88, vendedores: 90, sair_da_loja: 35, moradores: 87, tela_erro: 35,
 };
 const TETO_PARTE = 100; // s
 const BICHOS = ['pato', 'borboleta', 'borboleta_azul', 'caranguejo', 'passarinho', 'joaninha', 'libelula', 'besouro', 'vagalume', 'sapo', 'caracol', 'abelha'];
@@ -928,6 +928,56 @@ const CENARIOS = {
     deve(await j.ate(() => !document.getElementById('ui').hidden, 8) >= 0, 'Continuar não começou');
     deve(await j.js(() => __jogo.state.coins) === 77, 'Continuar perdeu as moedas');
     await j.livre('depois de continuar');
+    return j;
+  },
+
+  /** Apagar a ilha pede confirmação; em erro de vídeo, nem aparece. Os erros daqui são de propósito. */
+  async tela_erro() {
+    const j = await abrir(), { page } = j;
+    const salva = () => j.js((k) => JSON.parse(localStorage.getItem(k))?.coins, KEY2);
+    const quebra = () => j.js(() => { __jogo.player.update = () => { throw new Error('quebrou de propósito'); }; return __passo(0.1).catch(() => {}); });
+    const semVideo = async (quando) => {
+      await page.waitForSelector('#erro:not([hidden])', { timeout: 60000 });
+      const texto = await page.textContent('#erroTexto');
+      deve(/Nada foi apagado/.test(texto) && !/webgl|three|context|propósito/i.test(texto), `${quando}: mensagem "${texto}"`);
+      deve(await page.isVisible('#erroRecarregar'), `${quando}: falta "Tentar de novo"`);
+      for (const id of ['#erroApagar', '#erroApagarSim']) deve(!(await page.isVisible(id)), `${quando}: ${id} aparece`);
+    };
+    await j.js(() => { __jogo.state.coins = 77; __jogo.save.saveNow(); });
+    await quebra();
+    deve(await page.isVisible('#erroApagar'), 'erro do jogo: falta o botão de apagar');
+    await j.foto('24-erro');
+    // um toque só, ou dois sem querer, não apaga
+    await page.dblclick('#erroApagar');
+    deve(await page.isVisible('#erroPergunta') && !(await page.isVisible('#erroAviso')), 'apagar não pediu confirmação');
+    await j.foto('24-erro-pergunta');
+    await page.click('#erroFicar');
+    await j.js(() => { for (const id of ['erroApagar', 'erroApagarSim']) document.getElementById(id).click(); });
+    deve(await page.isVisible('#erroPergunta') && await salva() === 77, 'o segundo toque de um toque duplo apagou a ilha');
+    await page.keyboard.press('Escape');
+    deve(await page.isVisible('#erroAviso') && !(await page.isVisible('#erroPergunta')), 'Esc não desistiu de apagar');
+    // confirmar apaga
+    await page.click('#erroApagar');
+    await page.waitForTimeout(700);
+    await Promise.all([page.waitForEvent('load', { timeout: 60000 }), page.click('#erroApagarSim')]);
+    await page.waitForFunction(() => window.__jogo?.ui && document.getElementById('carregando').hidden, null, { timeout: 60000, polling: 100 });
+    deve(await j.js(() => __jogo.state.coins) !== 77, 'confirmar não apagou a ilha');
+    // placa de vídeo perdida no meio do jogo; o que quebra depois não traz o botão de volta
+    await j.js(() => { __jogo.state.coins = 88; __jogo.save.saveNow(); __jogo.renderer.forceContextLoss(); });
+    await semVideo('vídeo perdido');
+    await quebra();
+    await semVideo('erro depois do vídeo perdido');
+    await j.foto('24-erro-video');
+    // aparelho sem WebGL2
+    await page.addInitScript(() => {
+      const abre = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (tipo, ...r) { return /webgl/.test(tipo) ? null : abre.call(this, tipo, ...r); };
+    });
+    await page.reload();
+    await semVideo('sem WebGL2');
+    await j.foto('24-erro-sem-webgl');
+    deve(await salva() === 88, 'o erro de vídeo mexeu na ilha salva');
+    erros = erros.filter((e) => !/quebrou de propósito|Nada foi apagado|Error creating WebGL context/.test(e));
     return j;
   },
 

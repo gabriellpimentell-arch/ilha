@@ -63,20 +63,47 @@ let menu = null;
 let moradores = []; // jogador, vizinhos, bichos e efeitos deles na cena de fora
 
 // ---------- erros ----------
+const TOQUE_DUPLO = 600; // ms: o segundo toque de um toque duplo não vale como resposta
+let semVideo = false;    // o aparelho não desenha: a culpa não é da ilha, e apagar não resolve
+let perguntou = 0;
+/** Erro de vídeo com texto para quem joga; o original vai junto, para o console. */
+const erroDeVideo = (texto, cause) => Object.assign(new Error(texto, { cause }), { video: true });
+
 function showError(e) {
   console.error(e);
   running = false;
   ctx?.save?.stop(); // não grava um estado possivelmente quebrado
+  if (semVideo) return; // sem vídeo, o que quebrar depois é consequência
+  semVideo = !!e?.video;
   $('carregando').hidden = true;
   $('erroTexto').textContent = e?.message || String(e);
+  $('erroApagar').hidden = semVideo;
+  perguntaApagar(false);
   $('erro').hidden = false;
+}
+function perguntaApagar(on) {
+  $('erroAviso').hidden = on;
+  $('erroPergunta').hidden = !on;
+  perguntou = performance.now();
+}
+function ficar() {
+  perguntaApagar(false);
+  $('erroApagar').focus();
 }
 $('erroRecarregar').onclick = () => location.reload();
 $('erroApagar').onclick = () => {
+  perguntaApagar(true);
+  $('erroFicar').focus();
+};
+$('erroFicar').onclick = ficar;
+$('erroApagarSim').onclick = () => {
+  if (performance.now() - perguntou < TOQUE_DUPLO) return;
   if (ctx?.save) ctx.save.reset();
   else clearSave();
   location.reload();
 };
+// Esc, que também é o botão voltar do Android, desiste de apagar.
+window.addEventListener('keydown', (e) => { if (e.code === 'Escape' && !$('erroPergunta').hidden) ficar(); });
 function onLooseError(e) {
   if (!e) return;
   if (running) { console.error(e); ctx.ui.toast(`Erro: ${e.message || e}`); } else if ($('erro').hidden) showError(e);
@@ -87,13 +114,18 @@ window.addEventListener('unhandledrejection', (e) => onLooseError(e.reason));
 // ---------- montagem ----------
 function createRenderer() {
   const canvas = $('tela');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch (e) { // sem WebGL2, ou o navegador não conseguiu ligar a placa de vídeo
+    throw erroDeVideo('Este aparelho não conseguiu mostrar a ilha em 3D. Feche outros programas e tente de novo. Se não der certo, atualize o navegador ou use outro aparelho. Nada foi apagado.', e);
+  }
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // já é a versão suave neste Three
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    showError(new Error('A placa de vídeo reiniciou. Recarregue para continuar.'));
+    showError(erroDeVideo('A imagem do jogo parou de repente. Isso é do aparelho, não da sua ilha. Tente de novo para continuar. Nada foi apagado.'));
   });
   return renderer;
 }

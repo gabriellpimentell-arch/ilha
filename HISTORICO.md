@@ -187,3 +187,4 @@ Feita por um time de 30 chefes, trocado depois da versão pelos 17 agentes de `d
 - **No jogo** (`src/device.js`): dentro do aplicativo de Android o controle é sempre de toque, e o botão voltar, que chega como Esc, não troca para teclado.
 - **Aprendido:** há Android que diz ter mouse; não dá para confiar só em `pointer: coarse`. O aviso de tela cheia do Android pega o primeiro toque em voltar.
 - **Pendente:** testar num celular e num PC de verdade. Os aplicativos não têm certificado de loja: o Windows e o Android avisam na instalação.
+- **Tela de erro (2026-12-25):** apagar a ilha agora pede confirmação, e em erro de vídeo (sem WebGL2 ou placa perdida) o botão nem aparece. **Aprendido:** o segundo toque de um toque duplo caía bem em cima do "Apagar e começar"; por isso a resposta só vale 0,6 s depois da pergunta. Cenário `tela_erro`.

@@ -92,11 +92,18 @@
 </div>
 
 <div id="erro" role="alert" hidden>
-  <div>
+  <div id="erroAviso">
     <h2>Opa, algo deu errado</h2>
     <p id="erroTexto"></p>
     <button id="erroRecarregar">Tentar de novo</button>
     <button id="erroApagar" class="suave">Apagar progresso e recomeçar</button>
+  </div>
+  <!-- Pergunta antes de apagar, com as mesmas palavras do menu -->
+  <div id="erroPergunta" hidden>
+    <h2>Começar outra ilha?</h2>
+    <p>Sua ilha será apagada para sempre.</p>
+    <button id="erroFicar">Ficar com a minha</button>
+    <button id="erroApagarSim" class="perigo">Apagar e começar</button>
   </div>
 </div>
 <!--JS-->

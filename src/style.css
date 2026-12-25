@@ -587,6 +587,7 @@ kbd {
 #erro p { overflow-wrap: anywhere; font-weight: 500; user-select: text; -webkit-user-select: text; }
 #erro button { display: block; width: 100%; margin-top: 10px; background: var(--ouro); }
 #erro .suave { background: var(--creme2); }
+#erro .perigo { background: #fbdcd4; color: #a63a26; }
 #ui > #teste {
   position: absolute; right: var(--r); top: calc(var(--fila3) - 4 * var(--u)); z-index: 2; padding: 2px 8px; border-radius: 8px;
   background: rgba(0, 0, 0, .7); color: #fff; font: 12px/18px monospace; pointer-events: none;
