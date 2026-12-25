@@ -1,0 +1,45 @@
+plugins { id 'com.android.application' }
+
+// Chave de assinatura: vem de fora (variáveis ILHA_CHAVE e ILHA_SENHA) e nunca entra no repositório.
+// Sem a mesma chave, o Android não aceita instalar por cima e a pessoa perderia a ilha salva.
+def chave = System.getenv('ILHA_CHAVE')
+
+android {
+    namespace 'ilha.jogo'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'ilha.jogo'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'FONTE', '"https://github.com/gabriellpimentell-arch/ilha/releases/download/app/"'
+    }
+    signingConfigs {
+        if (chave) {
+            ilha {
+                storeFile file(chave)
+                storePassword System.getenv('ILHA_SENHA')
+                keyAlias 'ilha'
+                keyPassword System.getenv('ILHA_SENHA')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (chave) signingConfig signingConfigs.ilha
+        }
+        debug { // só para os testes: o "GitHub" é o computador que roda o emulador
+            applicationIdSuffix '.teste'
+            buildConfigField 'String', 'FONTE', '"http://10.0.2.2:8123/"'
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets { main { assets.srcDirs = ['../../comum'] } } // a tela de abertura é a mesma do PC
+}

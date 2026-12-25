@@ -1,0 +1,244 @@
+package ilha.jogo;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Ilha para Android: uma tela que procura a versão mais nova no GitHub, baixa e abre o jogo.
+ * Sem internet, abre a última versão baixada. A ilha salva fica no aparelho e não se perde ao atualizar.
+ */
+public class Jogo extends Activity {
+    // Endereço fixo que só existe aqui dentro (o Google reserva esse nome): é dele que o jogo salvo depende. Nunca mudar.
+    private static final String CASA = "appassets.androidplatform.net";
+    private static final String SITE = "https://" + CASA + "/";
+    private static final String ABERTURA = SITE + "abertura.html", JOGO = SITE + "jogo.html";
+    private static final long PAUSA = 5 * 60 * 1000; // voltou depois disso: procura novidade outra vez
+
+    // O botão voltar vale como Esc. No menu inicial não há para onde voltar: responde "sair".
+    private static final String VOLTAR = "(()=>{const i=document.getElementById('inicio');"
+            + "if(!i&&!document.getElementById('ui')||i&&!i.hidden&&i.dataset.vista==='casa')return 'sair';"
+            + "for(const t of ['keydown','keyup'])(document.activeElement||document.body)"
+            + ".dispatchEvent(new KeyboardEvent(t,{key:'Escape',code:'Escape',bubbles:true,cancelable:true}));return 'esc'})()";
+
+    private final ExecutorService fila = Executors.newSingleThreadExecutor(); // uma procura por vez
+    private Atualiza atualiza;
+    private WebView web;
+    private long saiu = 0;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        atualiza = new Atualiza(BuildConfig.FONTE, new File(getNoBackupFilesDir(), "jogo"));
+        Window w = getWindow();
+        w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams p = w.getAttributes();
+            p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            w.setAttributes(p);
+        }
+        montaTela();
+    }
+
+    private void montaTela() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.rgb(169, 224, 245));
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);                    // onde o jogo salva a ilha
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setTextZoom(100);                              // letra grande do aparelho desmontaria a tela do jogo
+        web.setWebViewClient(new Cliente());
+        setContentView(web);
+        web.loadUrl(ABERTURA);
+    }
+
+    private boolean naAbertura() {
+        String u = web.getUrl();
+        return u != null && u.startsWith(ABERTURA);
+    }
+
+    private void mostra(JSONObject estado) {
+        runOnUiThread(() -> { if (naAbertura()) web.evaluateJavascript("mostra(" + estado + ")", null); });
+    }
+
+    private void joga() {
+        runOnUiThread(() -> { if (naAbertura()) web.loadUrl(JOGO); });
+    }
+
+    /** Roda na fila, a cada vez que a tela de abertura aparece. */
+    private void procura() {
+        Atualiza.Ficha tem = atualiza.guardado();
+        mostra(estado("Procurando novidades na ilha...", tem));
+        try {
+            Atualiza.Ficha nova = atualiza.publicada();
+            if (tem == null || !nova.sha256.equals(tem.sha256)) {
+                JSONObject e = estado(tem == null ? "Trazendo a ilha para o seu celular..." : "Tem novidade! Trazendo para cá...", nova);
+                int[] ultimo = {-1};
+                atualiza.baixa(nova, (p) -> {
+                    if ((int) (p * 100) == ultimo[0]) return;
+                    ultimo[0] = (int) (p * 100);
+                    try {
+                        mostra(new JSONObject(e.toString()).put("parte", p).put("pular", tem != null));
+                    } catch (JSONException x) { throw new IllegalStateException(x); }
+                });
+            }
+            joga();
+        } catch (IOException e) {
+            Log.w("Ilha", "Atualização: " + e.getMessage());
+            if (tem != null) { joga(); return; }
+            try {
+                mostra(new JSONObject().put("denovo", true)
+                        .put("texto", "Não consegui trazer a ilha. Confira a internet: só é preciso na primeira vez."));
+            } catch (JSONException x) { throw new IllegalStateException(x); }
+        }
+    }
+
+    private static JSONObject estado(String texto, Atualiza.Ficha f) {
+        try {
+            JSONObject o = new JSONObject().put("texto", texto);
+            if (f == null) return o;
+            String quando = "";
+            try {
+                quando = ", de " + DateTimeFormatter.ofPattern("dd/MM, HH:mm").withZone(ZoneId.systemDefault()).format(Instant.parse(f.data));
+            } catch (RuntimeException e) { /* sem data */ }
+            return o.put("versao", "Versão " + f.versao + quando);
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    /** O jogo ficou aberto lá atrás: se saiu versão nova, passa pela abertura de novo. O jogo salva sozinho ao sair da frente. */
+    private void confereNaVolta() {
+        fila.execute(() -> {
+            Atualiza.Ficha tem = atualiza.guardado();
+            if (tem == null) return;
+            try {
+                if (!atualiza.publicada().sha256.equals(tem.sha256)) runOnUiThread(() -> web.loadUrl(ABERTURA));
+            } catch (IOException e) { /* sem internet: segue o jogo */ }
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+        if (saiu > 0 && SystemClock.elapsedRealtime() - saiu > PAUSA && !naAbertura()) confereNaVolta();
+        saiu = 0;
+    }
+
+    @Override
+    protected void onPause() {
+        saiu = SystemClock.elapsedRealtime();
+        web.onPause(); // o jogo percebe, salva e fica em silêncio
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        fila.shutdownNow();
+        web.destroy();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        web.evaluateJavascript(VOLTAR, (r) -> { if (!"\"esc\"".equals(r)) moveTaskToBack(true); });
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean tem) {
+        super.onWindowFocusChanged(tem);
+        if (tem) telaCheia();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void telaCheia() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c == null) return;
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            c.hide(WindowInsets.Type.systemBars());
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+
+    private final class Cliente extends WebViewClient {
+        /** Tudo sai de dentro do aplicativo; o jogo não busca nada na internet. */
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest q) {
+            Uri u = q.getUrl();
+            String esquema = u.getScheme();
+            if ("data".equals(esquema) || "blob".equals(esquema)) return null;
+            try {
+                if (CASA.equals(u.getHost())) {
+                    if ("/abertura.html".equals(u.getPath())) return pagina(getAssets().open("abertura.html"));
+                    if ("/jogo.html".equals(u.getPath())) return pagina(atualiza.abre());
+                }
+            } catch (IOException e) {
+                Log.e("Ilha", "Não abriu " + u, e);
+            }
+            return new WebResourceResponse("text/plain", "utf-8", 404, "Nao existe", Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+        }
+
+        private WebResourceResponse pagina(InputStream dados) {
+            return new WebResourceResponse("text/html", "utf-8", 200, "OK", Collections.singletonMap("Cache-Control", "no-store"), dados);
+        }
+
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) {
+            return !CASA.equals(q.getUrl().getHost()); // o jogo só anda dentro dele mesmo
+        }
+
+        @Override
+        public void onPageFinished(WebView v, String url) {
+            if (url.startsWith(ABERTURA) && !fila.isShutdown()) fila.execute(Jogo.this::procura);
+        }
+
+        /** O Android fechou a página por falta de memória: monta outra em vez de fechar o aplicativo. */
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            if (v == web && !isDestroyed()) {
+                montaTela();
+                v.destroy();
+            }
+            return true;
+        }
+    }
+}

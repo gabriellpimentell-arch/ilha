@@ -1,0 +1,25 @@
+{
+  "name": "ilha",
+  "productName": "Ilha",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ilha: jogo calmo de vida numa ilha",
+  "author": "Ilha",
+  "main": "main.js",
+  "scripts": {
+    "abrir": "electron .",
+    "instalador": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "ilha.jogo",
+    "files": ["main.js", "atualiza.js", "icone.png", { "from": "../comum", "to": "comum", "filter": ["abertura.html"] }],
+    "electronLanguages": ["pt-BR", "en-US"],
+    "directories": { "output": "saida" },
+    "win": { "target": "nsis", "icon": "icone.png" },
+    "nsis": { "oneClick": true, "perMachine": false, "artifactName": "Ilha-Windows.exe", "shortcutName": "Ilha", "createDesktopShortcut": "always" }
+  }
+}

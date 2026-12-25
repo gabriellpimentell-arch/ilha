@@ -77,7 +77,7 @@ export function createDevice(ctx) {
     if (d.toque !== comDedo) refresh();
   }
   window.addEventListener('pointerdown', (e) => usa(e.pointerType === 'touch' || (e.pointerType !== 'mouse' && d.tipo !== 'computador')), true);
-  window.addEventListener('keydown', () => usa(false), true);
+  window.addEventListener('keydown', (e) => { if (e.isTrusted) usa(false); }, true); // o botão voltar do Android chega como um Esc de mentira
 
   let espera = 0;
   const girou = () => { refresh(); clearTimeout(espera); espera = setTimeout(refresh, 350); }; // o iPhone acerta as medidas depois

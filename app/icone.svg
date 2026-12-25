@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1080">
+<!-- Ícone dos aplicativos. No Android, só o círculo do meio (raio 330) aparece com certeza. node tools/icone.cjs gera os PNG. -->
+<defs>
+  <linearGradient id="ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd0f2"/><stop offset="1" stop-color="#d4f3fb"/></linearGradient>
+  <linearGradient id="mar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fdbe2"/><stop offset="1" stop-color="#2f9fb8"/></linearGradient>
+  <linearGradient id="areia" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbeabd"/><stop offset="1" stop-color="#e6c98a"/></linearGradient>
+  <linearGradient id="grama" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a5dd6c"/><stop offset="1" stop-color="#74b84e"/></linearGradient>
+  <radialGradient id="sol" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#fff2a8"/><stop offset=".6" stop-color="#ffcf5a"/><stop offset="1" stop-color="#f7a53c"/></radialGradient>
+</defs>
+<rect width="1080" height="1080" fill="url(#ceu)"/>
+<circle cx="700" cy="370" r="150" fill="#fff6c9" opacity=".55"/><circle cx="700" cy="370" r="98" fill="url(#sol)"/>
+<path d="M0 700q68-44 135 0t135 0 135 0 135 0 135 0 135 0 135 0 135 0V1080H0Z" fill="url(#mar)"/>
+<ellipse cx="540" cy="742" rx="318" ry="84" fill="#c9f5f3" opacity=".8"/>
+<path d="M262 726C262 660 390 622 540 622S818 660 818 726C818 782 690 802 540 802S262 782 262 726Z" fill="url(#areia)"/>
+<path d="M322 678C330 596 420 552 540 552S750 596 758 678C750 724 660 736 540 736S330 724 322 678Z" fill="url(#grama)"/>
+<path d="M440 660q-6-92 14-170h34q-8 88 12 170q-30 14-60 0Z" fill="#9a6b45"/>
+<g fill="#58a84f"><circle cx="400" cy="440" r="88"/><circle cx="550" cy="430" r="86"/><circle cx="470" cy="366" r="108"/></g>
+<g fill="#7cc65a"><circle cx="404" cy="414" r="66"/><circle cx="532" cy="404" r="62"/><circle cx="462" cy="342" r="82"/></g>
+<g fill="#e2705a"><circle cx="396" cy="462" r="21"/><circle cx="560" cy="452" r="21"/><circle cx="480" cy="410" r="21"/></g>
+<g fill="none" stroke="#fff" stroke-width="13" stroke-linecap="round" opacity=".8"><path d="M330 872q34-24 68 0t68 0M620 912q34-24 68 0t68 0"/></g>
+<g fill="#fffdf5"><circle cx="640" cy="640" r="17"/><circle cx="668" cy="640" r="17"/><circle cx="654" cy="620" r="17"/><circle cx="654" cy="658" r="17"/></g><circle cx="654" cy="640" r="12" fill="#ffcf5a"/>
+</svg>

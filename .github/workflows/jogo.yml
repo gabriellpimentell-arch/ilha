@@ -1,0 +1,28 @@
+# Monta e testa o jogo. Na main, publica a versão nova, que os aplicativos de PC e Android buscam ao abrir.
+# Jogo quebrado não sai daqui: se um teste falhar, os aplicativos continuam na versão anterior.
+name: Jogo
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+permissions:
+  contents: write # para pôr os arquivos na página de downloads
+concurrency:
+  group: jogo-${{ github.ref }}
+jobs:
+  jogo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node tools/build.mjs
+      - run: node tests/check.mjs
+      - run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - run: node tests/jogo.cjs fotos carregar,menu
+      - run: node tools/publica.mjs
+      - if: github.ref == 'refs/heads/main'
+        run: bash tools/solta.sh jogo
+        env: { GH_TOKEN: '${{ github.token }}' }

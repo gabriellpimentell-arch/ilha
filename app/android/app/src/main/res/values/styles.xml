@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Ilha" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ceu</item>
+        <item name="android:statusBarColor">@color/ceu</item>
+        <item name="android:navigationBarColor">@color/ceu</item>
+    </style>
+    <color name="ceu">#a9e0f5</color>
+</resources>

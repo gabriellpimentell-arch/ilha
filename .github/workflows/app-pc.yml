@@ -1,0 +1,37 @@
+# Aplicativo de PC: monta o instalador, instala de verdade num Windows e testa. Na main, põe na página de downloads.
+# Só roda quando a casca muda; mudança no jogo não precisa disto (ver jogo.yml).
+name: Aplicativo de PC
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['app/pc/**', 'app/comum/**', 'tests/app-pc.cjs', 'tests/github-falso.cjs', '.github/workflows/app-pc.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pc-${{ github.ref }}
+jobs:
+  pc:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm ci && node tools/build.mjs && node tools/publica.mjs
+      - run: npm ci && npm run instalador
+        working-directory: app/pc
+      - name: Instala como uma pessoa faria
+        shell: pwsh
+        run: |
+          Start-Process app/pc/saida/Ilha-Windows.exe -ArgumentList '/S' -Wait
+          Get-ChildItem "$env:LOCALAPPDATA/Programs/ilha/Ilha.exe", "$([Environment]::GetFolderPath('Desktop'))/Ilha.lnk"
+      - run: npm install --no-save playwright@1.63.0
+      - run: node tests/app-pc.cjs fotos "$LOCALAPPDATA/Programs/ilha/Ilha.exe"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: pc-fotos, path: fotos, if-no-files-found: ignore }
+      - if: github.ref == 'refs/heads/main'
+        run: bash tools/solta.sh app/pc/saida/Ilha-Windows.exe
+        env: { GH_TOKEN: '${{ github.token }}' }

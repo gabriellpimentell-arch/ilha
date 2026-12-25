@@ -1,3 +1,11 @@
 node_modules/
 blender/__pycache__/
 bvenv/
+dist/publicar/
+app/pc/saida/
+app/android/.gradle/
+app/android/build/
+app/android/app/build/
+app/android/local.properties
+*.keystore
+*.jks
