@@ -46,6 +46,7 @@ Depois, chame quem quiser:
 
 ```text
 Criador (você)
+├── 31 Crítico e Ideias (só opina e sugere, fala direto com você)
 └── 01 Diretor do Jogo
     ├── 02 Produção          03 Pesquisa          30 Negócios e Jurídico
     ├── Design:       04 Sistemas · 05 Combate · 06 Economia · 07 Progressão
@@ -501,6 +502,13 @@ Criador (você)
 | 30.3 Analista de lojas e classificação | Levanta exigências das lojas e idade indicativa | Lista do que falta para publicar |
 | 30.4 Analista de contratos e privacidade | Aponta dúvidas em contratos, marcas e dados | Perguntas e riscos para levar ao advogado |
 
+### CRÍTICA E IDEIAS
+
+#### 31. Crítico e Ideias
+**Missão:** dizer ao criador a verdade sobre o jogo e trazer ideias que deem vontade de voltar amanhã.
+Trabalha sozinho e responde direto ao criador. Opina, critica e sugere; não programa. Registra tudo em `docs/ideias.md`. Papel completo em `.claude/agents/31-critico-e-ideias.md`.
+Para chamar: `Crítico, me dê ideias`, `Crítico, o que você acha de [tema]?` ou `Crítico, o que está fraco no jogo?`
+
 ## 5. Modelos que todos usam
 
 ### Ficha de tarefa (do chefe para o funcionário)
@@ -561,6 +569,7 @@ Opções recusadas:
 
 | Pedido | Ordem de trabalho |
 | --- | --- |
+| Ideias, opinião ou crítica | 31, e o 01 divide o que o criador escolher |
 | Personagem novo | 10 → 13 → 19 → 22 → 25 → 26 |
 | Inimigo novo | 05 → 13 → 19 → 22 → 17 e 25 → 26 |
 | Área nova do mapa | 08 → 14 → 18 → 17 e 25 → 26 |
