@@ -8,7 +8,7 @@
 >
 > **Versão 0.3:** leia também `docs/contrato-0.3.md` (mapa 48x48, vila, itens, ferramentas, pesca, bolsa, edição da casa). Onde os dois diferirem, vale o 0.3. Versão 0.4 (salas das lojas e bolsa nas costas): `docs/contrato-0.4.md`, que vale sobre os dois. Testes: `node tests/check.mjs` (regras e modelos) e, depois de `node tools/build.mjs`, `node tests/jogo.cjs [pasta-fotos] [cenários]` (navegador).
 
-**Equipe (só ela):** o time de desenvolvimento de `docs/time-de-desenvolvimento.md`: 30 chefes em `.claude/agents/`, cada um com 4 funcionários, mais dois que trabalham sozinhos: o 31 (Crítico e Ideias), que só sugere, e o 32 (Guardião do Prompt), que mantém `docs/prompt/PROMPT.md`. Tudo o que for construído segue esse prompt; nele só entra o que o criador confirmou. Comece pelo 01, use só quem o pedido precisa. Nenhum outro agente.
+**Equipe (só ela):** 17 agentes em `.claude/agents/`, regras em `docs/equipe.md`: os 15 do criador, o Crítico (só sugere) e o de Prompt, que mantém `docs/prompt/PROMPT.md`. Tudo o que for construído segue esse prompt; nele só entra o que o criador confirmou. Nenhum outro agente.
 
 Descrição completa do jogo (para ler, não é contrato): `docs/JOGO.md`.
 

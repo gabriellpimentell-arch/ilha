@@ -2,7 +2,7 @@
 
 Pedido do criador: ícones e mapa mais bonitos; uma **plaquinha** que abre a **edição da ilha inteira**; **estações** e **clima**; **painel de testes**; vendedores **sempre nas lojas** e gente nova passeando; **pontes** e cercas que **giram**; **câmera em 360°**; **gaveta de ferramentas** na lateral; ilha maior com **cercado de galinha, vaca, boi e porco**; **enxada** e **mudas** que caem ao sacudir. Jogo calmo e infantil; o foco é a cidade. Arte, nomes e textos originais. Nada além do pedido.
 
-Quem trabalha: só o time de `docs/time-de-desenvolvimento.md`. Cada arquivo tem **um** dono (tabela no fim). Precisa de algo em arquivo alheio? Escreva no relatório, em "O que outra área precisa saber".
+Quem trabalhou na 0.9: o time de 30 chefes, que saiu em 25/12/2026 (os números da tabela do fim são dele). A equipe atual está em `docs/equipe.md`. Cada arquivo tem **um** dono (tabela no fim). Precisa de algo em arquivo alheio? Escreva no relatório, em "O que outra área precisa saber".
 
 ## 1. Base pronta (não refaça; dono: 21)
 - `core.js`: `ARADA` e `PONTE` (índices de piso, `oculto: true`: nunca aparecem na escolha de pisos), `isTillable(k)`.

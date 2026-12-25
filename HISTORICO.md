@@ -159,7 +159,7 @@ Entradas novas vão no fim. Nunca apague as antigas.
 
 ## Versão 0.9: a ilha é sua (2026-12-24)
 
-Feita pelo time de `docs/time-de-desenvolvimento.md` (os 22 agentes antigos saíram). Regras e donos em `docs/contrato-0.9.md`.
+Feita por um time de 30 chefes, trocado depois da versão pelos 17 agentes de `docs/equipe.md`. Regras e donos em `docs/contrato-0.9.md`.
 
 - **Modo edição** (`src/editor.js`), só pela plaquinha ao lado da casa: ilha do alto, mover e girar tudo, terra, praia, água, relevo, piso e pontes, desfazer. Quem perde o lugar vai para a bandeja, e não se sai com ela cheia. Só move, nunca cria.
 - **Construções andam e giram** (`world.settle`, `cellAt`, `doorOf`): portas, pontos dos vizinhos e lugares da vila seguem junto. Todas ganharam fundos.
