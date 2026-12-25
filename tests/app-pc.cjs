@@ -89,9 +89,9 @@ const deve = (cond, msg) => { if (!cond) throw new Error(msg); console.log('  ok
   await p.waitForTimeout(1500);
   await foto(p, '3-menu');
   deve(!erros.length && !(await p.locator('#erro').isVisible()), `abre no menu sem erro ${erros}`);
-  await p.keyboard.press('F11');
-  await p.waitForTimeout(800);
-  if (process.platform === 'win32') deve(await app.evaluate(({ BrowserWindow: B }) => B.getAllWindows()[0].isFullScreen()), 'F11 liga a tela cheia');
+  await app.evaluate(({ BrowserWindow: B }) => B.getAllWindows()[0].webContents.sendInputEvent({ type: 'keyDown', keyCode: 'F11' })); // a tecla do Playwright não passa pela janela
+  await p.waitForTimeout(1500);
+  deve(await app.evaluate(({ BrowserWindow: B }) => B.getAllWindows()[0].isFullScreen()), 'F11 liga a tela cheia');
   await app.close();
   deve(fs.readdirSync(path.join(dados, 'jogo')).length === 2, 'só a última versão fica guardada');
 

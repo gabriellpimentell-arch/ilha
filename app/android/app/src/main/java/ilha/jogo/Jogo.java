@@ -1,6 +1,8 @@
 package ilha.jogo;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -12,7 +14,10 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -26,6 +31,8 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -54,6 +61,9 @@ public class Jogo extends Activity {
     private Atualiza atualiza;
     private WebView web;
     private long saiu = 0;
+    private static final int GUARDAR = 1, ESCOLHER = 2;
+    private String paraGuardar;                 // texto esperando a pessoa escolher onde guardar
+    private ValueCallback<Uri[]> escolha;       // <input type=file> esperando a pessoa escolher
 
     @Override
     protected void onCreate(Bundle b) {
@@ -83,6 +93,8 @@ public class Jogo extends Activity {
         s.setAllowContentAccess(false);
         s.setTextZoom(100);                              // letra grande do aparelho desmontaria a tela do jogo
         web.setWebViewClient(new Cliente());
+        web.setWebChromeClient(new Janelas());
+        web.addJavascriptInterface(new Casca(), "Casca");
         setContentView(web);
         web.loadUrl(ABERTURA);
     }
@@ -149,6 +161,59 @@ public class Jogo extends Activity {
                 if (!atualiza.publicada().sha256.equals(tem.sha256)) runOnUiThread(() -> web.loadUrl(ABERTURA));
             } catch (IOException e) { /* sem internet: segue o jogo */ }
         });
+    }
+
+    // ---------- arquivos (para o botão de guardar a ilha, que ainda vai existir no jogo) ----------
+
+    /** No jogo: window.Casca?.guarda('minha-ilha.json', texto). A resposta vem no evento 'casca:guardou', com detail true ou false. */
+    private final class Casca {
+        @JavascriptInterface
+        public void guarda(String nome, String texto) {
+            runOnUiThread(() -> {
+                paraGuardar = texto;
+                abreJanela(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, nome), GUARDAR);
+            });
+        }
+    }
+
+    private final class Janelas extends WebChromeClient {
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> fn, FileChooserParams p) {
+            if (escolha != null) escolha.onReceiveValue(null);
+            escolha = fn;
+            abreJanela(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), ESCOLHER);
+            return true;
+        }
+    }
+
+    private void abreJanela(Intent i, int qual) {
+        try {
+            startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), qual);
+        } catch (ActivityNotFoundException e) {
+            onActivityResult(qual, RESULT_CANCELED, null);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int qual, int r, Intent i) {
+        saiu = 0; // estava só escolhendo um arquivo
+        Uri u = r == RESULT_OK && i != null ? i.getData() : null;
+        if (qual == ESCOLHER && escolha != null) {
+            escolha.onReceiveValue(u == null ? null : new Uri[]{u});
+            escolha = null;
+        } else if (qual == GUARDAR) {
+            boolean ok = false;
+            if (u != null && paraGuardar != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(u)) {
+                    out.write(paraGuardar.getBytes(StandardCharsets.UTF_8));
+                    ok = true;
+                } catch (IOException | RuntimeException e) {
+                    Log.w("Ilha", "Não guardou o arquivo", e);
+                }
+            }
+            paraGuardar = null;
+            web.evaluateJavascript("dispatchEvent(new CustomEvent('casca:guardou',{detail:" + ok + "}))", null);
+        }
     }
 
     @Override

@@ -32,7 +32,7 @@ Este é o documento que manda. Quem ler tudo, sem ter visto nenhuma conversa, de
 Uma ilha pequena, calma e bonita, que é sua: você planta, pesca, conversa com vizinhos bichinhos, muda a terra com a pá e deixa a cidadezinha do seu jeito, sem pressa e sem perder nada.
 
 - **Gênero:** vida tranquila, em 3D cartoon chibi. A inspiração é o gênero; arte, nomes e textos são nossos.
-- **Onde roda:** no navegador, em computador, celular e tablet, num arquivo só.
+- **Onde roda:** no navegador, em computador, celular e tablet, num arquivo só; e em aplicativos de PC (Windows) e Android que buscam sozinhos a versão nova no GitHub (`docs/aplicativos.md`).
 - **Para quem:** crianças e quem quer descansar. Idioma: português do Brasil.
 - **Um dia do jogo (12 minutos):** acordar com as plantas crescidas, sacudir árvores, pescar, vender na vila, conversar, enfeitar, dormir.
 - **Para onde vai:** a mesma ilha, mas **construída pelo jogador desde o começo**, com gente chegando de barquinho.
@@ -106,3 +106,4 @@ São 17 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor
 | 25/12/2026 | Primeira versão. Parte 1 tirada do código da 0.9; a história na parte 2; o resto nas partes 3 e 4 | "que esse agente automaticamente agora já crie um prompt extremamente detalhado de tudo que tem no jogo. E tudo que eu for a incluir, ele coloque extremamente detalhado no prompt." |
 | 25/12/2026 | Equipe trocada: saem os 30 chefes, voltam os 15 agentes do criador, mais o Crítico e o de Prompt | "exclua os agentes antigos e volte com os agentes que a gente tinha antigamente [...] só permaneça os que eu adicionei agora, tá? Que é o agente de prompt e o agente opinativo" |
 | 25/12/2026 | Da parte 3 para a 2: ficar no navegador, comprimir modelos e guardar a ilha em arquivo; sugestões 6 a 12; plaquinha da história só move. Pedidos de cada vizinho, ordem das chegadas, contas e divisão da equipe detalhados | "Sim, incluir tudo", em resposta a "Seguimos no navegador, com as sugestões 6 a 12 e a plaquinha só movendo as coisas?" |
+| 25/12/2026 | Aplicativos de PC e Android que se atualizam pelo GitHub (parte 0 e parte 05, seção 4) | "crie um aplicativo do jogo Ilha. Para que eu consiga utilizar no PC. [...] as atualizações aconteçam automaticamente [...] Eu também quero que você crie um APK [...] ele rodaria as modificações que fizeram no GitHub para o jogo." |

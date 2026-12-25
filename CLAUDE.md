@@ -12,6 +12,8 @@
 
 Descrição completa do jogo (para ler, não é contrato): `docs/JOGO.md`.
 
+**Aplicativos de PC e Android** (`app/`, `.github/workflows/`): `docs/aplicativos.md`. Tudo o que entra na `main` e passa nos testes chega sozinho a quem joga.
+
 Jogo casual de vida numa ilha minúscula, inspirado no gênero de Animal Crossing. **Arte, nomes e textos originais** (nada da Nintendo).
 **Estilo:** 3D cartoon chibi de formas arredondadas e sombreamento suave (poucos polígonos, mas sem facetas aparentes), rosto em sprite, cores suaves e quentes. **Motor:** HTML + Three.js 0.187, módulos ES, sem framework.
 **Prioridades:** leve, sem erros, pequeno mas completo, fácil de expandir. Textos do jogo em português do Brasil. Comentários curtos em português.

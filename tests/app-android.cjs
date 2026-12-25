@@ -54,6 +54,25 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   deve(await numero(p) === '2', 'abre a versão nova');
   deve(await p.evaluate(() => localStorage.getItem('ilha-teste')) === 'minha ilha', 'a ilha salva continua lá');
 
+  console.log('Arquivos');
+  const naFrente = () => sh('dumpsys activity activities | grep -E "ResumedActivity" | head -2');
+  await p.evaluate(() => { window.r = null; addEventListener('casca:guardou', (e) => { window.r = e.detail; }); window.Casca.guarda('minha-ilha.json', '{"a":"ção"}'); });
+  await dorme(5000);
+  deve((await naFrente()).includes('documentsui'), 'guardar abre a janela do Android');
+  await foto('arquivo');
+  await sh('uiautomator dump /sdcard/j.xml');
+  const [, x0, y0, x1, y1] = (await sh('cat /sdcard/j.xml')).match(/resource-id="android:id\/button1"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/) || [];
+  deve(x0, 'botão de salvar da janela');
+  await sh(`input tap ${(+x0 + +x1) / 2 | 0} ${(+y0 + +y1) / 2 | 0}`);
+  await p.waitForFunction(() => window.r !== null);
+  deve(await p.evaluate(() => window.r) === true && (await sh('cat /sdcard/Download/minha-ilha.json')) === '{"a":"ção"}', 'o arquivo foi guardado inteiro');
+  await p.setContent('<input type="file" id="f">');
+  const cx = await p.evaluate(() => { const b = document.getElementById('f').getBoundingClientRect(); return [(b.x + 30) * devicePixelRatio, (b.y + 10) * devicePixelRatio]; });
+  await sh(`input tap ${cx[0] | 0} ${cx[1] | 0}`);
+  await dorme(4000);
+  deve((await naFrente()).includes('documentsui'), 'escolher arquivo abre a janela do Android');
+  await sh('input keyevent KEYCODE_BACK');
+
   console.log('Download estragado e sem internet');
   github.publica(jogoFalso(3), true);
   p = await abre();
