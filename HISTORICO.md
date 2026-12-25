@@ -156,3 +156,24 @@ Entradas novas vão no fim. Nunca apague as antigas.
 - **Pegada** (`src/empunha.js`): o cabo é preso ao tronco, na frente do corpo, com a face que cava voltada para a frente; as duas mãos vão até ele parado, andando, correndo e em `dig`, `build` e `net`. Antes a ferramenta pendia da mão direita, de lado.
 - **Aprendido:** ferramenta de duas mãos não pode ser filha de uma mão. Primeiro se decide onde fica o cabo, depois os braços alcançam. `__passo` é assíncrono: sem `await` a foto sai de outro instante.
 - **Teste novo** no cenário `pa`: as duas palmas a menos de 2 cm do cabo em todas as poses.
+
+## Versão 0.9: a ilha é sua (2026-12-24)
+
+Feita pelo time de `docs/time-de-desenvolvimento.md` (os 22 agentes antigos saíram). Regras e donos em `docs/contrato-0.9.md`.
+
+- **Modo edição** (`src/editor.js`), só pela plaquinha ao lado da casa: ilha do alto, mover e girar tudo, terra, praia, água, relevo, piso e pontes, desfazer. Quem perde o lugar vai para a bandeja, e não se sai com ela cheia. Só move, nunca cria.
+- **Construções andam e giram** (`world.settle`, `cellAt`, `doorOf`): portas, pontos dos vizinhos e lugares da vila seguem junto. Todas ganharam fundos.
+- **Câmera 360°** (Q, E, botão direito, dedo e botões); andar segue a tela.
+- **Estações e clima** (`src/tempo.js`, `src/clima.js`): 5 dias cada; neve, chuva que rega, folhas e pétalas. Painel de testes à direita muda hora, clima e estação.
+- **Fazendinha** ao sul (celeiro, cercado, 3 galinhas, vaca, boi, 2 porquinhos), ponte comprida e ponte do lago.
+- **Enxada, terra arada e 9 mudas** que caem ao sacudir; cercas e enfeites giram.
+- **Vendedores sempre no posto**; moradores novos: Zeca (esquilo), Dona Lentilha (tartaruga) e Picolé (pinguim).
+- **Ícones e mapa refeitos**; gaveta de ferramentas à esquerda.
+- **Save** da 0.8.1 ganha a fazendinha só onde o chão ainda era o original (`state.mapa`).
+- **Aprendido:**
+  - Nada pode supor que a câmera está ao sul nem que a porta olha para +Z: use `ctx.cam.yaw` e `frontOf`.
+  - `world.house`, `points` e `door` são objetos vivos: leia na hora, não copie no início.
+  - Material das estações (`estacoes()`) nunca no `toon`, que é o de personagens e salas.
+  - `icon()` devolve uma imagem dentro do svg: CSS não pinta os traços.
+  - Quem sai de uma lista (lote, `tall`) tem de sair de todas no mesmo instante: a tela de erro veio daí.
+- **Pendente:** testar em celular e computador de verdade; ouvir os sons; `docs/JOGO.md` ainda descreve a 0.6; comprimir modelos (o pacote está perto de 32 MB).
