@@ -1,6 +1,8 @@
 # Ilha — protótipo (contrato do projeto)
 
-> **Versão 0.9 (atual):** `docs/contrato-0.9.md` vale acima de tudo.
+> **Versão 1.0 (em construção):** `docs/contrato-1.0.md` (dois saves e a ilha com história) vale acima de tudo para o que é novo. Ideia e números: `docs/prompt/08-ilha-nova.md`.
+>
+> **Versão 0.9 (atual, a vila pronta):** `docs/contrato-0.9.md` vale para o resto.
 >
 > **Versão 0.8:** `docs/contrato-0.8.md` vale acima de tudo; nele, o "Ajuste do criador" vale primeiro (jogo calmo, a cidade é o foco).
 >
