@@ -47,6 +47,7 @@ Depois, chame quem quiser:
 ```text
 Criador (você)
 ├── 31 Crítico e Ideias (só opina e sugere, fala direto com você)
+├── 32 Guardião do Prompt (escreve no prompt o que você confirmou)
 └── 01 Diretor do Jogo
     ├── 02 Produção          03 Pesquisa          30 Negócios e Jurídico
     ├── Design:       04 Sistemas · 05 Combate · 06 Economia · 07 Progressão
@@ -508,6 +509,12 @@ Criador (você)
 **Missão:** dizer ao criador a verdade sobre o jogo e trazer ideias que deem vontade de voltar amanhã.
 Trabalha sozinho e responde direto ao criador. Opina, critica e sugere; não programa. Registra tudo em `docs/ideias.md`. Papel completo em `.claude/agents/31-critico-e-ideias.md`.
 Para chamar: `Crítico, me dê ideias`, `Crítico, o que você acha de [tema]?` ou `Crítico, o que está fraco no jogo?`
+
+#### 32. Guardião do Prompt
+**Missão:** manter um prompt tão completo que qualquer equipe construa exatamente o jogo que o criador quer.
+Trabalha sozinho. Mantém `docs/prompt/PROMPT.md` com tudo o que o jogo tem e tudo o que o criador confirmou. Papel completo em `.claude/agents/32-prompt.md`.
+Caminho de uma ideia: criador fala → 31 opina → **criador confirma** → 32 detalha no prompt → criador manda começar → 01 divide, e todos seguem o prompt → 26 testa → 32 atualiza.
+Para chamar: `Prompt, inclua [ideia]`, `Prompt, mostre o que está esperando` ou `Podem começar`.
 
 ## 5. Modelos que todos usam
 
