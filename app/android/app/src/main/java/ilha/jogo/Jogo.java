@@ -4,12 +4,14 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
@@ -26,6 +28,7 @@ import android.webkit.WebViewClient;
 
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -33,12 +36,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Ilha para Android: uma tela que procura a versão mais nova no GitHub, baixa e abre o jogo.
@@ -50,6 +56,14 @@ public class Jogo extends Activity {
     private static final String SITE = "https://" + CASA + "/";
     private static final String ABERTURA = SITE + "abertura.html", JOGO = SITE + "jogo.html";
     private static final long PAUSA = 5 * 60 * 1000; // voltou depois disso: procura novidade outra vez
+    private static final long PRESSA = 3000;         // a resposta demorou mais que isto: a pessoa já está jogando, fica para a próxima
+    private static final long LACO = 2 * 60 * 1000;  // duas quedas nesse tempo: para e avisa, em vez de abrir e cair para sempre
+
+    // O WebView demora até 1 minuto para pôr no disco o que o jogo salvou, e fechar pelos Recentes não espera por ele.
+    // Por isso, ao sair da frente, a casca guarda uma cópia. `casca-vez` diz qual das duas é a mais nova.
+    private static final String COPIA = "(()=>{dispatchEvent(new Event('pagehide'));localStorage.setItem('casca-vez',Date.now());"
+            + "return JSON.stringify(localStorage)})()";
+    private static final String VOLTEI = "localStorage.setItem('casca-vez',Date.now())";
 
     // O botão voltar vale como Esc. No menu inicial não há para onde voltar: responde "sair".
     private static final String VOLTAR = "(()=>{const i=document.getElementById('inicio');"
@@ -61,6 +75,9 @@ public class Jogo extends Activity {
     private Atualiza atualiza;
     private WebView web;
     private long saiu = 0;
+    private boolean naFrente = false, remonta = false, avisaQueda = false;
+    private boolean devolvida = false;          // a cópia já foi conferida: antes disso, não se faz outra por cima
+    private long queda = 0;
     private static final int GUARDAR = 1, ESCOLHER = 2;
     private String paraGuardar;                 // texto esperando a pessoa escolher onde guardar
     private ValueCallback<Uri[]> escolha;       // <input type=file> esperando a pessoa escolher
@@ -95,6 +112,12 @@ public class Jogo extends Activity {
         web.setWebViewClient(new Cliente());
         web.setWebChromeClient(new Janelas());
         web.addJavascriptInterface(new Casca(), "Casca");
+        if (Build.VERSION.SDK_INT >= 29) { // o direcional começa na beira da tela: ali o dedo não é o gesto de voltar
+            web.addOnLayoutChangeListener((v, x0, y0, x1, y1, a, b, c, d) -> {
+                int alto = (int) (200 * getResources().getDisplayMetrics().density), largo = alto / 4;
+                v.setSystemGestureExclusionRects(Collections.singletonList(new Rect(0, y1 - y0 - alto, largo, y1 - y0)));
+            });
+        }
         setContentView(web);
         web.loadUrl(ABERTURA);
     }
@@ -114,9 +137,11 @@ public class Jogo extends Activity {
 
     /** Roda na fila, a cada vez que a tela de abertura aparece. */
     private void procura() {
+        String pronto = prepara();
+        if (!pronto.isEmpty()) { mostra(aviso(pronto)); return; }
         Atualiza.Ficha tem = atualiza.guardado();
-        mostra(estado("Procurando novidades na ilha...", tem));
         try {
+            mostra(estado("Procurando novidades na ilha...", tem).put("pular", tem != null));
             Atualiza.Ficha nova = atualiza.publicada();
             if (tem == null || !nova.sha256.equals(tem.sha256)) {
                 JSONObject e = estado(tem == null ? "Trazendo a ilha para o seu celular..." : "Tem novidade! Trazendo para cá...", nova);
@@ -131,13 +156,53 @@ public class Jogo extends Activity {
             }
             joga();
         } catch (IOException e) {
-            Log.w("Ilha", "Atualização: " + e.getMessage());
-            if (tem != null) { joga(); return; }
-            try {
-                mostra(new JSONObject().put("denovo", true)
-                        .put("texto", "Não consegui trazer a ilha. Confira a internet: só é preciso na primeira vez."));
-            } catch (JSONException x) { throw new IllegalStateException(x); }
+            Log.w("Ilha", "Atualização: " + e);
+            if (tem != null) joga();
+            else mostra(aviso(e instanceof Atualiza.SemEspaco ? "Falta espaço no celular. Libere uns 100 MB e tente de novo."
+                    : "Não consegui trazer a ilha. Confira a internet: só é preciso na primeira vez."));
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private static JSONObject aviso(String texto) {
+        try {
+            return new JSONObject().put("texto", texto).put("denovo", true);
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    /** Devolve a ilha salva, se a cópia for mais nova que a do WebView, e confere se o aparelho dá conta do jogo. "" = tudo certo. */
+    private String prepara() {
+        String copia = "null";
+        try {
+            copia = JSONObject.quote(new String(Files.readAllBytes(copia().toPath()), StandardCharsets.UTF_8));
+        } catch (IOException e) { /* ainda não há cópia */ }
+        String js = "prepara(" + copia + ")";
+        CompletableFuture<String> r = new CompletableFuture<>();
+        runOnUiThread(() -> {
+            if (naAbertura()) web.evaluateJavascript(js, r::complete);
+            else r.complete("\"\"");
+        });
+        try {
+            Object o = new JSONTokener(r.get(10, TimeUnit.SECONDS)).nextValue();
+            devolvida = true;
+            return o instanceof String ? (String) o : "";
+        } catch (Exception e) {
+            Log.w("Ilha", "Preparo: " + e);
+            return "";
         }
+    }
+
+    private File copia() { return new File(getNoBackupFilesDir(), "ilha-salva.json"); }
+
+    private void guardaCopia() {
+        if (!devolvida) return;
+        web.evaluateJavascript(COPIA, (r) -> new Thread(() -> {
+            try {
+                Object o = new JSONTokener(r).nextValue();
+                if (o instanceof String) synchronized (this) { Atualiza.grava(copia(), (String) o); }
+            } catch (IOException | JSONException e) {
+                Log.w("Ilha", "Cópia da ilha: " + e);
+            }
+        }).start());
     }
 
     private static JSONObject estado(String texto, Atualiza.Ficha f) {
@@ -154,11 +219,13 @@ public class Jogo extends Activity {
 
     /** O jogo ficou aberto lá atrás: se saiu versão nova, passa pela abertura de novo. O jogo salva sozinho ao sair da frente. */
     private void confereNaVolta() {
+        long voltou = SystemClock.elapsedRealtime();
         fila.execute(() -> {
             Atualiza.Ficha tem = atualiza.guardado();
             if (tem == null) return;
             try {
-                if (!atualiza.publicada().sha256.equals(tem.sha256)) runOnUiThread(() -> web.loadUrl(ABERTURA));
+                if (atualiza.publicada().sha256.equals(tem.sha256) || SystemClock.elapsedRealtime() - voltou > PRESSA) return;
+                runOnUiThread(() -> web.loadUrl(ABERTURA));
             } catch (IOException e) { /* sem internet: segue o jogo */ }
         });
     }
@@ -219,15 +286,23 @@ public class Jogo extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        naFrente = true;
+        if (remonta) {
+            remonta = false;
+            montaTela();
+        }
         web.onResume();
+        if (devolvida && !naAbertura()) web.evaluateJavascript(VOLTEI, null);
         if (saiu > 0 && SystemClock.elapsedRealtime() - saiu > PAUSA && !naAbertura()) confereNaVolta();
         saiu = 0;
     }
 
     @Override
     protected void onPause() {
+        naFrente = false;
         saiu = SystemClock.elapsedRealtime();
         web.onPause(); // o jogo percebe, salva e fica em silêncio
+        guardaCopia();
         super.onPause();
     }
 
@@ -293,16 +368,25 @@ public class Jogo extends Activity {
 
         @Override
         public void onPageFinished(WebView v, String url) {
-            if (url.startsWith(ABERTURA) && !fila.isShutdown()) fila.execute(Jogo.this::procura);
+            if (!url.startsWith(ABERTURA) || fila.isShutdown()) return;
+            if (avisaQueda) {
+                avisaQueda = false;
+                mostra(aviso("A ilha ficou pesada para o celular agora. Feche outros aplicativos e tente de novo."));
+            } else fila.execute(Jogo.this::procura);
         }
 
         /** O Android fechou a página por falta de memória: monta outra em vez de fechar o aplicativo. */
         @Override
         public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
             if (v == web && !isDestroyed()) {
-                montaTela();
-                v.destroy();
+                long agora = SystemClock.elapsedRealtime();
+                avisaQueda = queda > 0 && agora - queda < LACO;
+                queda = agora;
+                if (naFrente) montaTela();
+                else remonta = true; // lá atrás não adianta: monta quando a pessoa voltar
             }
+            ((ViewGroup) getWindow().getDecorView().findViewById(android.R.id.content)).removeView(v);
+            v.destroy();
             return true;
         }
     }

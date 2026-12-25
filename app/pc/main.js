@@ -32,9 +32,17 @@ const nome = (f) => {
 
 let baixando = null; // um download por vez, mesmo que a tela de abertura recarregue
 
+const LACO = 2 * 60 * 1000; // duas quedas nesse tempo: para e avisa, em vez de abrir e cair para sempre
+let queda = 0, avisaQueda = false;
+
 async function atualiza() {
+  if (avisaQueda) {
+    avisaQueda = false;
+    mostra({ texto: 'A ilha ficou pesada para o computador agora. Feche outros programas e tente de novo.', denovo: true });
+    return;
+  }
   const tem = guardado(pasta());
-  mostra({ texto: 'Procurando novidades na ilha...', versao: tem ? nome(tem) : '' });
+  mostra({ texto: 'Procurando novidades na ilha...', pular: !!tem, versao: tem ? nome(tem) : '' });
   try {
     const nova = await publicada(net.fetch, FONTE);
     if (nova.sha256 !== tem?.sha256) {
@@ -69,7 +77,12 @@ function abre() {
     if (t.type !== 'keyDown' || t.isAutoRepeat) return;
     if (t.key === 'F11' || (t.alt && t.key === 'Enter')) { e.preventDefault(); janela.setFullScreen(!janela.isFullScreen()); }
   });
-  web.on('render-process-gone', (_, d) => { if (d.reason !== 'clean-exit') janela?.loadURL(`${SITE}abertura.html`); }); // travou: abre de novo
+  web.on('render-process-gone', (_, d) => { // travou: abre de novo
+    if (d.reason === 'clean-exit' || janela.isDestroyed()) return;
+    avisaQueda = queda > 0 && Date.now() - queda < LACO;
+    queda = Date.now();
+    janela.loadURL(`${SITE}abertura.html`);
+  });
   janela.loadURL(`${SITE}abertura.html`);
 }
 

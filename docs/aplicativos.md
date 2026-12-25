@@ -18,6 +18,7 @@ Pedido do criador (25/12/2026): abrir o jogo por um aplicativo no PC e no celula
 ## Regras
 - **Nunca mudar** os endereços internos `ilha://jogo/` (PC) e `appassets.androidplatform.net` (Android), nem os nomes `ilha.jogo` e `Ilha`: a ilha salva depende deles.
 - O repositório precisa continuar **público**, ou os aplicativos não conseguem baixar o jogo.
+- No Android, a casca guarda uma cópia da ilha salva ao sair da frente, porque o WebView demora até 1 minuto para gravar. `casca-vez`, no `localStorage`, diz qual é a mais nova; o jogo não deve mexer nela.
 - `atualiza.js` e `Atualiza.java` têm a mesma lógica: mudou um, mude o outro.
 - Mudança no jogo não mexe na casca. Mudou a casca? O instalador de PC sai sozinho do fluxo **Aplicativo de PC**, mas quem já instalou precisa instalar de novo (por cima, sem perder a ilha).
 - Cada aparelho tem a sua ilha. Levar de um para outro depende do botão de guardar em arquivo (prompt, parte 05, A2). A casca do Android já está pronta para ele: guardar é `window.Casca?.guarda(nome, texto)` (responde no evento `casca:guardou`), porque ali o download comum não funciona; abrir é um `<input type="file">` normal.

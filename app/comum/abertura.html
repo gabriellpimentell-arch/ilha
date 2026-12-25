@@ -28,6 +28,9 @@ body {
 button {
   font: inherit; color: inherit; min-height: 48px; padding: .3em 1.3em; border: 0; border-radius: 1em; background: #ffcf5a; cursor: pointer;
 }
+/* Só aparece se a espera passar de 3 s: numa abertura normal, nem pisca. */
+#pular { visibility: hidden; animation: surge .01s 3s forwards; }
+@keyframes surge { to { visibility: visible; } }
 button:focus-visible { outline: 3px solid #4a3a35; outline-offset: 2px; }
 #versao { position: fixed; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); margin: 0; font-size: 13px; font-weight: 500; opacity: .75; }
 [hidden] { display: none; }
@@ -59,6 +62,24 @@ function mostra({ texto, parte, pular, denovo, versao }) {
   $('pular').hidden = !pular;
   $('denovo').hidden = !denovo;
   if (versao) $('versao').textContent = versao;
+}
+/** Android: devolve a cópia da ilha salva, se for mais nova que a daqui, e diz o que impede de jogar ('' = nada). */
+function prepara(copia) {
+  try {
+    const c = copia ? JSON.parse(copia) : null;
+    if (c && Number(c['casca-vez']) > Number(localStorage.getItem('casca-vez') || 0)) {
+      localStorage.clear();
+      for (const k of Object.keys(c)) localStorage.setItem(k, c[k]);
+    }
+  } catch (e) { console.warn('cópia da ilha:', e); }
+  if (!(window.CSS && CSS.supports('selector(:has(*))') && CSS.supports('container-type: inline-size'))) { // o jogo pede o Chrome 105
+    return 'O celular precisa de uma atualização para abrir a ilha: atualize o "Android System WebView" e o Chrome na Play Store.';
+  }
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return 'Este celular não consegue desenhar a ilha em 3D.';
+  const solta = gl.getExtension('WEBGL_lose_context');
+  if (solta) solta.loseContext();
+  return '';
 }
 </script>
 </body>

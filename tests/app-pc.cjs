@@ -82,6 +82,18 @@ const deve = (cond, msg) => { if (!cond) throw new Error(msg); console.log('  ok
   deve(await numero(p) === '4' && !github.baixou(), 'na vez seguinte já abre a nova');
   await app.close();
 
+  console.log('A página do jogo cai');
+  ({ app, p } = await abre());
+  await numero(p);
+  const cai = () => app.evaluate(({ BrowserWindow: B }) => B.getAllWindows()[0].webContents.forcefullyCrashRenderer());
+  const tela = () => app.evaluate(({ BrowserWindow: B }) => { const w = B.getAllWindows()[0].webContents; return w.executeJavaScript("location.pathname + (document.getElementById('denovo')?.hidden === false ? ' aviso' : '')").catch(() => ''); });
+  const ate = async (alvo) => { for (let i = 0; i < 50; i++) { if (await tela() === alvo) return true; await new Promise((ok) => setTimeout(ok, 200)); } return false; };
+  await cai();
+  deve(await ate('/jogo.html'), 'na primeira vez, abre de novo sozinho');
+  await cai();
+  deve(await ate('/abertura.html aviso'), 'na segunda seguida, para e avisa em vez de insistir');
+  await app.close();
+
   console.log('O jogo de verdade');
   github.publicaDeVerdade();
   ({ app, p } = await abre());

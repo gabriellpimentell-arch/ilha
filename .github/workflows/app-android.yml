@@ -39,6 +39,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
+          cores: 4
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim # o swiftshader_indirect trava e derruba o emulador com o jogo aberto
           disable-animations: true
           script: node tests/app-android.cjs fotos || (timeout 30 adb logcat -d | grep -iE "ilha|chromium|AndroidRuntime" | tail -60; exit 1)
       - if: always()

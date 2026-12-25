@@ -26,9 +26,11 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   await sh('settings put secure immersive_mode_confirmations confirmed'); // o aviso de tela cheia do Android (só na 1ª vez) cobriria o jogo
   if (fotos) fs.mkdirSync(fotos, { recursive: true });
   const foto = (nome) => fotos && d.screenshot({ path: path.join(fotos, `android-${nome}.png`) });
+  /** Fecha como quem vai aos Recentes: sai da frente e, logo depois, o processo morre. Reabre do zero. */
   const abre = async () => {
-    await sh(`am force-stop ${PKG}`);
+    await sh('input keyevent KEYCODE_HOME');
     await dorme(1500);
+    await sh(`am force-stop ${PKG}`);
     github.pedidos = [];
     await sh(`am start -n ${PKG}/ilha.jogo.Jogo`);
     return (await d.webView({ pkg: PKG })).page();
@@ -46,12 +48,12 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   github.publica(jogoFalso(1));
   await p.locator('#denovo').click();
   deve(await numero(p) === '1', 'o botão baixa e abre o jogo');
-  await p.evaluate(() => localStorage.setItem('ilha-teste', 'minha ilha'));
-  await dorme(6000); // o Android leva uns segundos para gravar no disco
+  await p.evaluate(() => localStorage.setItem('ilha-teste', 'minha ilha')); // fechado logo em seguida: não pode se perder
 
   console.log('Nada mudou no GitHub');
   p = await abre();
   deve(await numero(p) === '1' && !github.baixou(), 'abre sem baixar de novo');
+  deve(await p.evaluate(() => localStorage.getItem('ilha-teste')) === 'minha ilha', 'fechar logo depois de salvar não perde nada');
 
   console.log('Versão nova no GitHub');
   github.publica(jogoFalso(2));
@@ -86,10 +88,27 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   p = await abre();
   deve(await numero(p) === '2', 'sem internet: abre a que já tinha');
 
+  console.log('O Android mata a página do jogo (falta de memória)');
+  const mata = async () => {
+    github.pedidos = [];
+    await sh('su 0 kill -9 $(ps -A -o PID,NAME | grep sandboxed_process | awk "{print \\$1}")');
+  };
+  github.publica(jogoFalso(2));
+  p = await abre();
+  await numero(p);
+  await mata();
+  deve(await ate(async () => github.pedidos.length > 0), 'na primeira vez, abre de novo sozinho');
+  await dorme(3000);
+  await mata();
+  await dorme(8000);
+  deve(!github.pedidos.length && await sh(`pidof ${PKG}`), 'na segunda seguida, para e avisa em vez de insistir');
+  await foto('caiu');
+
   console.log('O jogo de verdade');
+  p = await abre();
+  await numero(p);
   github.publicaDeVerdade();
   await p.evaluate(() => localStorage.setItem('ilha-opcoes', '{"graficos":"leve"}'));
-  await dorme(6000);
   p = await abre();
   await p.locator('.inicio-botao').first().waitFor({ timeout: 240000 });
   await dorme(3000);
@@ -110,7 +129,7 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   await sh(`am force-stop ${PKG}`);
   await d.installApk(PRONTO);
   await sh('am start -n ilha.jogo/ilha.jogo.Jogo');
-  await dorme(60000);
+  await dorme(90000);
   await foto('3-assinado'); // conferir no olho: nele não dá para espiar a página
   deve(await sh('pidof ilha.jogo'), 'instala e fica aberto');
 

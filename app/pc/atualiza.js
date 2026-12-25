@@ -24,7 +24,9 @@ function guardado(pasta) {
   try {
     const ficha = confere(JSON.parse(fs.readFileSync(path.join(pasta, 'atual.json'), 'utf8')));
     const caminho = path.join(pasta, local(ficha));
-    return fs.statSync(caminho).size > 0 ? { ...ficha, caminho } : null;
+    const { bytes } = JSON.parse(fs.readFileSync(path.join(pasta, 'atual.json'), 'utf8'));
+    const { size } = fs.statSync(caminho);
+    return size > 0 && (bytes ?? size) === size ? { ...ficha, caminho } : null; // cortado no meio: baixa de novo
   } catch { return null; }
 }
 
@@ -57,8 +59,9 @@ async function baixa(busca, fonte, ficha, pasta, progresso = () => {}) {
   if (crypto.createHash('sha256').update(gz).digest('hex') !== ficha.sha256) throw new Error('download estragado');
 
   fs.mkdirSync(pasta, { recursive: true });
-  grava(path.join(pasta, local(ficha)), zlib.gunzipSync(gz, { maxOutputLength: TETO }));
-  grava(path.join(pasta, 'atual.json'), JSON.stringify(ficha));
+  const jogo = zlib.gunzipSync(gz, { maxOutputLength: TETO });
+  grava(path.join(pasta, local(ficha)), jogo);
+  grava(path.join(pasta, 'atual.json'), JSON.stringify({ ...ficha, bytes: jogo.length }));
   for (const f of fs.readdirSync(pasta)) { // versões velhas
     if (/^jogo-.*\.html/.test(f) && f !== local(ficha)) fs.rmSync(path.join(pasta, f), { force: true });
   }
@@ -67,7 +70,7 @@ async function baixa(busca, fonte, ficha, pasta, progresso = () => {}) {
 /** Troca de uma vez só: nunca deixa um arquivo pela metade com o nome certo. */
 function grava(caminho, dados) {
   const novo = `${caminho}.novo`;
-  fs.writeFileSync(novo, dados);
+  fs.writeFileSync(novo, dados, { flush: true }); // no disco de verdade antes de valer
   fs.renameSync(novo, caminho);
 }
 
