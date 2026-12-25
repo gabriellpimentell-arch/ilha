@@ -19,6 +19,7 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   deve(d, 'emulador ligado');
   d.setDefaultTimeout(60000);
   const sh = async (c) => (await d.shell(c)).toString().trim();
+  await sh('wm size 540x1200; wm density 210'); // mesmo tamanho em dp, 4 vezes menos pontos: o emulador desenha sem placa de vídeo
   await d.installApk(APK);
   await sh(`pm clear ${PKG}`);
   await sh('settings put secure immersive_mode_confirmations confirmed'); // o aviso de tela cheia do Android (só na 1ª vez) cobriria o jogo
@@ -86,7 +87,7 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
   console.log('O jogo de verdade');
   github.publicaDeVerdade();
-  await p.evaluate(() => localStorage.setItem('ilha-opcoes', '{"graficos":"leve"}')); // o emulador desenha sem placa de vídeo
+  await p.evaluate(() => localStorage.setItem('ilha-opcoes', '{"graficos":"leve"}'));
   await dorme(6000);
   p = await abre();
   await p.locator('.inicio-botao').first().waitFor({ timeout: 240000 });

@@ -24,6 +24,8 @@ jobs:
       - run: npm ci && node tools/build.mjs && node tools/publica.mjs
       - run: ./gradlew assembleDebug assembleRelease --no-daemon
         working-directory: app/android
+      - uses: actions/upload-artifact@v7 # para assinar com a chave, fora daqui
+        with: { name: android-sem-assinatura, path: app/android/app/build/outputs/apk/release/app-release-unsigned.apk }
       - run: npm install --no-save playwright@1.63.0
       - name: Liga a aceleração do emulador
         run: |
@@ -42,8 +44,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: android-fotos, path: fotos, if-no-files-found: ignore }
-      - uses: actions/upload-artifact@v7 # para assinar com a chave, fora daqui
-        with: { name: android-sem-assinatura, path: app/android/app/build/outputs/apk/release/app-release-unsigned.apk }
       - if: github.ref == 'refs/heads/main'
         run: bash tools/solta.sh app/android/pronto/Ilha-Android.apk
         env: { GH_TOKEN: '${{ github.token }}' }
