@@ -36,8 +36,10 @@ const deve = (cond, msg) => { if (!cond) throw new Error(msg); console.log('  ok
   github.publica(jogoFalso(1));
   await p.locator('#denovo').click();
   deve(await numero(p) === '1', 'o botão baixa e abre o jogo');
-  await p.evaluate(() => localStorage.setItem('ilha-teste', 'minha ilha'));
-  await app.close();
+  await p.evaluate(() => addEventListener('pagehide', () => localStorage.setItem('ilha-teste', 'minha ilha'))); // o jogo também salva ao fechar
+  const fim = app.waitForEvent('close');
+  await app.evaluate(({ BrowserWindow: B }) => { setTimeout(() => B.getAllWindows()[0].close(), 50); }); // como quem clica no X
+  await fim;
 
   console.log('Nada mudou no GitHub');
   ({ app, p } = await abre());

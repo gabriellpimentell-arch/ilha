@@ -177,3 +177,13 @@ Feita por um time de 30 chefes, trocado depois da versão pelos 17 agentes de `d
   - `icon()` devolve uma imagem dentro do svg: CSS não pinta os traços.
   - Quem sai de uma lista (lote, `tall`) tem de sair de todas no mesmo instante: a tela de erro veio daí.
 - **Pendente:** testar em celular e computador de verdade; ouvir os sons; `docs/JOGO.md` ainda descreve a 0.6; comprimir modelos (o pacote está perto de 32 MB).
+
+## Aplicativos de PC e Android (2026-12-25)
+
+**Pedido do criador:** abrir a Ilha por um aplicativo no PC e no celular, e cada mudança que for para o GitHub chegar sozinha.
+
+- **Cascas** em `app/`: ao abrir, procuram o jogo mais novo na página de downloads do GitHub, baixam, conferem e abrem. Sem internet, abrem o último. A ilha salva não se perde ao atualizar.
+- **GitHub Actions** (`.github/workflows/`): cada envio é testado; o que entra na `main` e passa é publicado. O instalador é testado num Windows, e o APK, num celular emulado.
+- **No jogo** (`src/device.js`): dentro do aplicativo de Android o controle é sempre de toque, e o botão voltar, que chega como Esc, não troca para teclado.
+- **Aprendido:** há Android que diz ter mouse; não dá para confiar só em `pointer: coarse`. O aviso de tela cheia do Android pega o primeiro toque em voltar.
+- **Pendente:** testar num celular e num PC de verdade. Os aplicativos não têm certificado de loja: o Windows e o Android avisam na instalação.

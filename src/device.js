@@ -19,7 +19,7 @@ export function detecta({ grosso, pontos, mac, lado }) {
 function ambiente(w, h) {
   const s = window.screen;
   return {
-    grosso: matchMedia('(pointer: coarse)').matches,
+    grosso: matchMedia('(pointer: coarse)').matches || 'Casca' in window, // no aplicativo de Android, sempre dedo (há celular que diz ter mouse)
     pontos: navigator.maxTouchPoints || 0,
     mac: /Mac/.test(navigator.userAgentData?.platform || navigator.platform || ''),
     lado: Math.min(s?.width || w, s?.height || h),

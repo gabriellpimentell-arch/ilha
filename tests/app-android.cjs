@@ -9,6 +9,8 @@ const APK = path.join(__dirname, '../app/android/app/build/outputs/apk/debug/app
 const PKG = 'ilha.jogo.teste';
 const [fotos] = process.argv.slice(2);
 const deve = (cond, msg) => { if (!cond) throw new Error(msg); console.log('  ok:', msg); };
+/** Espera até 60 s a condição valer: no emulador o jogo anda bem devagar. */
+const ate = async (fn) => { for (let i = 0; i < 60; i++) { if (await fn()) return true; await dorme(1000); } return false; };
 const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 (async () => {
@@ -19,6 +21,7 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
   const sh = async (c) => (await d.shell(c)).toString().trim();
   await d.installApk(APK);
   await sh(`pm clear ${PKG}`);
+  await sh('settings put secure immersive_mode_confirmations confirmed'); // o aviso de tela cheia do Android (só na 1ª vez) cobriria o jogo
   if (fotos) fs.mkdirSync(fotos, { recursive: true });
   const foto = (nome) => fotos && d.screenshot({ path: path.join(fotos, `android-${nome}.png`) });
   const abre = async () => {
@@ -83,22 +86,23 @@ const dorme = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
   console.log('O jogo de verdade');
   github.publicaDeVerdade();
+  await p.evaluate(() => localStorage.setItem('ilha-opcoes', '{"graficos":"leve"}')); // o emulador desenha sem placa de vídeo
+  await dorme(6000);
   p = await abre();
   await p.locator('.inicio-botao').first().waitFor({ timeout: 240000 });
   await dorme(3000);
   await foto('2-menu');
   deve(!(await p.locator('#erro').isVisible()), 'abre no menu sem erro');
-  console.log('  tela:', await p.evaluate(() => `${innerWidth}x${innerHeight}, ${document.body.className}`));
+  const tela = await p.evaluate(() => `${innerWidth}x${innerHeight}, ${document.body.className}`);
+  deve(/celular/.test(tela) && /toque/.test(tela), `o jogo sabe que está num celular (${tela})`);
   const aba = () => p.evaluate(() => document.getElementById('inicio').dataset.vista);
   await p.evaluate(() => [...document.querySelectorAll('.inicio-botao')].find((b) => b.textContent.startsWith('Opções')).click());
   deve(await aba() === 'opcoes', 'as opções abrem');
   await sh('input keyevent KEYCODE_BACK');
-  await dorme(3000);
-  deve(await aba() === 'casa' && await frente(), 'o botão voltar fecha as opções');
+  deve(await ate(async () => await aba() === 'casa') && await frente(), 'o botão voltar fecha as opções');
   deve(await p.evaluate(() => document.body.classList.contains('toque')), 'os controles de toque continuam');
   await sh('input keyevent KEYCODE_BACK');
-  await dorme(3000);
-  deve(!(await frente()), 'no menu inicial, o botão voltar sai do jogo');
+  deve(await ate(async () => !(await frente())), 'no menu inicial, o botão voltar sai do jogo');
 
   await d.close();
   console.log('PASSOU');

@@ -10,6 +10,7 @@ HTML com Three.js 0.187, módulos ES, sem framework. Modelos feitos por scripts 
 | Testar regras e modelos | `node tests/check.mjs` |
 | Montar o jogo | `node tools/build.mjs` |
 | Testar no navegador | `node tests/jogo.cjs [pasta-fotos] [cenários ou parte=N]`; com `lista`, mostra as partes |
+| Testar os aplicativos | `node tests/app-pc.cjs` e `node tests/app-android.cjs` ([aplicativos.md](../aplicativos.md)) |
 | Tirar foto | `node tools/foto.cjs saida.png '{"cx":33,"cz":22,"dist":7,"hora":10}'` |
 | Ver um modelo de perto | `node tools/vitrine.mjs`, depois `dist/vitrine.html?m=player,coelho&d=3` |
 | Refazer modelos | `python blender/<arquivo>.py` num ambiente com `bpy` |

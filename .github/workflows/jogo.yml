@@ -9,6 +9,7 @@ permissions:
   contents: write # para pôr os arquivos na página de downloads
 concurrency:
   group: jogo-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
   jogo:
     runs-on: ubuntu-latest

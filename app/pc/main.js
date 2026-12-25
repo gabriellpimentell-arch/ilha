@@ -61,7 +61,6 @@ function abre() {
   janela.maximize();
   janela.show();
   janela.on('page-title-updated', (e) => e.preventDefault());
-  janela.on('close', () => web.session.flushStorageData()); // grava o jogo salvo no disco antes de sair
   web.on('did-finish-load', () => { if (naAbertura()) atualiza(); });
   // O jogo só anda dentro dele mesmo.
   web.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -77,7 +76,7 @@ function abre() {
 if (!app.requestSingleInstanceLock()) app.quit(); // já está aberto
 else {
   app.on('second-instance', () => { if (janela?.isMinimized()) janela.restore(); janela?.focus(); });
-  app.on('window-all-closed', () => app.quit());
+  app.on('window-all-closed', () => { session.defaultSession.flushStorageData(); app.quit(); }); // o jogo salva ao fechar a janela: grava no disco antes de sair
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     protocol.handle('ilha', responde);
