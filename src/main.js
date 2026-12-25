@@ -5,7 +5,9 @@ import { cellX, cellZ, clamp, makeEvents } from './core.js';
 import { frontOf, yawOf } from './data/buildings.js';
 import { curveUniform } from './material.js';
 import { loadAssets } from './assets.js';
-import { MAP } from './data/map.js';
+import { mapaDe } from './data/ilhota.js';
+import { createHistoria } from './historia.js';
+import { createBarco } from './barco.js';
 import { createWorld } from './world.js';
 import { createTempo } from './tempo.js';
 import { createClima } from './clima.js';
@@ -145,7 +147,8 @@ async function start() {
   resize();
   ctx.device.on(resize);
 
-  ctx.world = createWorld(MAP, state.world, ctx.events);
+  ctx.world = createWorld(mapaDe(state), state.world, ctx.events);
+  ctx.historia = createHistoria(ctx);
   state.world = null; // daqui em diante quem manda é ctx.world (o save lê de lá)
   ctx.tempo = createTempo(ctx);
   ctx.terrain = createTerrain(ctx);
@@ -165,6 +168,7 @@ async function start() {
   ctx.npcs = createNpcs(ctx);
   ctx.critters = createCritters(ctx);
   ctx.fazenda = createFazenda(ctx);
+  ctx.barco = createBarco(ctx);
   ctx.shop = createShop(ctx);
   ctx.progress = createProgress(ctx);
   ctx.home = createInterior(ctx);
