@@ -58,7 +58,7 @@ Uma ilha pequena, calma e bonita, que é sua: você planta, pesca, conversa com 
 - Texto do jogo é curto, com humor leve, e não supõe menino ou menina.
 
 ## 0.4. A equipe
-São 21 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
+São 22 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
 
 | Nº | Agente | Cuida de |
 | --- | --- | --- |
@@ -83,6 +83,7 @@ São 21 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor
 | 19 | Telas e Menus | Botões, janelas, menu, opções |
 | 20 | Som e Música | Músicas, efeitos, vozes, volumes |
 | 21 | Aplicativo de PC e Publicação | Instalador, atualização pelo GitHub, página de downloads |
+| 22 | Intérprete | Entende a ideia do criador, completa e decide missões, itens e quantidades |
 
 ## 0.5. Jeito de trabalhar
 1. O criador dá a ideia e o Crítico opina.

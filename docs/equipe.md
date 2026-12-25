@@ -1,6 +1,6 @@
 # Equipe da Ilha
 
-21 agentes, com as fichas em `.claude/agents/`. Nenhum outro agente trabalha no jogo. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
+22 agentes, com as fichas em `.claude/agents/`. Nenhum outro agente trabalha no jogo. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
 
 | Nº | Agente | Cuida de |
 | --- | --- | --- |
@@ -25,11 +25,12 @@
 | 19 | Telas e Menus | botões, janelas, menu, opções |
 | 20 | Som e Música | músicas, efeitos, vozes, volumes |
 | 21 | Aplicativo de PC e Publicação | instalador, atualização pelo GitHub, página de downloads |
+| 22 | Intérprete | entende a ideia do criador, completa e decide missões, itens e quantidades |
 
-As fichas 1 a 15 vieram do criador (projeto Estesia) e foram adaptadas para a Ilha. As 18 a 21 dividem o que antes era tudo do Técnico (pedido do criador, 25/12/2026).
+As fichas 1 a 15 vieram do criador (projeto Estesia) e foram adaptadas para a Ilha. A 22 é pedido dele (25/12/2026): decide sozinha o que ele deixar em aberto. As 18 a 21 dividem o que antes era tudo do Técnico (pedido do criador, 25/12/2026).
 
 ## Caminho de uma ideia
-1. O criador dá a ideia e o Crítico opina.
+1. O criador dá a ideia; o **Intérprete** entende, completa e decide os detalhes. O Crítico opina se ele pedir.
 2. **O criador confirma.** O agente de Prompt detalha no prompt.
 3. O criador manda começar. O Diretor divide, e todos seguem o prompt.
 4. O Engenheiro-chefe junta, o de Testes testa, o Diretor confere com fotos do jogo e o agente de Prompt atualiza.
