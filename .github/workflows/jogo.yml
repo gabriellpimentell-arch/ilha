@@ -23,6 +23,7 @@ jobs:
       - run: node tests/check.mjs
       - run: npm install --no-save playwright@1.63.0 && npx playwright install --only-shell chromium
       - run: node tests/jogo.cjs fotos carregar,menu
+      - run: node tests/recomeco.cjs fotos casa inteira # a história na tela: do acordar à casa pronta
       - run: node tools/publica.mjs
       - if: github.ref == 'refs/heads/main'
         run: bash tools/solta.sh jogo

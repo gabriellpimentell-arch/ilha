@@ -217,8 +217,10 @@ function naPagina() {
     if (!p) { erra(`${tipo}: obra não existe ou não se alcança`); return false; }
     await anda(p[0], p[1]);
     await js(([a, b]) => T.vira(a, b), p.slice(2));
-    const h = await hud();
-    if (!/obra/i.test(h.dica)) erra(`ao lado da obra ${tipo}, Agir diz "${h.dica}"`);
+    // uma flor ou galho ali do lado pode passar na frente: a pessoa colhe e aperta de novo
+    for (let i = 0; i < 3 && !/obra/i.test((await hud()).dica); i++) { console.log(`   (ao lado da obra ${tipo}, Agir foi "${(await hud()).dica}")`); await tecla('KeyE', 1.4); }
+    const h2 = (await hud()).dica;
+    if (!/obra/i.test(h2)) erra(`ao lado da obra ${tipo}, Agir diz "${h2}"`);
     await tecla('KeyE', 0.4);
     if (!await janela()) { erra(`a plaquinha de ${tipo} não abriu`); return false; }
     return true;
@@ -517,7 +519,7 @@ function naPagina() {
       if (c < 0) { erra('a Flora não desembarcou em 60 s'); const v = await js(() => __jogo.historia.viagem); await js((x) => __jogo.historia.desembarca(x), v); } await passo(2); await foto('flora-chegou'); await conversa(); console.log('chegou em', c, 'avisos', await avisos(), JSON.stringify(await hud()));
     },
     async floricultura() {
-      const f = await js(async () => { for (let i = 0; i < 8; i++) { const n = __jogo.npcs.list.find((v) => v.id === 'ovelha'); if (!n) return 'a Flora não está na lista de vizinhos'; const w = __jogo.world, x = T.cel(n.pos.x), z = T.cel(n.pos.z), l = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([a, b]) => [x + a, z + b]).find((q) => w.path(...__jogo.player.cell(), ...q)); if (!l) { await __passo(1); continue; } await T.anda(...l); await T.vira(n.pos.x - __jogo.player.pos.x, n.pos.z - __jogo.player.pos.z); if (/Conversar com Flora/.test(document.getElementById('dicaTexto').textContent)) return ''; } return 'não alcancei a Flora'; });
+      const f = await js(async () => { for (let i = 0; i < 8; i++) { const n = __jogo.npcs.list.find((v) => v.id === 'ovelha'); if (!n) return 'a Flora não está na lista de vizinhos'; const w = __jogo.world, x = T.cel(n.pos.x), z = T.cel(n.pos.z), l = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([a, b]) => [x + a, z + b]).find((q) => w.path(...__jogo.player.cell(), ...q)); if (!l) { await __passo(1); continue; } await T.anda(...l); await T.vira(n.pos.x - __jogo.player.pos.x, n.pos.z - __jogo.player.pos.z); if (!document.getElementById('dica').hidden && /Conversar com Flora/.test(document.getElementById('dicaTexto').textContent)) return ''; } return 'não alcancei a Flora'; });
       if (f) erra(f); await kb.press('KeyE'); await passo(0.6); await foto('conversa-flora'); console.log((await conversa()).join('\n   '));
       if (!await aberta('flora')) { erra('a Flora não pediu a floricultura'); await js(() => __jogo.historia.abrir('flora')); }
       await finca('lote_floricultura'); await passo(1); await conversa(); await passo(1); await foto('floricultura-fincada'); await constroi('florist'); console.log(await missoes(), await avisos());
@@ -548,7 +550,7 @@ function naPagina() {
             const w = __jogo.world, x = T.cel(n.pos.x), z = T.cel(n.pos.z), l = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([a, b]) => [x + a, z + b]).filter((q) => w.path(...__jogo.player.cell(), ...q)).sort((a, b) => w.path(...__jogo.player.cell(), ...a).length - w.path(...__jogo.player.cell(), ...b).length)[0];
             if (!l) { await __passo(1.5); continue; }
             await T.anda(...l); await T.vira(n.pos.x - __jogo.player.pos.x, n.pos.z - __jogo.player.pos.z);
-            if (document.getElementById('dicaTexto').textContent === `Conversar com ${n.data.nome}`) return '';
+            if (!document.getElementById('dica').hidden && document.getElementById('dicaTexto').textContent === `Conversar com ${n.data.nome}`) return '';
           }
           return `não alcancei: dica "${document.getElementById('dicaTexto').textContent}", ele em ${T.cel(n.pos.x)},${T.cel(n.pos.z)}`;
         }, npc);
@@ -562,7 +564,7 @@ function naPagina() {
         const t = Date.now();
         if (await feita(m.id)) continue;
         if (await js(() => __jogo.systems.hour() >= 18 || __jogo.systems.hour() < 7)) { await js(() => __jogo.systems.sleep()); await passo(1); }
-        if (m.chega) { const s = await js(async (id) => { for (let i = 0; i < 260; i++) { if (__jogo.historia.naIlha(id)) return i; await __passo(1); } return -1; }, m.npc); if (s < 0) { erra(`${m.id}: ${m.npc} não chegou em 260 s`); continue; } }
+        if (m.chega) { const s = await js(async (id) => { for (let i = 0; i < 260; i++) { if (__jogo.historia.naIlha(id)) return i; await __passo(1); } return -1; }, m.npc); if (s < 0) { erra(`${m.id}: ${m.npc} não chegou em 260 s`); continue; } await passo(1); }
         if (!await aberta(m.id)) {
           for (let i = 0; i < 3 && !await aberta(m.id); i++) await fala(m.npc, 'Sobre', 'Pode', 'Conversar');
           if (!await aberta(m.id)) { erra(`${m.id}: a conversa não abriu a missão`); await js((i) => __jogo.historia.abrir(i), m.id); }
