@@ -409,7 +409,7 @@ export function createPlayer(ctx) {
     group.updateWorldMatrix(true, false);
     body.updateWorldMatrix(true, false);
     toque.L = toque.R = null;
-    if (playing === 'pickup') toque.R = poe(toqueR, -0.02, -0.03, alvo.alto);
+    if (playing === 'pickup') toque.R = poe(toqueR, -0.02, alvo.rente, alvo.alto);
     else if (playing === 'plant') { // aperta a terra, uma mão de cada vez
       const m = 0.02 * Math.sin((clock - 0.14) * 26);
       toque.L = poe(toqueL, 0.07, -0.08, 0.015 + m);
@@ -568,13 +568,13 @@ export function createPlayer(ctx) {
       if (!o) return;
       const duro = w.blocked(o.cx, o.cz), x = cellX(o.cx), z = cellZ(o.cz), d = Math.hypot(x - pos.x, z - pos.z);
       if (d < 0.05 || (name === 'pickup' && duro)) return;
-      const r = TRONCO[o.type] ?? 0.12, para = duro ? PARA.shake : name === 'shake' ? r + PERTO + 0.05 : PARA.pickup;
+      const r = TRONCO[o.type] ?? 0.12, para = duro ? PARA.shake : name === 'shake' ? r + PERTO + 0.05 : PARA.pickup + (o.type === 'horta' ? 0.1 : 0); // a cabeça não entra na folhagem
       const k = clamp(d - para, -PASSINHO, PASSINHO);
       rotTo = Math.atan2(x - pos.x, z - pos.z);
       faltaX = (x - pos.x) / d * k;
       faltaZ = (z - pos.z) / d * k;
       if (duro) entra = Math.max(0, d - k - r - PERTO);
-      alvo = { x, y: w.topY(o.cx, o.cz), z, pega: true, raio: r, alto: name === 'pickup' ? 0.06 : duro ? 0.52 : 0.25 };
+      alvo = { x, y: w.topY(o.cx, o.cz), z, pega: true, raio: r, rente: o.type === 'horta' ? -0.11 : -0.03, alto: name === 'pickup' ? (o.type === 'horta' ? 0.12 : 0.06) : duro ? 0.52 : 0.25 };
       return;
     }
     const [cx, cz] = player.frontCell();

@@ -812,7 +812,7 @@ export function createRig(group) {
     const livre = air || stepW > 0.05 || Math.abs(P[C['root.py']]) > 0.004 || Math.abs(P[C['root.rx']]) > 0.05 || (cur && cur.def.hold && cur.name !== 'fishing') || Math.hypot(lado, frente) > 0.5;
     plantado = !livre;
     for (const k of ['L', 'R']) {
-      const f = pisa[k], quer = P[C['foot' + k]] + (cur ? rig.vai : 0);
+      const f = pisa[k], quer = P[C['foot' + k]] + rig.vai;
       if (livre) { f.x = 0; f.z = P[C['foot' + k]]; f.q = -1; f.alto = 0; continue; }
       f.x -= lado; f.z -= frente; f.x0 -= lado; f.z0 -= frente;
       const longe = Math.hypot(f.x, f.z - quer);
