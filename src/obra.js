@@ -62,6 +62,12 @@ export function createObra(ctx) {
     if (todas.some(([x, z]) => x < 1 || z < 1 || x >= N - 1 || z >= N - 1)) return nao(AVISOS.terreno_borda);
     if (todas.some(([x, z]) => isBuilding(world.objectAt(x, z)?.type) || world.isBridge(x, z))) return nao(AVISOS.terreno_dono);
     if (todas.some(([x, z]) => world.h(x, z) === 0)) return nao(AVISOS.terreno_agua);
+    if (o.type === 'celeiro') { // não tem calçada guardada, mas os bichos saem pela porta
+      const { cx, cz } = doorOf(o);
+      if (!world.h(cx, cz)) return nao(AVISOS.terreno_agua);
+      if (isBuilding(world.objectAt(cx, cz)?.type)) return nao(AVISOS.terreno_dono);
+      if (Math.abs(world.h(cx, cz) - world.h(o.cx, o.cz)) > 1) return nao(AVISOS.terreno_degrau);
+    }
     const portas = world.buildings.flatMap((b) => stripOf(b.obj));
     if (lote.some(([x, z]) => portas.some(([a, c]) => a === x && c === z))) return nao(AVISOS.terreno_porta);
     const saem = [];

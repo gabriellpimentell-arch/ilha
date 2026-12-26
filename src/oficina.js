@@ -143,7 +143,7 @@ export function createOficina(ctx) {
   /** Avisa o que entrou; quando uma obra ou missão pede aquilo, traz a conta. */
   function aviso(da) {
     const pede = Object.keys(da).map((id) => ({ id, p: historia.pede(id) })).find((x) => x.p)?.p;
-    toast(`+${listaDe(da)}${pede ? `. ${pede.texto}: ${pede.tem}/${pede.precisa}` : ''}`);
+    toast(`+${listaDe(da)}${pede ? `. ${pede.texto} ${pede.tem}/${pede.precisa}` : ''}`);
   }
 
   // ---------- catar e sacudir ----------

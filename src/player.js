@@ -1,11 +1,12 @@
 // Jogador: movimento, colisão, pulinho de nível e ferramenta na mão.
-import { Box3, Color, CylinderGeometry, Euler, Float32BufferAttribute, Group, Mesh, Quaternion, Vector3 } from 'three';
+import { Box3, Color, CylinderGeometry, Euler, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Quaternion, SphereGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { N, cellX, cellZ, toCell, inMap, clamp, damp, lerp } from './core.js';
+import { N, WATER_Y, cellX, cellZ, toCell, inMap, clamp, damp, lerp } from './core.js';
 import { createRig } from './anim.js';
 import { createOutfit } from './outfit.js';
 import { DUAS_MAOS, createGrip } from './empunha.js';
-import { toon } from './material.js';
+import { curve, toon } from './material.js';
+import { isCrop } from './systems.js';
 
 const R = 0.28;
 const WALK = 2.1, RUN = 3.9;
@@ -25,13 +26,36 @@ const RECOVER = 1.5; // m/s para se afastar de uma borda que acabou de virar só
 const TOOLS = {
   shovel: { actions: ['dig', 'build'], scale: 0.86, y: 0, maos: DUAS_MAOS.shovel },
   hoe: { actions: ['hoe'], scale: 0.86, y: 0, maos: DUAS_MAOS.hoe },
-  can: { actions: ['water'], scale: 0.85, y: 0 },
+  can: { actions: ['water', 'encher'], scale: 0.85, y: 0, tip: [0, -0.11, 0.34] }, // tip: a boca do bico
   net: { actions: ['net'], alto: 0.78, y: 0, maos: DUAS_MAOS.net },
   rod: { actions: ['cast', 'fishing', 'reel'], alto: 1.15, y: 0.04, carry: true },
   // história (1.0): só na mão de quem já ganhou ou fez
   axe: { actions: ['axe'], scale: 0.86, y: 0, maos: DUAS_MAOS.axe },
   pick: { actions: ['pick'], scale: 0.86, y: 0, maos: DUAS_MAOS.pick },
 };
+// Distância (m) do jogador ao meio da célula do alvo em que o golpe encosta: ao agir, ele dá um passinho até lá.
+const PARA = { axe: 0.8, pick: 0.93, water: 0.84, encher: 0.8, dig: 0.85, build: 0.85, hoe: 0.85, martelar: 0.9 }, PASSINHO = 0.32;
+// Regador, no espaço do jogador: [instante, quanto o bico desce (rad)]. JORRO: de quando a quando sai água.
+const TOMBA = {
+  water: [[0, 0], [0.18, 0.05], [0.42, 0.98], [0.56, 0.9], [0.7, 1], [0.84, 0.92], [1.04, 0]],
+  encher: [[0, 0], [0.34, -0.36], [0.56, -0.4], [0.76, -0.1], [0.95, 0]],
+};
+const JORRO = [0.4, 0.88], GOTAS = 64, POR_S = 90, QUEDA = 0.3, PESO = 9;
+// Marteladas, no espaço do jogador: [instante, mão (x,y,z), direção do cabo até a cabeça]. A estaca fica em ESTACA e desce a cada batida.
+const ESTACA = { x: 0.03, z: 0.38, alto: 0.44, desce: 0.055, bate: [0.22, 0.5, 0.79] };
+const batida = (i) => [-0.115, ESTACA.alto - ESTACA.desce * i + 0.075, 0.17, 0.57, -0.02, 0.82], ergue = [-0.23, 0.6, 0.2, -0.3, 0.62, 0.72];
+const MARTELO = [
+  [0, -0.22, 0.38, 0.1, -0.1, -0.7, 0.7], [0.14, ...ergue], [0.22, ...batida(0)], [0.255, ...batida(1)], [0.29, ...batida(1)], [0.42, ...ergue], [0.5, ...batida(1)], [0.535, ...batida(2)], [0.57, ...batida(2)],
+  [0.7, ...ergue], [0.79, ...batida(2)], [0.825, ...batida(3)], [0.9, ...batida(3)], [1.05, -0.22, 0.4, 0.1, -0.1, -0.7, 0.7],
+];
+/** Lê a trilha [[t, ...valores], ...] em t, macio; escreve em out. */
+function le(trilha, t, out) {
+  let i = 1;
+  while (i < trilha.length - 1 && t > trilha[i][0]) i++;
+  const a = trilha[i - 1], b = trilha[i], k = clamp((t - a[0]) / (b[0] - a[0]), 0, 1), e = k * k * (3 - 2 * k);
+  for (let j = 1; j < a.length; j++) out[j - 1] = lerp(a[j], b[j], e);
+  return out;
+}
 const DOWN = new Vector3(0, -1, 0), SIDE = new Vector3(1, 0, 0);
 const CARRY = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.5, 0.85, 0.12).normalize());
 const GRIP = new Quaternion(); // em uso: segue o braço
@@ -41,19 +65,65 @@ const SWORD_ACTIONS = ['slash', 'slash2'];
 const CHAO = ['deitado', 'acordar']; // deitado na areia: não anda nem é empurrado
 const SHIELD_SIDE = new Quaternion().setFromEuler(new Euler(0.1, 1.15, 0)), SHIELD_FRONT = new Quaternion().setFromEuler(new Euler(-0.1, 0.06, 0));
 
+const peca = (r0, r1, h, cor) => {
+  const g = new CylinderGeometry(r0, r1, h, 14), c = new Color(cor), n = g.attributes.position.count;
+  g.setAttribute('color', new Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
+  return g;
+};
 /** Martelinho da ação `martelar`: cabo de madeira e cabeça deitada, com a face de bater para a frente. */
 function criaMartelo() {
-  const peca = (r0, r1, h, cor) => {
-    const g = new CylinderGeometry(r0, r1, h, 14), c = new Color(cor), n = g.attributes.position.count;
-    g.setAttribute('color', new Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
-    return g;
-  };
   const cabo = peca(0.017, 0.021, 0.27, '#d8a56c').translate(0, -0.115, 0);
   const cabeca = peca(0.045, 0.045, 0.1, '#8b98a6').rotateX(Math.PI / 2).translate(0, -0.25, 0);
   const faces = [-1, 1].map((k) => peca(0.053, 0.053, 0.028, '#6f7c8b').rotateX(Math.PI / 2).translate(0, -0.25, 0.06 * k));
   const m = new Mesh(mergeGeometries([cabo, cabeca, ...faces]), toon);
   m.castShadow = true;
   return m;
+}
+
+/** Estaquinha que o martelo finca: origem no topo. */
+function criaEstaca() {
+  const m = new Mesh(mergeGeometries([peca(0.03, 0.026, 0.4, '#b98a5a').translate(0, -0.2, 0), peca(0.034, 0.034, 0.022, '#d8a56c').translate(0, -0.011, 0), peca(0.026, 0.003, 0.09, '#9a6b45').translate(0, -0.445, 0)]), toon);
+  m.castShadow = true;
+  return m;
+}
+
+/** Água do regador: gotas que saem do bico e caem em cima do alvo. */
+function criaJorro(scene) {
+  const mesh = new InstancedMesh(new SphereGeometry(0.017, 8, 6), curve(new MeshBasicMaterial({ color: '#8fe3f2' })), GOTAS);
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  scene.add(mesh);
+  const g = Array.from({ length: GOTAS }, () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, chao: 0, vida: 0 }));
+  const m = new Matrix4(), q = new Quaternion(), p = new Vector3(), s = new Vector3(), v = new Vector3();
+  let prox = 0;
+  return {
+    /** Solta uma gota de `de` que chega a (x, y, z) em QUEDA segundos. */
+    solta(de, x, y, z) {
+      const o = g[prox++ % GOTAS];
+      o.x = de.x; o.y = de.y; o.z = de.z; o.chao = y; o.vida = QUEDA + 0.14;
+      o.vx = (x - de.x) / QUEDA; o.vz = (z - de.z) / QUEDA; o.vy = (y - de.y) / QUEDA + PESO * QUEDA / 2;
+      mesh.visible = true;
+    },
+    update(dt) {
+      if (!mesh.visible) return;
+      let viva = false;
+      g.forEach((o, i) => {
+        o.vida -= dt;
+        let k = 0;
+        if (o.vida > 0) {
+          viva = true;
+          o.vy -= PESO * dt;
+          o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
+          if (o.y < o.chao && o.vy < 0) { o.y = o.chao; o.vy = 0.9; o.vx *= 0.3; o.vz *= 0.3; } // respinga
+          k = Math.min(1, o.vida / 0.14);
+          q.setFromUnitVectors(DOWN, v.set(o.vx, o.vy, o.vz).normalize());
+        }
+        mesh.setMatrixAt(i, m.compose(p.set(o.x, o.y, o.z), q, s.set(k, k * 2, k))); // comprida no rumo em que cai
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.visible = viva;
+    },
+  };
 }
 
 export function createPlayer(ctx) {
@@ -83,6 +153,11 @@ export function createPlayer(ctx) {
   const toolCache = {}, aim = new Quaternion();
   const grip = createGrip();
   const qa = new Quaternion(), qb = new Quaternion();
+
+  const inclina = [0], pose = new Float64Array(6), v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3(), qc = new Quaternion(), m4 = new Matrix4();
+  let alvo = null;                    // o que a ação em curso acerta: { x, y, z, dx, dz, n, baixo }
+  let faltaX = 0, faltaZ = 0;         // passinho que falta para o golpe encostar
+  let jorro = null, sobra = 0;
 
   const inside = () => ctx.mode === 'dentro' && !!ctx.interior;
 
@@ -288,7 +363,7 @@ export function createPlayer(ctx) {
       holder.add(model);
       holder.updateMatrixWorld(true); // ainda solto: mundo = espaço da mão
       const mark = model.userData.parts?.tip;
-      const tip = mark ? mark.getWorldPosition(new Vector3()) : new Vector3(0, box.min.y * scale + def.y, 0);
+      const tip = def.tip ? new Vector3(...def.tip) : mark ? mark.getWorldPosition(new Vector3()) : new Vector3(0, box.min.y * scale + def.y, 0);
       toolCache[id] = { def, holder, tip };
     }
     tool = toolCache[id];
@@ -304,13 +379,15 @@ export function createPlayer(ctx) {
   rig.hold = (dt) => {
     const id = wantedTool();
     if (id !== toolId) setTool(id);
+    const bate = martela();
+    if (bate) return bate;
     const maos = tool?.def.maos;
     if (!maos) return null;
     const { playing } = rig, { holder } = tool;
     const mostra = playing === 'mostra'; // "olha o que ganhei": vale também dentro de casa
     holder.visible = mostra || (!inside() && !armed && (!playing || tool.def.actions.includes(playing)));
     if (!holder.visible) { grip.reset(); return null; }
-    grip.update(maos, dt, { nome: playing, t: rig.clock, dur: rig.length, corre: rig.running, passo: rig.beat });
+    grip.update(maos, dt, { nome: playing, t: rig.clock, dur: rig.length, corre: rig.running, passo: rig.beat, baixo: alvo?.baixo ? 1 : 0 });
     holder.position.copy(grip.pos);
     holder.quaternion.copy(grip.quat);
     return mostra ? umaMao : grip;
@@ -329,6 +406,7 @@ export function createPlayer(ctx) {
     const using = tool.def.actions.includes(rig.playing);
     if (!tool.def.carry) tool.holder.quaternion.identity(); // depois de `mostra`
     tool.holder.visible = !inside() && (!rig.playing || using);
+    if (using && TOMBA[rig.playing]) { rega(dt); return; }
     if (tool.holder.visible) rig.load = tool.def.carry ? 0.7 : 0.4;
     if (!tool.def.carry) return;
     // ao andar, compensa quase todo o balanço do braço: a ponta não bate no chão nem na cabeça
@@ -337,11 +415,52 @@ export function createPlayer(ctx) {
     tool.holder.quaternion.slerp(aim, 1 - Math.exp(-(using ? 22 : 16) * dt));
   }
 
-  let martelo = null; // nasce na primeira martelada
-  function updateMartelo() {
+  /** Regador em uso: o bico olha para a planta e tomba, seja qual for a dobra do braço; a água sai dele e cai no alvo. */
+  function rega(dt) {
+    const { playing, clock } = rig, { holder } = tool, w = clamp(clock / 0.2, 0, 1) * clamp((rig.length - clock) / 0.2, 0, 1);
+    le(TOMBA[playing], clock, inclina);
+    group.updateWorldMatrix(true, false);
+    rig.parts.handR.updateWorldMatrix(true, false);
+    rig.parts.handR.getWorldQuaternion(qa).invert().multiply(group.getWorldQuaternion(qb));
+    qb.setFromEuler(eulR.set(inclina[0], playing === 'water' ? 0.42 : 0.15, 0));
+    holder.quaternion.identity().slerp(qa.multiply(qb), w);
+    if (playing !== 'water' || !alvo || clock < JORRO[0] || clock > JORRO[1]) { sobra = 0; return; }
+    jorro ??= criaJorro(ctx.scene);
+    player.toolTip(v1);
+    for (sobra += dt * POR_S; sobra >= 1; sobra--) {
+      const a = Math.random() * 6.283, r = Math.sqrt(Math.random()), i = Math.floor(Math.random() * alvo.n);
+      v2.set(v1.x + Math.cos(a) * r * 0.03, v1.y + Math.sin(a) * r * 0.03, v1.z);
+      jorro.solta(v2, alvo.x + alvo.dx * i + Math.cos(a) * r * 0.17, alvo.y, alvo.z + alvo.dz * i + Math.sin(a) * r * 0.17);
+    }
+  }
+  const eulR = new Euler(0, 0, 0, 'YXZ');
+
+  let martelo = null, estaca = null; // nascem na primeira martelada
+  const maosMartelo = { L: new Vector3(), R: new Vector3() };
+  /** Martelo e estaca ficam no espaço do jogador; as mãos vão até eles. Devolve os pontos das mãos, ou null se não está martelando. */
+  function martela() {
     const bate = rig.playing === 'martelar';
-    if (bate && !martelo) rig.parts.handR?.add(martelo = criaMartelo());
-    if (martelo) martelo.visible = bate;
+    if (bate && !martelo) group.add(martelo = criaMartelo(), estaca = criaEstaca());
+    if (martelo) martelo.visible = estaca.visible = bate;
+    if (!bate) return null;
+    const t = rig.clock;
+    le(MARTELO, t, pose);
+    martelo.position.set(pose[0], pose[1], pose[2]);
+    v1.set(-pose[3], -pose[4], -pose[5]).normalize();         // +Y do martelo
+    v2.set(0, -1, 0).addScaledVector(v1, v1.y).normalize();   // +Z: a face que bate olha para baixo
+    martelo.quaternion.setFromRotationMatrix(m4.makeBasis(v3.crossVectors(v1, v2), v1, v2));
+    let fundo = 0;
+    for (const b of ESTACA.bate) fundo += ESTACA.desce * clamp((t - b) / 0.035, 0, 1);
+    estaca.position.set(ESTACA.x, ESTACA.alto - fundo, ESTACA.z);
+    estaca.scale.setScalar(clamp(t / 0.1, 0.01, 1));
+    group.updateWorldMatrix(true, false);
+    const { body } = rig.parts;
+    body.updateWorldMatrix(true, false);
+    maosMartelo.R.copy(martelo.position);
+    maosMartelo.L.copy(estaca.position).add(v3.set(0.02, -0.075, -0.03));
+    for (const m of [maosMartelo.L, maosMartelo.R]) body.worldToLocal(group.localToWorld(m));
+    if (tool?.def.maos) tool.holder.visible = false;
+    return maosMartelo;
   }
 
   // ---------- espada e escudo ----------
@@ -382,6 +501,40 @@ export function createPlayer(ctx) {
     shield.position.set(0, 0, 0.035).applyQuaternion(shield.quaternion); // um palmo à frente da mão
   }
 
+  /** Tem ali uma planta de regar? (muda, flor ou horta) */
+  const bebe = (cx, cz) => { const o = ctx.world.objectAt(cx, cz); return !!o && (o.type === 'horta' || isCrop(o)); };
+  /** A célula em que a ação acerta, e o passinho até a distância certa dela (sem trocar de célula nem de alvo). */
+  function mira(name) {
+    alvo = null;
+    faltaX = faltaZ = 0;
+    if (!PARA[name] || inside()) return;
+    const [ax, az] = player.cell(), [cx, cz] = player.frontCell(), w = ctx.world;
+    const own = name === 'water' && !bebe(cx, cz) && bebe(ax, az);
+    const x = cellX(own ? ax : cx), z = cellZ(own ? az : cz), o = own ? null : w.objectAt(cx, cz);
+    const fx = Math.round(Math.sin(rotTo)), fz = Math.round(Math.cos(rotTo)), reto = Math.abs(fx) + Math.abs(fz) === 1;
+    alvo = { x, y: w.topY(own ? ax : cx, own ? az : cz) + 0.05, z, dx: fx, dz: fz, n: ctx.historia?.ativa && reto ? ctx.horta?.alcance || 1 : 1, baixo: o?.corte !== undefined };
+    if (own) { alvo.x = pos.x + Math.sin(rotTo) * 0.5; alvo.z = pos.z + Math.cos(rotTo) * 0.5; return; }
+    const d = Math.hypot(x - pos.x, z - pos.z);
+    if (d < 1e-3) return;
+    const ux = (x - pos.x) / d, uz = (z - pos.z) / d, antes = rotTo, anda = clamp(d - PARA[name], -PASSINHO, PASSINHO);
+    rotTo = Math.atan2(ux, uz);
+    const bom = (k) => {
+      const nx = pos.x + ux * k, nz = pos.z + uz * k;
+      if (toCell(nx) !== ax || toCell(nz) !== az) return false;
+      const c = frente(nx, nz);
+      return c[0] === cx && c[1] === cz;
+    };
+    for (const k of [anda, anda / 2, 0]) if (bom(k)) { faltaX = ux * k; faltaZ = uz * k; return; }
+    rotTo = antes; // virar mudaria o alvo: fica como estava
+  }
+  /** Célula à frente de quem está em (x, z), olhando para rotTo. */
+  function frente(x, z) {
+    const ax = toCell(x), az = toCell(z), dx = Math.sin(rotTo), dz = Math.cos(rotTo);
+    let c = [ax, az];
+    for (let d = 0.9; d < 1.6 && c[0] === ax && c[1] === az; d += 0.05) c = [toCell(x + dx * d), toCell(z + dz * d)];
+    return c;
+  }
+
   const player = {
     group,
     rig,
@@ -403,15 +556,7 @@ export function createPlayer(ctx) {
     /** Para onde está indo olhar (rot ainda pode estar girando). */
     get facing() { return rotTo; },
     cell: () => [toCell(pos.x), toCell(pos.z)],
-    frontCell() {
-      const own = player.cell();
-      const dx = Math.sin(rotTo), dz = Math.cos(rotTo);
-      let c = own;
-      for (let d = 0.9; d < 1.6 && c[0] === own[0] && c[1] === own[1]; d += 0.05) {
-        c = [toCell(pos.x + dx * d), toCell(pos.z + dz * d)];
-      }
-      return c;
-    },
+    frontCell: () => frente(pos.x, pos.z),
     setTool() { setTool(wantedTool()); }, // quem manda é o state
     /** Ponta da ferramenta na mão, no mundo (escreve em out); false se não houver nenhuma à vista. */
     toolTip(out) {
@@ -431,12 +576,17 @@ export function createPlayer(ctx) {
     /** Resolve true ao terminar; false se já havia outra ação em curso (onHit não é chamado). */
     act(name, opts = {}) {
       if (player.busy) return Promise.resolve(false);
+      if (name === 'water' && !bebe(...player.frontCell()) && !bebe(...player.cell()) && ctx.horta?.temAgua?.(...player.frontCell())) name = 'encher'; // mergulha o regador
       player.busy = true;
+      mira(name);
       return new Promise((done) => {
         rig.play(name, {
           lift: opts.lift,
-          onHit: opts.onHit,
-          onDone() { player.busy = false; done(true); },
+          onHit() {
+            if (name === 'encher' && alvo) ctx.terrain.puff?.(alvo.x + (pos.x - alvo.x) * 0.4, WATER_Y + 0.06, alvo.z + (pos.z - alvo.z) * 0.4, '#f4fffb', 6, { spread: 0.14, up: 1.2 });
+            opts.onHit?.();
+          },
+          onDone() { player.busy = false; alvo = null; done(true); },
         });
       });
     },
@@ -486,6 +636,12 @@ export function createPlayer(ctx) {
         evict();
         const ox = pos.x, oz = pos.z;
         move(vx * dt, vz * dt, dt);
+        if (faltaX || faltaZ) { // passinho até o golpe encostar
+          const k = 1 - Math.exp(-20 * dt);
+          move(faltaX * k, faltaZ * k, dt);
+          faltaX *= 1 - k; faltaZ *= 1 - k;
+          if (!player.busy || Math.hypot(faltaX, faltaZ) < 0.004) faltaX = faltaZ = 0;
+        }
         const real = Math.hypot(pos.x - ox, pos.z - oz) / dt;
         if (kx || kz) {
           move(kx * dt, kz * dt, dt);
@@ -506,7 +662,7 @@ export function createPlayer(ctx) {
       group.rotation.y = rot;
       rig.update(dt, { speed: shown, run, air: hop ? Math.max(0.01, hop.t / HOP) : 0, look: wants && !player.locked ? wrap(rotTo - rot) : 0, dir });
       updateTool(dt);
-      updateMartelo();
+      jorro?.update(dt);
       updateArms(dt);
     },
   };

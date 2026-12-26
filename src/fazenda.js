@@ -75,7 +75,7 @@ export function createFazenda(ctx) {
   ctx.scene.add(group);
   const list = [];
   const hist = ctx.historia?.ativa ? ctx.historia : null; // na vila, null: nada muda
-  let aberta = !hist, fechado = false; // história: os bichos só existem com o celeiro pronto
+  let aberta = !hist, fechado = false, tenta = 0; // história: os bichos só existem com o celeiro pronto
 
   // ---------- onde podem ficar ----------
   const pode = new Uint8Array(N * N); // 1 = lugar dos bichos
@@ -116,9 +116,13 @@ export function createFazenda(ctx) {
       const q = inunda([s], PASTO);
       visto.add(idx(...s));
       if (!q) continue;
-      let porta = 0;
-      for (const [x, z] of q) { visto.add(idx(x, z)); if (x === cx && z === cz) porta = 12; }
-      if (q.length >= 8 && q.length + porta > nota) { nota = q.length + porta; melhor = q; }
+      let porta = 0, cercado = false; // sem cerca nem porteira é só um beco entre construções
+      for (const [x, z] of q) {
+        visto.add(idx(x, z));
+        if (x === cx && z === cz) porta = 12;
+        cercado ||= DIRS.some(([dx, dz]) => ['fence', 'fence_white', 'porteira'].includes(world.objectAt(x + dx, z + dz)?.type));
+      }
+      if (cercado && q.length >= 8 && q.length + porta > nota) { nota = q.length + porta; melhor = q; }
     }
     fechado = !!melhor;
     if (melhor) return melhor;
@@ -129,7 +133,8 @@ export function createFazenda(ctx) {
       r = inunda([[cx, cz], [ox, oz]], 999, perto);
       if (r.length >= 24) break;
     }
-    return r;
+    // frente apertada (loja ou cerca colada na porta): vale qualquer chão em volta do celeiro
+    return r.length >= 24 ? r : inunda([[cx, cz], ...sementes], 999, (x, z) => longe(x, z) <= 5);
   }
 
   /** Acha o cercado: o de sempre; senão, o que estiver fechado junto de uma porteira; sem cerca fechada, um cantinho perto de casa. */
@@ -575,6 +580,10 @@ export function createFazenda(ctx) {
       px = p.x; pz = p.z;
       if (sujo) acha();
       if (!aberta) return;
+      if (hist && (tenta -= dt) <= 0) { // quem ficou sem lugar procura de novo
+        tenta = 3;
+        for (const b of list) if (b.semLugar) muda(b);
+      }
       for (const b of list) atualiza(b, dt);
       cerca();
       voam(dt);

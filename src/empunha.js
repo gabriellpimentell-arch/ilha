@@ -52,9 +52,9 @@ export const DUAS_MAOS = {
     parado: [0.062, 0.2, 0.135, -0.42, -0.86, 0.26],
     correndo: [0.085, 0.215, 0.135, -0.8, -0.56, 0.2],
     acoes: {
-      // deita atrás do ombro direito, varre de lado com o fio na frente e fica cravado um instante
+      // deita atrás do ombro direito, varre de lado e crava o fio no tronco, que está em frente; fica preso um instante
       axe: [
-        [0.14, -0.01, 0.21, 0.15, -0.84, 0.52, -0.14, 0.3, 0.2, 1], [0.24, 0.05, 0.19, 0.15, -0.02, 0.02, 1, 0.85, -0.55, 0], [0.33, 0.05, 0.185, 0.15, -0.02, 0, 1, 0.85, -0.55, 0],
+        [0.14, -0.01, 0.21, 0.15, -0.84, 0.52, -0.14, 0.3, 0.2, 1], [0.24, 0.06, 0.22, 0.15, -0.56, 0.18, 0.81, 0.82, -0.2, 0.57], [0.33, 0.06, 0.215, 0.15, -0.54, 0.17, 0.82, 0.82, -0.2, 0.57],
       ],
     },
   },
@@ -65,7 +65,7 @@ export const DUAS_MAOS = {
     acoes: {
       // ergue ao lado da cabeça, crava a ponta e dá um pulinho para trás
       pick: [
-        [0.18, -0.03, 0.22, 0.155, -0.84, 0.54, -0.04], [0.28, 0.05, 0.17, 0.15, -0.14, -0.2, 0.97], [0.34, 0.05, 0.18, 0.15, -0.15, 0.02, 0.98], [0.42, 0.05, 0.175, 0.145, -0.16, -0.1, 0.97],
+        [0.18, -0.03, 0.22, 0.155, -0.84, 0.54, -0.04], [0.28, 0.05, 0.2, 0.15, -0.14, 0.36, 0.92], [0.34, 0.05, 0.21, 0.15, -0.15, 0.48, 0.86], [0.42, 0.05, 0.2, 0.145, -0.16, 0.34, 0.92],
       ],
     },
   },
@@ -85,8 +85,8 @@ export function createGrip() {
     pos: new Vector3(), quat: new Quaternion(), L: new Vector3(), R: new Vector3(),
     /** Ferramenta recém-pega: aparece já no lugar. */
     reset() { novo = true; acao = null; },
-    /** def: de DUAS_MAOS. nome e t: ação em curso (ou null) e segundos dela; dur: quanto dura. corre: 0..1. passo: -1..1, balanço. */
-    update(def, dt, { nome = null, t = 0, dur = 0.5, corre = 0, passo = 0 }) {
+    /** def: de DUAS_MAOS. nome e t: ação em curso (ou null) e segundos dela; dur: quanto dura. corre: 0..1. passo: -1..1, balanço. baixo: 0..1, o alvo é rasteiro (toco, pedrinha). */
+    update(def, dt, { nome = null, t = 0, dur = 0.5, corre = 0, passo = 0, baixo = 0 }) {
       const mostra = nome === 'mostra', chaves = mostra ? MOSTRA : nome && def.acoes[nome];
       for (let i = 0; i < 6; i++) descanso[i] = lerp(def.parado[i], def.correndo[i], corre);
       descanso[1] += 0.012 * passo;
@@ -100,7 +100,8 @@ export function createGrip() {
           de = c; t0 = c[0];
         }
         const w = suave((t - t0) / Math.max(1e-3, t1 - t0)), d = de === inicio ? 0 : 1;
-        for (let i = 0; i < 6; i++) agora[i] = lerp(de[i + d], ate[i + k], w);
+        const v = (i, c, j) => c[i + j] - (baixo && j && i === 4 && c !== chaves[0] ? 0.32 * baixo : 0); // rasteiro: o cabo desce mais no golpe
+        for (let i = 0; i < 6; i++) agora[i] = lerp(v(i, de, d), v(i, ate, k), w);
         if (def.fio) for (let i = 0; i < 3; i++) fio[i] = lerp(d ? de[7 + i] ?? def.fio[i] : fioInicio[i], k ? ate[7 + i] ?? def.fio[i] : def.fio[i], w);
       } else {
         for (let i = 0; i < 6; i++) agora[i] = damp(agora[i], descanso[i], 16, dt);

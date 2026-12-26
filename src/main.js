@@ -1,5 +1,5 @@
 // Início do jogo: monta o ctx, liga teclado/tela e roda o laço principal.
-// Com ?teste na URL: pula o menu (a não ser com &menu) e a abertura (a não ser com &abertura), &ilha=historia ou vila escolhe a ilha sem mudar a do jogador, painel de FPS, window.__jogo (ctx) e window.__passo(segundos).
+// Com ?teste na URL: pula o menu (a não ser com &menu), a tela de criar o personagem (a não ser com &criador) e a abertura (a não ser com &abertura), &ilha=historia ou vila escolhe a ilha sem mudar a do jogador, painel de FPS, window.__jogo (ctx) e window.__passo(segundos).
 import * as THREE from 'three';
 import { cellX, cellZ, clamp, makeEvents } from './core.js';
 import { frontOf, yawOf } from './data/buildings.js';
@@ -39,6 +39,7 @@ import { createOficina } from './oficina.js';
 import { createHorta } from './horta.js';
 import { createBarco } from './barco.js';
 import { createAbertura } from './abertura.js';
+import { createCriador } from './criador.js';
 import { createOptions } from './options.js';
 import { createDevice, createGraphics } from './device.js';
 import { createMenu } from './menu.js';
@@ -64,7 +65,7 @@ const $ = (id) => document.getElementById(id);
 let ctx = null;
 let running = false;
 let manual = false; // __passo está no comando
-let stage = 'jogo'; // 'menu' (ilha viva, tempo parado), 'chegando' (a câmera desce até o jogador) ou 'jogo'
+let stage = 'jogo'; // 'menu' (ilha viva, tempo parado), 'chegando' (a câmera desce até o jogador), 'criando' (tela do personagem) ou 'jogo'
 let graphics = null;
 let menu = null;
 let moradores = []; // jogador, vizinhos, bichos e efeitos deles na cena de fora
@@ -73,17 +74,34 @@ let moradores = []; // jogador, vizinhos, bichos e efeitos deles na cena de fora
 function showError(e) {
   console.error(e);
   running = false;
+  if (e?.video) ctx?.save?.saveNow(); // a ilha está boa, só a imagem parou: guarda até aqui
   ctx?.save?.stop(); // não grava um estado possivelmente quebrado
   $('carregando').hidden = true;
   $('erroTexto').textContent = e?.message || String(e);
+  $('erroApagar').hidden = !!e?.video; // apagar a ilha não conserta a placa de vídeo
   $('erro').hidden = false;
 }
-$('erroRecarregar').onclick = () => location.reload();
-$('erroApagar').onclick = () => {
-  if (ctx?.save) ctx.save.reset();
-  else clearSave(undefined, VAGA);
+const erroDeVideo = (texto) => Object.assign(new Error(texto), { video: true });
+/** Apagar pede confirmação ali mesmo. O "não" fica onde estava o "apagar": dois toques seguidos não apagam nada. */
+const ERRO = { recarregar: $('erroRecarregar').textContent, apagar: $('erroApagar').textContent, texto: null };
+function confirmaApagar(on) {
+  const sim = $('erroRecarregar'), nao = $('erroApagar');
+  if (on) ERRO.texto = $('erroTexto').textContent;
+  $('erroTexto').textContent = on ? `Apagar "${VAGAS[VAGA].nome}"? Tudo o que você fez nela some para sempre. A outra ilha não muda.` : ERRO.texto;
+  sim.textContent = on ? 'Sim, apagar esta ilha' : ERRO.recarregar;
+  nao.textContent = on ? 'Não, voltar' : ERRO.apagar;
+  sim.classList.toggle('suave', on);
+  nao.classList.toggle('suave', !on);
+  if (!on) ERRO.texto = null;
+}
+$('erroRecarregar').onclick = () => {
+  if (ERRO.texto !== null) {
+    if (ctx?.save) ctx.save.reset();
+    else clearSave(undefined, VAGA);
+  }
   location.reload();
 };
+$('erroApagar').onclick = () => confirmaApagar(ERRO.texto === null);
 function onLooseError(e) {
   if (!e) return;
   if (running) { console.error(e); ctx.ui.toast(`Erro: ${e.message || e}`); } else if ($('erro').hidden) showError(e);
@@ -94,13 +112,19 @@ window.addEventListener('unhandledrejection', (e) => onLooseError(e.reason));
 // ---------- montagem ----------
 function createRenderer() {
   const canvas = $('tela');
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  } catch (e) {
+    console.error(e);
+    throw erroDeVideo('Não consegui ligar a placa de vídeo. Feche outras abas ou jogos e tente de novo. A sua ilha está guardada.');
+  }
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap; // já é a versão suave neste Three
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    showError(new Error('A placa de vídeo reiniciou. Recarregue para continuar.'));
+    showError(erroDeVideo('A placa de vídeo reiniciou. Recarregue para continuar. A sua ilha está guardada.'));
   });
   return renderer;
 }
@@ -189,6 +213,7 @@ async function start() {
   ctx.interact = createInteract(ctx);
   ctx.editor = createEditor(ctx); // usa todos os outros
   ctx.abertura = createAbertura(ctx);
+  ctx.criador = createCriador(ctx);
 
   ctx.player.setTool(state.tool);
   ctx.audio.setMuted(!ctx.options.get('som'));
@@ -242,11 +267,25 @@ function begin(abre = true) {
 
 /** Sai do menu: a câmera desce até o jogador e o jogo começa. */
 async function play() {
+  const cria = !hasGame && (!TEST || URLP.has('criador')); // ilha nova: primeiro, quem você é
   stage = 'chegando';
-  if (ctx.abertura.deve) ctx.abertura.prepara();
+  if (ctx.abertura.deve && !cria) ctx.abertura.prepara();
   menu.hide();
   await ctx.cam.land();
+  if (cria) await criaPersonagem();
   begin();
+}
+
+/**
+ * Tela do personagem no começo de uma ilha nova. O relógio fica parado e nada é gravado ainda:
+ * quem fechar o jogo no meio recomeça daqui. Se ela falhar, o jogo segue com o visual inicial.
+ */
+async function criaPersonagem() {
+  stage = 'criando';
+  try {
+    await ctx.criador.abre('comeco');
+  } catch (e) { console.error(e); }
+  if (ctx.abertura.deve) await ctx.ui.fade(() => ctx.abertura.prepara());
 }
 
 function hideUI() {
@@ -441,8 +480,10 @@ const mouse = new Set();             // botões apertados sobre o jogo: valem s�
 const DEFENDE = ['KeyF', 'KeyK'];
 const noDeserto = () => running && stage === 'jogo' && ctx.combate.armado;
 const giro = new Set();              // Q e E apertados para girar a câmera
+/** Há janela na frente? A tela do personagem cuida das próprias teclas. */
+const janela = () => ctx.ui.isOpen || ctx.criador.aberto;
 /** A câmera pode girar agora? (lá fora ou no deserto, sem janela na frente) */
-const podeGirar = () => running && stage === 'jogo' && !ctx.ui.isOpen && (ctx.mode === 'fora' || ctx.interior.aberto);
+const podeGirar = () => running && stage === 'jogo' && !janela() && (ctx.mode === 'fora' || ctx.interior.aberto);
 /** E também é "interagir": só gira quando não há nada por perto para usar. */
 const temAlvo = () => !$('dica').hidden || ctx.fishing.active;
 const defesa = () => ctx.combate?.defender(noDeserto() && (mouse.has(2) || DEFENDE.some((k) => keys.has(k))));
@@ -453,7 +494,7 @@ function bindInput() {
     ctx.audio.unlock();
     if (running && stage === 'menu') { menu.key(e); return; }
     if (MOVE[e.code]) keys.add(e.code); // vale mesmo apertada com a tela escurecendo; readInput ignora com UI aberta
-    if (!running || stage !== 'jogo') return;
+    if (!running || stage !== 'jogo' || ctx.criador.aberto) return;
     if (ctx.editor.ativo) { keyEdicao(e); return; }
     if (GIRA[e.code] && podeGirar() && (e.code === 'KeyQ' || (!e.repeat && !temAlvo()))) { giro.add(e.code); return; } // R troca de ferramenta
     if (ctx.ui.key(e)) return;
@@ -575,7 +616,7 @@ function readInput() {
   const { input, touch } = ctx;
   let x = 0, z = 0;
   input.run = input.use = false;
-  if (stage === 'jogo' && !ctx.ui.isOpen) {
+  if (stage === 'jogo' && !janela()) {
     for (const code in MOVE) if (keys.has(code)) { x += MOVE[code][0]; z += MOVE[code][1]; }
     x = Math.sign(x);
     z = Math.sign(z);
@@ -765,6 +806,7 @@ function loop(now) {
   if (manual || real <= 0) return;
   try {
     tick(Math.min(MAX_DT, real));
+    if (ctx.criador.aberto) return; // a tela do personagem cobre tudo e tem desenho próprio
     render();
     if (!TEST) graphics.ease(real);
     onFrame?.(real);

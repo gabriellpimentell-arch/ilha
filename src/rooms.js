@@ -31,16 +31,16 @@ function createRoom(ctx, id, def) {
 
   // ---------- móveis: tudo parado, em duas malhas (com e sem sombra) ----------
   const dummy = new THREE.Object3D();
-  const placed = (geo, x, y, z, rot, tomba = 0, k = 1) => {
+  const placed = (geo, x, y, z, rot, tomba = 0, k = 1, ky = k) => {
     dummy.position.set(x, y, z);
     dummy.rotation.set(0, rot, tomba);
-    dummy.scale.setScalar(k);
+    dummy.scale.set(k, ky, k);
     dummy.updateMatrix();
     return geo.clone().applyMatrix4(dummy.matrix);
   };
   const solid = [], flat = [], panes = [], colliders = [];
-  for (const [model, x, z, turns = 0, w, d] of def.props) {
-    (FLAT.includes(model) ? flat : solid).push(placed(assets.geo(model), x, 0, z, turns * QUARTER));
+  for (const [model, x, z, turns = 0, w, d, k = 1] of def.props) {
+    (FLAT.includes(model) ? flat : solid).push(placed(assets.geo(model), x, 0, z, turns * QUARTER, 0, k, 1));
     if (w) colliders.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 });
   }
   for (const [model, x, y, z, turns, k] of def.enfeites ?? []) flat.push(placed(assets.geo(model), x, y, z, turns * QUARTER, 0, k));

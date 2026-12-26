@@ -95,6 +95,11 @@ const objects = [
   ...many('poste_torto', [[45, 23], [37, 31], [35, 46], [38, 53, 1]]),
   ...many('vaso_quebrado', [[43, 23], [39, 23, 1], [42, 38]]),
   ...many('coluna_caida', [[43, 25, 1], [42, 34], [34, 50], [41, 57, 1]]),
+  // O que a água levou para longe: um vestígio em cada canto da ilha, para quem passeia
+  ...many('banco_quebrado', [[23, 21], [37, 9, 1], [16, 46]]),
+  ...many('coluna_caida', [[12, 37], [53, 20, 1]]),
+  ...many('vaso_quebrado', [[20, 29], [9, 34, 1], [26, 14]]),
+  ...many('poste_torto', [[56, 36, 1]]),
 
   // Praia do sul: coqueiros em volta de onde se acorda, e o que o mar deixou
   ...many('palm', [[34, 59], [44, 59, 1], [31, 56, 2], [49, 57, 3], [45, 56, 1]]),

@@ -131,7 +131,7 @@ export function createMenu(ctx, { temJogo, continuar, novo }) {
     const figura = desenho(icone, 34);
     if (figura) b.append(cria('span', { className: 'inicio-icone', innerHTML: figura }));
     const t = cria('span', { className: 'inicio-texto' }, nome);
-    if (nota) t.append(cria('small', { textContent: nota }));
+    if (nota) t.append(cria('small', {}, ...[nota].flat().flatMap((p, i) => [i ? ' · ' : '', cria('span', { textContent: p })])));
     b.append(t);
     b.onclick = () => { if (ativo && !ocupado) fn(); };
     return b;
@@ -172,7 +172,7 @@ export function createMenu(ctx, { temJogo, continuar, novo }) {
     c.append(
       cria('span', { className: 'inicio-foto', innerHTML: desenho(figura, 96) }),
       cria('div', { className: 'inicio-nome' }, cria('h2', { textContent: i.nome }), ...(r ? [] : [cria('p', { textContent: convite })])),
-      r ? botao('Continuar', 'ui_play', () => joga(i), { nota: `Dia ${r.dia} · ${moedas(r.moedas)}`, classe: 'forte' })
+      r ? botao('Continuar', 'ui_play', () => joga(i), { nota: [`Dia ${r.dia}`, moedas(r.moedas)], classe: 'forte' })
         : botao('Novo jogo', 'ui_new', () => comeca(i), { classe: alguma ? '' : 'forte' }),
     );
     if (r) {
@@ -233,7 +233,7 @@ export function createMenu(ctx, { temJogo, continuar, novo }) {
   function cartao(titulo, miolo, voltar) {
     const topo = cria('header', {}, cria('h2', { textContent: titulo }));
     if (voltar) topo.append(cria('button', { type: 'button', className: 'inicio-volta', textContent: voltar, onclick: volta }));
-    const c = cria('section', { className: `inicio-cartao ${vista}` }, topo, miolo);
+    const c = cria('section', { className: `inicio-cartao de-${vista}` }, topo, miolo);
     c.setAttribute('aria-label', titulo);
     return c;
   }
@@ -281,8 +281,10 @@ export function createMenu(ctx, { temJogo, continuar, novo }) {
       const d = SETAS[e.code];
       if (d) {
         e.preventDefault();
-        const lista = focaveis(), i = lista.indexOf(document.activeElement);
-        let j = i < 0 ? 0 : vizinho(lista, i, d);
+        const agora = document.activeElement, ilha = agora?.closest?.('.inicio-ilha'), par = d[0] && ilha?.querySelector(d[0] > 0 ? '.inicio-mais' : '.inicio-botao');
+        // para cima e para baixo, de botão em botão; o "..." de cada ilha fica à direita do Continuar
+        const lista = focaveis().filter((n) => n === agora || n === par || !n.matches('.inicio-mais')), i = lista.indexOf(agora);
+        let j = i < 0 ? 0 : par && par !== agora ? lista.indexOf(par) : vizinho(lista, i, d);
         if (j < 0 && d[1]) j = d[1] > 0 ? 0 : lista.length - 1; // passou da ponta: dá a volta
         if (j < 0) return;
         lista[j].focus();

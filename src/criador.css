@@ -1,0 +1,88 @@
+/* Tela de criar o personagem (src/criador.js). Cores e botões vêm de style.css; --k é a escala que device.js calcula. */
+#criador {
+  --u: min(calc(var(--k, 1) * 1px), calc(100vw / 320), calc(100vh / 320));
+  position: fixed; inset: 0; z-index: 8; display: flex; font-size: calc(16 * var(--u));
+  background: #cfe9e4; color: var(--tinta);
+  padding: var(--t) var(--r) var(--b) var(--l);
+}
+#criador h2, #criador h3, #criador p { margin: 0; }
+#criador .suave { background: var(--creme2); }
+#criador .forte { background: var(--folha); color: #20401b; }
+#criador button:disabled { opacity: .45; cursor: default; }
+
+.cr-palco { position: relative; flex: 1 1 44%; min-width: 0; min-height: 0; }
+.cr-tela { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.cr-tela:active { cursor: grabbing; }
+.cr-palco h2 { position: absolute; left: .6em; top: .3em; font-size: calc(24 * var(--u)); font-weight: 800; pointer-events: none; }
+.cr-gira { position: absolute; left: 0; right: 0; bottom: .5em; display: flex; justify-content: center; gap: .5em; pointer-events: none; }
+.cr-gira button { pointer-events: auto; background: var(--creme); }
+.cr-gira button[aria-label] { font-size: 1.5em; line-height: 1; padding: 0 .55em .1em; }
+.cr-gira .ativo { background: var(--ouro); }
+.cr-aviso { position: absolute; left: 50%; top: 3.2em; transform: translateX(-50%); background: var(--creme); border-radius: 1em; padding: .4em 1em; font-weight: 700; white-space: nowrap; }
+.cr-aviso:empty { display: none; }
+
+.cr-painel {
+  flex: 0 1 calc(560 * var(--u)); min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: .6em;
+  background: var(--creme); border-radius: 1.4em; padding: .7em; box-shadow: 0 calc(4 * var(--u)) calc(18 * var(--u)) rgba(74, 58, 53, .22);
+}
+.cr-abas { display: flex; flex-wrap: wrap; gap: .3em; flex: none; }
+.cr-abas button { padding: .2em .7em; font-size: .92em; }
+.cr-abas .ativo { background: var(--ouro); }
+.cr-lista { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 1em; padding: .3em; }
+.cr-lista h3 { font-size: 1em; font-weight: 800; margin-bottom: .4em; }
+.cr-lista section > p, .cr-lista > p { color: var(--tinta2); font-size: .95em; margin-bottom: .7em; }
+.cr-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(92 * var(--u)), 1fr)); gap: .5em; }
+#criador .cr-item {
+  display: flex; flex-direction: column; align-items: center; gap: .2em; width: 100%; min-width: 0; padding: .3em .2em .35em; border-radius: .9em;
+  font-size: .82em; line-height: 1.15; border: 3px solid transparent;
+}
+#criador .cr-item.ativo { border-color: var(--ouro2); background: #ffeebc; }
+.cr-item canvas { width: calc(76 * var(--u)); height: calc(76 * var(--u)); border-radius: .7em; background: #cfe9e4; }
+.cr-item span { overflow-wrap: anywhere; }
+.cr-vagas { grid-template-columns: repeat(auto-fill, minmax(calc(130 * var(--u)), 1fr)); }
+.cr-vagas > div { display: flex; flex-direction: column; gap: .3em; }
+.cr-vagas .suave { font-size: .85em; padding: .3em .4em; }
+
+.cr-cores { display: flex; flex-wrap: wrap; gap: .45em; }
+#criador .cr-cor {
+  width: 44px; height: 44px; min-width: 0; padding: 0; border-radius: 50%; position: relative;
+  background: var(--c); border: 3px solid var(--creme); box-shadow: 0 0 0 2px var(--borda);
+}
+#criador .cr-cor.ativo { box-shadow: 0 0 0 4px var(--ouro2); }
+.cr-cor.ativo::after { content: ''; position: absolute; left: 50%; top: 46%; width: .75em; height: .38em; border: solid var(--tinta); border-width: 0 0 4px 4px; transform: translate(-50%, -60%) rotate(-45deg); }
+.cr-cor.escura.ativo::after { border-color: #fff; }
+#criador .cr-livre { width: 60px; border-radius: 1.4em; background: linear-gradient(var(--c), var(--c)) center / 26px 26px no-repeat, conic-gradient(#ff6b6b, #ffd35a, #7cc65a, #59c9d6, #7a8fe8, #e58ad0, #ff6b6b); }
+.cr-livre.ativo::after { display: none; }
+.cr-hsv { display: grid; gap: .3em; margin-top: .6em; padding: .5em .8em; background: var(--creme2); border-radius: 1em; }
+.cr-hsv label { display: grid; grid-template-columns: 3.4em 1fr; align-items: center; gap: .6em; font-weight: 700; font-size: .92em; }
+.cr-medida { display: grid; grid-template-columns: 5em 1fr 4em; align-items: center; gap: .6em; font-size: .92em; }
+.cr-medida span:last-child { text-align: right; }
+#criador input[type=range] { appearance: none; -webkit-appearance: none; width: 100%; min-width: 0; height: 44px; margin: 0; background: none; touch-action: pan-y; cursor: pointer; }
+#criador input[type=range]::-webkit-slider-runnable-track { height: 16px; border-radius: 8px; background: var(--faixa, var(--borda)); }
+#criador input[type=range]::-moz-range-track { height: 16px; border-radius: 8px; background: var(--faixa, var(--borda)); }
+#criador input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -6px; border-radius: 50%; background: #fff; border: 4px solid var(--ouro2); }
+#criador input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: #fff; border: 4px solid var(--ouro2); }
+#criador input[type=range]:focus-visible { outline: 3px solid var(--foco); outline-offset: -4px; border-radius: 1em; }
+.cr-hsv .matiz { --faixa: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.cr-hsv .forca { --faixa: linear-gradient(90deg, var(--clara), var(--puro)); }
+.cr-hsv .luz { --faixa: linear-gradient(90deg, #2a2422, var(--cheia)); }
+
+.cr-pe { display: flex; gap: .4em; flex: none; }
+.cr-pe button { padding: .3em .8em; }
+.cr-pronto { margin-left: auto; }
+
+/* tela em pé: personagem em cima, escolhas embaixo */
+@media (max-aspect-ratio: 11/10) {
+  #criador { flex-direction: column; padding-left: 0; padding-right: 0; padding-bottom: 0; }
+  .cr-palco { flex: 1 1 40%; }
+  .cr-painel { flex: 0 0 58%; border-radius: 1.4em 1.4em 0 0; padding-bottom: calc(.6em + var(--b)); }
+  .cr-abas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -.7em; padding: 3px .7em; }
+  .cr-abas button { flex: none; }
+  .cr-pe button { padding: .3em .6em; }
+}
+/* celular deitado: pouca altura */
+@media (max-height: 480px) and (min-aspect-ratio: 11/10) {
+  .cr-abas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 3px; }
+  .cr-abas button { flex: none; }
+  .cr-painel { flex-basis: 58%; gap: .35em; padding: .5em; }
+}

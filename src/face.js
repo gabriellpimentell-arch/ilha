@@ -318,11 +318,11 @@ function tooth(g, cx, y) {
   g.strokeStyle = '#d9c7bd';
   g.stroke();
 }
-function blush(g, a) {
+function blush(g, a, rgb = '245,138,128') {
   const r = g.createRadialGradient(X, X, 8, X, X, 104);
-  r.addColorStop(0, `rgba(245,138,128,${a})`);
-  r.addColorStop(0.55, `rgba(245,138,128,${a * 0.7})`);
-  r.addColorStop(1, 'rgba(245,138,128,0)');
+  r.addColorStop(0, `rgba(${rgb},${a})`);
+  r.addColorStop(0.55, `rgba(${rgb},${a * 0.7})`);
+  r.addColorStop(1, `rgba(${rgb},0)`);
   g.save();
   g.translate(0, 40);
   g.scale(1, 0.69);
@@ -331,13 +331,72 @@ function blush(g, a) {
   g.restore();
 }
 const CHEEK = {
-  normal: (g) => blush(g, 0.62),
-  forte(g) {
-    blush(g, 0.95);
+  normal: (g, k) => blush(g, 0.62, k),
+  forte(g, k) {
+    blush(g, 0.95, k);
     for (const dx of [-38, 0, 38]) arc(g, X + dx - 10, X + 16, X + dx, X, X + dx + 10, X - 16, 8, '#e2705a');
   },
   nada() {},
 };
+
+// ---------- boca e bochecha à escolha (só no jogador) ----------
+/** Jeito da boca: muda o sorriso e o que aparece nele. m = nome do quadro. */
+const BOCAS = {
+  normal: (g, m) => { MOUTH[m](g, X, X); },
+  dentinho: (g, m) => tooth(g, X, MOUTH[m](g, X, X)),
+  presinha(g, m) {
+    const y = MOUTH[m](g, X, X);
+    g.beginPath();
+    g.moveTo(X + 16, y - 2);
+    g.lineTo(X + 42, y - 6);
+    g.lineTo(X + 31, y + 25);
+    g.closePath();
+    g.fillStyle = '#fff';
+    g.lineWidth = 4;
+    g.lineJoin = 'round';
+    g.strokeStyle = '#c9b3a8';
+    g.stroke();
+    g.fill();
+  },
+  gatinho(g, m) {
+    if (m !== 'sorriso' && m !== 'reta') { MOUTH[m](g, X, X); return; }
+    for (const k of [-1, 1]) arc(g, X + 62 * k, X - 10, X + 40 * k, X + 48, X, X - 8, 11, LABIO);
+  },
+  linguinha(g, m) {
+    if (m === 'sorriso') {
+      g.beginPath();
+      g.moveTo(X + 2, X + 12);
+      g.lineTo(X + 42, X + 6);
+      g.bezierCurveTo(X + 48, X + 50, X + 8, X + 56, X + 2, X + 12);
+      g.fillStyle = LINGUA;
+      g.fill();
+      g.lineWidth = 5;
+      g.strokeStyle = '#c4605e';
+      g.stroke();
+    }
+    MOUTH[m](g, X, X);
+  },
+};
+const pinta = (g, cor, pts, r) => { for (const [x, y] of pts) oval(g, X + x, X + y, r, r, cor); };
+/** Enfeite da bochecha, por cima do corado. cor = '#rrggbb'. */
+const BOCHECHAS = {
+  rosada() {},
+  nada() {},
+  sardas: (g, cor) => pinta(g, tone(cor, -0.35), [[-52, 2], [-20, 14], [12, 0], [44, 12], [-36, 34], [-2, 38], [30, 36]], 8.5),
+  risquinhos(g, cor) { for (const y of [-26, 6, 38]) arc(g, X - 46, X + y, X, X + y - 5, X + 50, X + y - 12, 11, tone(cor, -0.1)); },
+  coracao(g, cor) {
+    g.beginPath();
+    g.moveTo(X, X + 48);
+    g.bezierCurveTo(X - 92, X - 6, X - 44, X - 66, X, X - 24);
+    g.bezierCurveTo(X + 44, X - 66, X + 92, X - 6, X, X + 48);
+    g.fillStyle = cor;
+    g.fill();
+  },
+  estrela: (g, cor) => star(g, X, X + 4, 52, cor),
+  bolinha: (g, cor) => oval(g, X, X + 6, 52, 46, cor),
+};
+export const BOCA_ESTILOS = Object.keys(BOCAS), BOCHECHA_ESTILOS = Object.keys(BOCHECHAS);
+const rgbDe = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join();
 
 // ---------- atlas ----------
 /**
@@ -345,6 +404,7 @@ const CHEEK = {
  * sets = [[estilo, cor], ...]: um jogo de olhos por linha.
  */
 function makeAtlas(sets, size, teeth) {
+  let extra = null; // { boca, bochecha, cor }: só no atlas do jogador
   const cells = new Map(), draw = [];
   const add = (name, fn) => { cells.set(name, draw.length); draw.push(fn); };
   sets.forEach((_, s) => {
@@ -357,9 +417,15 @@ function makeAtlas(sets, size, teeth) {
     for (const e of EYES) add(`e${s}R:${e}`, olho(e, -1));
   });
   const eyeCells = draw.length;
-  for (const n of MOUTHS) add('m:' + n, (g) => MOUTH[n](g, X, X));
+  for (const n of MOUTHS) add('m:' + n, (g) => BOCAS[extra?.boca ?? 'normal'](g, n));
   if (teeth) for (const n of MOUTHS) add('d:' + n, (g) => tooth(g, X, MOUTH[n](g, X, X)));
-  for (const n of CHEEKS) add('c:' + n, (g) => CHEEK[n](g));
+  for (const n of CHEEKS) {
+    add('c:' + n, (g) => {
+      const b = extra?.bochecha ?? 'rosada', cor = extra?.cor;
+      if (b === 'rosada' || (n === 'forte' && b !== 'nada')) CHEEK[n](g, b === 'rosada' && cor ? rgbDe(cor) : undefined);
+      if (cor) BOCHECHAS[b](g, cor);
+    });
+  }
 
   const cols = 8, rows = Math.ceil(draw.length / cols);
   const canvas = document.createElement('canvas');
@@ -395,6 +461,7 @@ function makeAtlas(sets, size, teeth) {
   return {
     material, cells, cols, rows,
     setEyes(style, color) { sets[0] = [style, color]; paint(0, eyeCells); tex.needsUpdate = true; },
+    setExtra(e) { extra = e; paint(eyeCells, draw.length); tex.needsUpdate = true; },
   };
 }
 
@@ -416,25 +483,34 @@ export function createFace(mesh, kind, { style, color } = {}) {
   let look = [goodStyle(style), goodColor(color)];
   const atlas = own ? makeAtlas([look], 256, false) : npcAtlas();
   mesh.material = atlas.material;
-  mesh.geometry = mesh.geometry.clone(); // UV próprio deste personagem
-  const uv = mesh.geometry.attributes.uv;
-  const n = uv.count;
-  const slot = new Uint8Array(n), lu = new Float32Array(n), lv = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const u = uv.getX(i), s = Math.min(4, Math.floor(u / 2 + 1e-4));
-    slot[i] = s;
-    lu[i] = Math.min(1, Math.max(0, u - 2 * s));
-    lv[i] = Math.min(1, Math.max(0, uv.getY(i)));
+  let uv, n, slot, lu, lv, pronta = null;
+  /** Usa esta malha de adesivos (cada focinho tem a sua, com a boca no lugar). O UV é próprio deste personagem. */
+  function carrega(geo) {
+    if (pronta) mesh.geometry.dispose();
+    pronta = geo;
+    mesh.geometry = geo.clone();
+    uv = mesh.geometry.attributes.uv;
+    n = uv.count;
+    slot = new Uint8Array(n); lu = new Float32Array(n); lv = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const u = uv.getX(i), s = Math.min(4, Math.floor(u / 2 + 1e-4));
+      slot[i] = s;
+      lu[i] = Math.min(1, Math.max(0, u - 2 * s));
+      lv[i] = Math.min(1, Math.max(0, uv.getY(i)));
+    }
   }
+  carrega(mesh.geometry);
   const row = own ? 0 : NPC_ROW[kind] ?? 0;
   const mouths = kind === 'coelho' ? 'd:' : 'm:';
   let cur = '';
 
   const pick = (list, name) => (list.includes(name) ? name : list[0]);
+  let ultimo = ['aberto', 'sorriso', 'normal'];
   function set(eyes = 'aberto', mouth = 'sorriso', cheeks = 'normal') {
     const key = eyes + mouth + cheeks;
     if (key === cur) return;
     cur = key;
+    ultimo = [eyes, mouth, cheeks];
     const e = pick(EYES, eyes), c = atlas.cells;
     const at = [c.get(`e${row}L:${e}`), c.get(`e${row}R:${e}`), c.get(mouths + pick(MOUTHS, mouth))];
     at[3] = at[4] = c.get('c:' + pick(CHEEKS, cheeks));
@@ -453,6 +529,17 @@ export function createFace(mesh, kind, { style, color } = {}) {
     look = next;
     atlas.setEyes(...next);
   }
+  /** Guarda-roupa (outfit.js): malha dos adesivos e enfeites { boca, bochecha, cor }. */
+  function veste(geo, extra) {
+    if (geo && geo !== pronta) { carrega(geo); cur = ''; set(...ultimo); }
+    const k = JSON.stringify(extra);
+    if (own && k !== vestido) { vestido = k; atlas.setExtra(extra); }
+  }
+  let vestido = 'null';
   set();
-  return { set, setStyle, get current() { return cur; }, get style() { return own ? look[0] : NPC_EYES[row][0]; } };
+  if (own) {
+    mesh.userData.veste = veste;
+    if (mesh.userData.rosto) veste(...mesh.userData.rosto);
+  }
+  return { set, setStyle, veste, dispose() { if (own) { atlas.material.map.dispose(); atlas.material.dispose(); mesh.geometry.dispose(); } }, get current() { return cur; }, get style() { return own ? look[0] : NPC_EYES[row][0]; } };
 }

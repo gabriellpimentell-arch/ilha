@@ -129,6 +129,7 @@ export const ROOMS = {
 /**
  * Salas que só existem na Ilha do Recomeço (rooms.js troca uma pela outra). Além do que as outras têm:
  * keeper.senta: atende sentado, com o assento na altura y. props aceita giros quebrados (0.3 = 27 graus) e walls, um tombo no fim (radianos).
+ * props aceita ainda um 7º valor: a largura (1.35 = 35% mais largo, mesma altura).
  * enfeites: [modelo, x, y, z, quartos de volta, tamanho], nunca bloqueiam. look.buracos: [x, z, raio] sem assoalho; look.falhas: friso caído.
  * ruina: o que é feito por código em rooms.js. cama: onde o jogador deita; levanta: onde acorda, ao lado dela.
  */
@@ -143,10 +144,10 @@ export const SALAS_HISTORIA = {
       falhas: { n: [[-1.35, -0.75], [1.1, 1.7]], o: [[-0.55, 0.35], [1.75, 2.2]], l: [[-1.9, -1.0], [0.75, 1.3]] }, // onde o friso do alto caiu
       buracos: [[-1.05, 1.75, 0.34], [2.75, 0.85, 0.42], [1.05, -0.35, 0.2]],
     },
-    keeper: { x: 0, y: 0.42, z: -0.55, rot: 0, senta: true }, trail: [[0, -0.55]],
+    keeper: { x: 0, y: 0.42, z: -0.55, rot: 0.42, senta: true }, trail: [[0, -0.55]],
     service: { x: 0, z: 0.45, label: 'Conversar com o prefeito' },
     props: [
-      ['banquinho', 0, -0.55, 0, 0.5, 0.5],
+      ['banquinho', 0, -0.55, 0, 0.66, 0.66, 1.35],
       ['mesa_quebrada', -0.3, -2.05, 0, 2.1, 1.2],
       ['estante_caida', -2.72, -1.75, 0.12, 1.5, 1.25],
       ['cama_folhas', 2.95, -1.72, 0, 1.1, 2.0],

@@ -6,9 +6,9 @@ import { unzlibSync } from 'three/addons/libs/fflate.module.js';
 import { toon } from './material.js';
 import { faceMaterial } from './face.js';
 
-// O último vence quando o nome se repete. Os dois do fim ainda estão sendo feitos: sem o arquivo em assets/, o jogo abre sem eles.
-const ARQUIVOS = ['personagens', 'objetos', 'moveis', 'bichos', 'lojas', 'flora', 'praca', 'barracas', 'deserto', 'historia', 'oficina'];
-const OPCIONAIS = new Set(['historia', 'oficina']);
+// O último vence quando o nome se repete. Os opcionais ainda estão sendo feitos: sem o arquivo em assets/, o jogo abre sem eles.
+const ARQUIVOS = ['personagens', 'objetos', 'moveis', 'bichos', 'lojas', 'flora', 'praca', 'barracas', 'deserto', 'historia', 'oficina', 'guarda_roupa'];
+const OPCIONAIS = new Set(['guarda_roupa']);
 
 // Nomes repetidos: o Blender gera "head.001" e o Three "head_1"; cortamos os dois sufixos.
 const clean = (o) => (o.userData.name ?? o.name).replace(/_\d+$/, '').replace(/\.?\d{3}$/, '');

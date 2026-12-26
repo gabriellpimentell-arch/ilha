@@ -3,10 +3,12 @@
 //
 // Os eventos só contam ou marcam que algo mudou. Quem fecha missão, premia, devolve item perdido e chama o barco é update(),
 // entre um quadro e outro, ou o fim de uma conversa: nunca no meio de uma obra. Tudo o que decide mora em state.historia, então recarregar continua do mesmo ponto.
+import { cellX, cellZ } from './core.js';
+import { frontOf, lotOf } from './data/buildings.js';
 import { campo, passa } from './progress.js';
 import { PLANTAS, SOCORRO } from './data/horta.js';
 import { BARCO, MISSOES, PLACA } from './data/historia.js';
-import { PENSA } from './data/falas-historia.js';
+import { AVISOS, FALAS, MOMENTOS, PENSA } from './data/falas-historia.js';
 import { ITEMS } from './data/items.js';
 import { NPCS } from './data/npcs.js';
 import { DE_ONDE, LOTES, RECEITAS, obraDe } from './data/receitas.js';
@@ -18,6 +20,7 @@ export const FERRAMENTAS = [...VILA, 'axe', 'pick'];                   // teclas
 const PREFEITO = 'capivara';
 const VARRE = 1;       // s entre duas olhadas no mundo
 const BARCO_MAX = 120; // s: se o barquinho não conseguir encostar, a pessoa desembarca assim mesmo
+const PERTO = 16;      // blocos: mais longe que isso, o momento especial fica só no cartão
 const EMPACOU = 180;   // s sem avançar nas primeiras missões até um pensamento ajudar
 
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -59,7 +62,7 @@ export function validHistoria(raw) {
 const NEUTRA = () => ({
   ativa: false, parado: false, viagem: null, pronta: () => true, feita: () => true, aberta: () => false, abriu: () => true, liberou: () => true,
   fase: () => 'mora', naIlha: () => true, temFerramenta: (id) => VILA.includes(id), ferramentas: () => [...VILA], ganha: () => false,
-  missaoDe: () => null, abrir: () => false, leva: () => ({ ok: false, deu: {}, falta: [], pronta: false }), missoes: () => [], atual: () => null,
+  missaoDe: () => null, lembretes: () => [], abrir: () => false, leva: () => ({ ok: false, deu: {}, falta: [], pronta: false }), missoes: () => [], atual: () => null,
   pede: () => null, podeSocorro: () => false, socorro: () => false, placa: () => ({ n: PLACA.construcoes, total: PLACA.construcoes }), desembarca: () => false, update() {},
 });
 
@@ -107,6 +110,8 @@ export function createHistoria(ctx) {
     if (h.abre[chave]) return;
     h.abre[chave] = true;
     events.emit('abriu', { chave });
+    if (chave === 'placa') ctx.ui?.toast?.(AVISOS.placa_abriu);
+    if (chave === 'completa') momento = 'completa';
   }
 
   // ---------- metas ----------
@@ -186,7 +191,8 @@ export function createHistoria(ctx) {
     if (m.id === 'porto') marcaBarco(BARCO.primeiro);
     else if (m.chega || m.pedido) marcaBarco(BARCO.depoisDaObra);
     if (MISSOES.every((o) => feita(o.id))) abreChave('completa');
-    mudou({ id: m.id, fase: 'feita' });
+    if (MOMENTOS[m.id]) momento = m.id;
+    mudou({ id: m.id, fase: 'feita', fala: FALAS[m.id]?.fim ?? '' });
   }
   /** O que a missão deixa ao lado da porta da construção; se já existe (ou está na bandeja), não repete. */
   function mobilia(m) {
@@ -253,6 +259,11 @@ export function createHistoria(ctx) {
     const abertas = MISSOES.filter((m) => m.npc === npc && aberta(m.id));
     if (!abertas.length) return null;
     return { m: abertas[Math.floor(agora() / 60) % abertas.length], nova: false }; // com duas abertas, cada hora ele lembra de uma
+  }
+  /** Os lembretes que ainda fazem sentido: só do que falta nesta missão. */
+  function lembretes(m) {
+    const { lembrar = [], sobre = [] } = FALAS[m.id] ?? {}, l = lembrar.filter((_, i) => sobre[i] == null || !cumpriu(m, sobre[i]));
+    return l.length ? l : lembrar;
   }
   const aceita = ({ itens, tipo }, id) => !!ITEMS[id] && (itens?.includes(id) || (!!tipo && ITEMS[id].tipo === tipo));
   const daMochila = (leva) => Object.keys(state.inv).filter((id) => tenho(id) > 0 && aceita(leva, id));
@@ -434,6 +445,32 @@ export function createHistoria(ctx) {
   events.on('obra', () => { sujo = true; });
   for (const e of ['historia', 'obra', 'ferramenta', 'golpe']) events.on(e, () => { parou = 0; });
 
+  // ---------- momentos especiais ----------
+  let momento = h.abre.completa && !h.abre.viu_completa ? 'completa' : null; // o da cidade completa espera até alguém ver
+  /** Mostra o que ficou pronto e deixa alguém falar, assim que a tela estiver livre. Só enfeite: a missão já está fechada e guardada. */
+  async function celebra() {
+    const { player, ui, cam } = ctx, id = momento, { quem, ve, falas } = MOMENTOS[id];
+    if (!ctx.save || !ui?.say || !cam?.cena || ctx.mode !== 'fora' || ctx.switching || ui.isOpen || player.locked) return;
+    momento = null;
+    const o = obraEm(ve), lote = o ? lotOf(o) : null, media = (i) => lote.reduce((s, c) => s + c[i], 0) / lote.length;
+    const x = lote && cellX(media(0)), z = lote && cellZ(media(1)), final = id === 'completa';
+    if (!final && (!lote || Math.hypot(x - player.pos.x, z - player.pos.z) > PERTO)) return;
+    const npc = NPCS.find((n) => n.id === quem);
+    player.locked = true;
+    try {
+      if (lote) {
+        if (!final) player.lookAt(x, z);
+        // de frente para a porta, para qualquer lado que a construção esteja virada
+        cam.cena({ x, z, dist: (id === 'terreno' ? 10 : 13) * (ctx.device?.quadro?.longe ?? 1), yaw: Math.atan2(...frontOf(o)) }, { s: 1.4 });
+      }
+      if (!player.busy) player.act('happy');
+      await ui.say({ name: npc?.nome ?? '', voz: npc?.voz ?? 1, lines: falas });
+      if (final) { h.abre.viu_completa = true; ctx.save?.mark(); }
+    } catch (e) { console.error(e); } finally {
+      player.locked = false;
+      cam.cena(null, { s: 1 });
+    }
+  }
   /** 3 minutos sem avançar numa das primeiras missões: um pensamento, uma vez. */
   function lembra(dt) {
     const m = MISSOES.find((o) => aberta(o.id) && PENSA[o.id]);
@@ -456,10 +493,11 @@ export function createHistoria(ctx) {
     if (varre) devolve();
     barco(dt);
     lembra(dt);
+    if (momento) celebra();
   }
 
   return {
-    ativa: true, pronta, feita, aberta, liberou, fase, naIlha, temFerramenta, ganha, missaoDe, abrir, leva, missoes, atual, pede, podeSocorro, socorro, placa, desembarca, update,
+    ativa: true, pronta, feita, aberta, liberou, fase, naIlha, temFerramenta, ganha, missaoDe, lembretes, abrir, leva, missoes, atual, pede, podeSocorro, socorro, placa, desembarca, update,
     abriu: (chave) => h.abre[chave] === true,
     get parado() { return !h.tem.axe; },
     ferramentas: () => FERRAMENTAS.filter(temFerramenta),

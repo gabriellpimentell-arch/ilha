@@ -192,7 +192,7 @@ kbd {
   display: flex; align-items: center; gap: calc(9 * var(--u)); border-radius: calc(24 * var(--u)); background: var(--creme);
   box-shadow: var(--sombra); animation: surgir .14s ease-out; line-height: 1.2;
 }
-#dica { bottom: calc(var(--b) + 12 * var(--u)); padding: calc(6 * var(--u)) calc(18 * var(--u)) calc(6 * var(--u)) calc(10 * var(--u)); }
+#dica { min-height: max(44px, calc(44 * var(--u))); bottom: calc(var(--b) + 12 * var(--u)); padding: calc(6 * var(--u)) calc(18 * var(--u)) calc(6 * var(--u)) calc(10 * var(--u)); }
 #dica kbd { background: var(--folha); color: #21401c; font-size: calc(15 * var(--u)); line-height: 1.7; min-width: 1.8em; border-radius: .6em; box-shadow: inset 0 -.15em 0 rgba(30, 70, 20, .25); }
 #rapido { bottom: calc(var(--b) + 70 * var(--u)); padding: calc(5 * var(--u)) calc(18 * var(--u)) calc(5 * var(--u)) calc(8 * var(--u)); pointer-events: none; }
 #rapido svg { width: calc(42 * var(--u)); height: auto; }
@@ -208,13 +208,17 @@ kbd {
 #ui > #cartao.voando { transition: transform .45s cubic-bezier(.5, 0, .8, .6), opacity .45s ease-in; opacity: .2; pointer-events: none; }
 #cartao b { display: block; font-size: calc(18 * var(--u)); }
 #cartao small { display: block; font-size: calc(13.5 * var(--u)); font-weight: 600; color: var(--tinta2); }
-#cartao .desenho svg { width: calc(46 * var(--u)); height: auto; }
+#cartao q { display: block; margin-top: calc(3 * var(--u)); font-size: calc(14.5 * var(--u)); font-weight: 500; line-height: 1.25; quotes: none; }
+#cartao .premio { margin: calc(4 * var(--u)) 0 0; }
+#cartao > .desenho svg { width: calc(46 * var(--u)); height: auto; }
 #cartao .rosto img { width: calc(52 * var(--u)); }
-#ui[data-forma=pe] > #cartao, #ui.armado > #cartao { top: var(--fila2); }
-#ui.com-cartao > #avisos { translate: 0 calc(80 * var(--u)); }
-#ui[data-forma=pe].com-cartao > #avisos { translate: 0 calc(26 * var(--u)); }
+#ui[data-forma=pe] > #cartao, #ui.armado > #cartao { top: var(--fila3); }
+#ui.com-cartao > #avisos { translate: 0 var(--cartao); }
 #relogio.chegou { animation: pulsar .4s cubic-bezier(.2, 1.6, .5, 1); }
 .rosto img { display: block; width: calc(46 * var(--u)); height: auto; }
+
+/* tela de criar o personagem (criador.js) aberta: o resto da interface sai da frente */
+#ui.criando > :not(#criador, #avisos) { display: none; }
 
 #ui > #pensamento {
   position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; width: max-content; max-width: min(calc(270 * var(--u)), calc(100vw - 32px)); padding: calc(10 * var(--u)) calc(18 * var(--u)) calc(11 * var(--u));
@@ -226,10 +230,10 @@ kbd {
 #pensamento::after { bottom: calc(-20 * var(--u)); width: calc(7 * var(--u)); height: calc(7 * var(--u)); }
 
 #ui > #dicaUnica {
-  position: absolute; left: 0; right: 0; bottom: calc(var(--b) + 70 * var(--u)); margin: 0 auto; width: max-content; max-width: calc(100% - 24px); pointer-events: none;
+  position: absolute; left: 0; right: 0; bottom: calc(var(--b) + 124 * var(--u)); margin: 0 auto; width: max-content; max-width: calc(100% - 24px); pointer-events: none;
   padding: calc(9 * var(--u)) calc(20 * var(--u)); border-radius: calc(24 * var(--u)); background: rgba(74, 58, 53, .9); color: var(--creme); font-size: calc(16 * var(--u)); animation: surgir .2s ease-out;
 }
-#ui.toque > #dicaUnica { right: auto; left: calc(var(--l) + 8 * var(--u)); bottom: calc(var(--b) + 152 * var(--u)); max-width: 48vw; text-align: center; text-wrap: balance; }
+#ui.toque > #dicaUnica { right: auto; left: calc(var(--l) + 8 * var(--u)); bottom: calc(var(--b) + 164 * var(--u)); max-width: 48vw; text-align: center; text-wrap: balance; }
 #ui:is(.falando, .editando, .vestindo, .na-edicao) > :is(#dicaUnica, #pensamento, #cartao), #ui:has(> #fundo:not([hidden])) > :is(#dicaUnica, #pensamento, #cartao) { display: none; }
 
 /* gotas do regador e blocos de piso que restam */
@@ -239,7 +243,7 @@ kbd {
 }
 .selo.agua { background: #1f6f9a; }
 .selo.acabou { background: var(--telha); }
-.lateral .selo svg, .ferramenta .selo svg { width: calc(8.5 * var(--u)); height: auto; }
+#ui .lateral .selo svg, #ui .ferramenta .selo svg { width: calc(8.5 * var(--u)); height: auto; }
 .ferramenta .selo { right: calc(3 * var(--u)); top: calc(3 * var(--u)); bottom: auto; }
 .piso { position: relative; }
 .piso .selo { right: 0; bottom: 0; }
@@ -546,7 +550,7 @@ kbd {
 .linhaTem > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: calc(3 * var(--u)) calc(8 * var(--u)); }
 .linhaTem .nome { flex: 1; font-weight: 700; font-size: calc(15 * var(--u)); }
 .linhaTem .conta { font-weight: 800; font-size: calc(15 * var(--u)); font-variant-numeric: tabular-nums; }
-.linhaTem .barra { flex: 1 0 100%; display: flex; height: calc(8 * var(--u)); border-radius: 9px; background: #e6d6b5; overflow: hidden; }
+.linhas .linhaTem .barra { flex: 1 0 100%; display: flex; height: calc(8 * var(--u)); border-radius: 9px; background: #e6d6b5; overflow: hidden; }
 .linhaTem .barra span { display: block; height: 100%; border-radius: 0; background: var(--folha); }
 .linhaTem .barra .bolsa { background: repeating-linear-gradient(115deg, var(--ouro) 0 calc(4 * var(--u)), #f3b93a calc(4 * var(--u)) calc(8 * var(--u))); }
 .linhaTem small, .meta .linhaTem small { flex: 1 0 100%; font-size: calc(13 * var(--u)); font-weight: 500; color: var(--tinta2); }
@@ -561,6 +565,7 @@ kbd {
 .andamento .barra span { display: block; height: 100%; border-radius: 9px; background: var(--folha); }
 .andamento small { display: block; margin-top: calc(5 * var(--u)); font-size: calc(14 * var(--u)); color: var(--tinta2); }
 #corpo > .botoes { flex: none; }
+[data-forma=pe] #janela[data-tipo=obra] { height: auto; }
 .ponto { position: absolute; left: calc(4 * var(--u)); top: calc(4 * var(--u)); width: calc(13 * var(--u)); height: calc(13 * var(--u)); border-radius: 50%; background: radial-gradient(circle at 38% 32%, #fff3c4 0 16%, var(--ouro) 45%, #f0a92c); box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--ouro2); }
 .bloco .ja { position: absolute; right: calc(3 * var(--u)); top: calc(3 * var(--u)); }
 .bloco .ja svg { width: calc(20 * var(--u)); height: auto; }
@@ -569,6 +574,8 @@ kbd {
 [data-tipo=fazer] .detalhe > .botoes { position: sticky; bottom: calc(-16 * var(--u)); padding-block: calc(6 * var(--u)) calc(4 * var(--u)); background: linear-gradient(transparent, #fff 30%); }
 .montar { display: flex; align-items: center; justify-content: center; gap: calc(9 * var(--u)); min-height: max(48px, calc(50 * var(--u))); }
 .montar .desenho svg { width: calc(32 * var(--u)); height: auto; }
+[data-forma=deitado] .montar { padding-inline: calc(6 * var(--u)); }
+[data-forma=deitado] .montar > .desenho { display: none; }
 .montar .ficha { padding: .15em .7em .15em .35em; }
 .montar .ficha svg { width: calc(22 * var(--u)); height: auto; }
 
@@ -624,7 +631,7 @@ kbd {
 .meta.feito b { color: var(--verde); font-size: calc(15 * var(--u)); }
 
 /* missões da Ilha do Recomeço */
-.metas + h3 { margin: calc(16 * var(--u)) 0 calc(8 * var(--u)); font-size: calc(15 * var(--u)); color: var(--tinta2); }
+.metas + h3, .grade + h3 { margin: calc(16 * var(--u)) 0 calc(8 * var(--u)); font-size: calc(15 * var(--u)); color: var(--tinta2); }
 .missoes { grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(400 * var(--u))), 1fr)); align-items: start; }
 .missao { flex-wrap: wrap; }
 .missao > .linhas { flex: 1 0 100%; }
@@ -684,7 +691,16 @@ kbd {
 #erro h2 { margin: 0 0 8px; }
 #erro p { overflow-wrap: anywhere; font-weight: 500; user-select: text; -webkit-user-select: text; }
 #erro button { display: block; width: 100%; margin-top: 10px; background: var(--ouro); }
-#erro .suave { background: var(--creme2); }
+#erro > div { max-height: 100%; overflow-y: auto; }
+#erro summary { display: grid; place-items: center; min-height: 44px; margin-top: 10px; border-radius: 1em; font-weight: 700; cursor: pointer; list-style: none; }
+#erro summary::-webkit-details-marker { display: none; }
+#erro summary:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
+#erro .apagar summary { background: var(--creme2); }
+#erro .apagar p { margin: 14px 0 0; }
+#erro .apagar:not([open]) .aberto, #erro .apagar[open] .fechado { display: none; }
+#erro #erroApagar { background: #fbdcd4; color: #a63a26; }
+#erro .detalhes summary { margin-top: 4px; font-size: 14px; font-weight: 500; color: var(--tinta2); text-decoration: underline; }
+#erro .detalhes p { margin: 0; font-size: 13px; color: var(--tinta2); }
 #ui > #teste {
   position: absolute; right: var(--r); top: calc(var(--fila3) - 4 * var(--u)); z-index: 2; padding: 2px 8px; border-radius: 8px;
   background: rgba(0, 0, 0, .7); color: #fff; font: 12px/18px monospace; pointer-events: none;

@@ -10,6 +10,8 @@ const NAO = 'Agora não';
 /**
  * Por missão. pedir: falas do pedido; sim e outra: [botão, resposta]; lembrar: uma por vez, enquanto não acaba;
  * fim: uma fala só, de quem pediu, que também serve de texto no cartão.
+ * sobre: de que meta (número, na ordem de data/historia.js) cada lembrete fala; null = serve sempre. Cumprida a meta, ele cala.
+ * Todo lembrete de uma missão com `leva` deixa em primeiro lugar o do que falta levar.
  * `acordar` é a conversa com o prefeito nas ruínas: `outra` responde e volta à última fala de `pedir`.
  * `bancada` vem logo em seguida, na mesma conversa: é quando ele entrega o machadinho.
  * `casa` é a plaquinha do terreno quem diz.
@@ -54,9 +56,11 @@ export const FALAS = {
     sim: [SIM, 'Decreto assinado! Quer dizer, vai ser, quando eu achar a caneta.'],
     outra: [NAO, 'Claro, claro. A prefeitura já caiu, mais do que isso ela não cai.'],
     lembrar: [
-      'As tábuas saem dos troncos, na bancada. O resto está embaixo do entulho, junto com o meu regulamento.',
+      'As tábuas saem dos troncos, na bancada. Pedra e prego, do entulho ou de uma picareta animada.',
       'Ontem caiu uma telha no meu chá. Eu agradeci, estava faltando biscoito.',
+      'Ainda tem entulho lá fora. Se achar o meu regulamento no meio, finja que não achou.',
     ],
+    sobre: [0, 0, 1],
     fim: 'De pé e sem goteira! E a minha cartola voltou ao trabalho: ela compra e vende de tudo.',
   },
   terreno: {
@@ -120,8 +124,10 @@ export const FALAS = {
     outra: [NAO, 'Quando quiser. O mar está sempre ali, já conferi pela janela.'],
     lembrar: [
       'O canalzinho começa no mar e termina pertinho do cais. Se a água entrar rindo, deu certo.',
-      'Escrevi "aqui tem lugar" num papel e pus numa garrafa. Só falta o lugar, e a garrafa voltar.',
+      'Escrevi "aqui tem lugar" num papel e pus numa garrafa. Agora é só esperar a garrafa chegar em alguém.',
+      'O cais pede tábuas, pregos e cordas. As cordas saem das fibras dos arbustos, na bancada.',
     ],
+    sobre: [1, null, 0],
     fim: 'O porto está pronto! Vou desamassar a cartola, que logo chega alguém.',
   },
   flora: {
@@ -136,6 +142,7 @@ export const FALAS = {
       'Já escolhi o lugar do regador, das rosas e do lencinho. Principalmente do lencinho.',
       'As flores podem nascer longe da loja. O perfume conhece o ca... ca... ATCHIM, ...minho.',
     ],
+    sobre: [0, 1],
     fim: 'A minha floricultura! Se eu chorar, é de alegria... ou é de pó... pó... ATCHIM!',
   },
   zeca: {
@@ -150,6 +157,7 @@ export const FALAS = {
       'Terra batida já serve de caminho, viu? A carta não repara, só a formiga!',
       'Estou dormindo em cima do saco de cartas. É macio, mas as cartas de amor suspiram a noite toda!',
     ],
+    sobre: [1, 0],
     fim: 'Endereço novo, e o endereço é MEU! Vou me mandar uma carta agorinha!',
   },
   olivia: {
@@ -164,6 +172,7 @@ export const FALAS = {
       'Para o exame, comece pelos fáceis: caranguejo, borboleta, passarinho. Com a rede e sem correria.',
       'A farmacinha pede tábuas, tijolos e vidrinhos. Recontei quatro vezes, por prazer.',
     ],
+    sobre: [1, 0],
     fim: 'Farmacinha aberta, com 100% das paredes no lugar. Sinto uma alegria de grau leve a moderado.',
   },
   nino: {
@@ -178,6 +187,7 @@ export const FALAS = {
       'Três peixes, um de cada tipo! Um peixe repetido é só o mesmo peixe com sorte.',
       'Sem barraca, os peixes riem de mim. Eu ouvi, foi uma gargalhada deste tamanho!',
     ],
+    sobre: [1, 0],
     fim: 'Que barraca! Do tamanho de um navio, vou dizer, e ninguém vai medir.',
   },
   pipoca: {
@@ -189,9 +199,11 @@ export const FALAS = {
     sim: [SIM, 'EBA! Vou dar um pulo de alegria pra cada tábua, um, dois, sete, quarenta!'],
     outra: [NAO, 'Tá bom, eu espero paradinha! Olha eu paradinha, olha, olha... quase!'],
     lembrar: [
+      'Colheita, colheita! Pode ser uma por vez, que eu como... digo, eu CONTO uma por uma!',
       'Já sei o nome da minha primeira planta, é Gertrudes! A segunda também!',
       'Mal posso esperar pela casinha! Pulei tanto que fiz um buraco na areia, e batizei o buraco!',
     ],
+    sobre: [1, null, 0],
     fim: 'MINHA CASA! Já testei com doze pulos e ela pulou junto!',
   },
   celeiro: {
@@ -205,7 +217,9 @@ export const FALAS = {
     lembrar: [
       'Dê uma voltinha no cercado antes de terminar. Buraco de cerca, para galinha, é convite.',
       'Já ensaiei a cerimônia com a porteira. Ela abriu, fechou e foi muito aplaudida... por mim.',
+      'O celeiro pede tábuas, troncos e pregos. O cheiro de feno vem de graça, com os bichinhos.',
     ],
+    sobre: [1, null, 0],
     fim: 'Galinhas, vaca, boi e porquinhos! Nunca tive uma plateia tão atenta, nem tão mastigante.',
   },
   tobias: {
@@ -220,6 +234,7 @@ export const FALAS = {
       'Sem pressa. O mar também não tem.',
       'O guarda-sol fica na areia, perto da água. Mais perto do que eu quero andar.',
     ],
+    sobre: [null, 1],
     fim: 'Boa casa. Tome um banco, para você se sentar do meu lado, sem conversar.',
   },
   chico: {
@@ -234,6 +249,7 @@ export const FALAS = {
       'Duas cores na cesta, freguesia! Maçã com laranja já dá samba, falta só o pandeiro!',
       'Estou treinando o pregão com as gaivotas. Elas gritam mais alto, mas não sabem dar troco!',
     ],
+    sobre: [1, null],
     fim: 'Olha o hortifruti, que beleza, abriu com certeza! Chega mais, freguesia, a primeira risada é grátis!',
   },
   mel: {
@@ -248,6 +264,7 @@ export const FALAS = {
       'O morrinho! Um degrau, dois degraus, e lá em cima dá para ver... OLHA, UMA BORBOLETA!',
       'Já corri em volta de onde a casa ainda não está! Ela é ótima!',
     ],
+    sobre: [1, 0],
     fim: 'MINHA CASA! Dei vinte voltas nela e agora já sei onde é a porta!',
   },
   tiao: {
@@ -261,7 +278,9 @@ export const FALAS = {
     lembrar: [
       'Não precisa correr. Eu espero, já estou até de avental.',
       'Os bancos são para o pessoal comer junto. Lanche sozinho fica um pouco triste, eu perguntei a ele.',
+      'O poste é por causa do escuro. Eu sei que ele não morde... mas ele também não avisa.',
     ],
+    sobre: [null, 1, 2],
     fim: 'Ficou linda... O primeiro lanche é seu, eu ensaiei essa parte.',
   },
   lentilha: {
@@ -276,6 +295,7 @@ export const FALAS = {
       'Presente bom não precisa ser grande. Uma fruta entregue com calma já é um capítulo.',
       'Devagar se constrói longe. Eu é que não vou apressar ninguém, veja o meu passo.',
     ],
+    sobre: [1, 0],
     fim: 'Uma casa que eu não preciso carregar... Venha me visitar, que eu conto como tudo começou.',
   },
   picole: {
@@ -287,11 +307,37 @@ export const FALAS = {
     sim: [SIM, 'Oba, adorei! O que foi que eu pedi mesmo?'],
     outra: [NAO, 'Sem problema! Daqui a pouco eu esqueço que pedi, e aí peço de novo com alegria!'],
     lembrar: [
-      'Eu ia dizer uma coisa... ah, a casa! Ou era a piscina, que é a casa molhada?',
+      'Eu ia dizer uma coisa... ah, a casa! Ou era a casa? Era a casa!',
       'A piscininha não pode encostar no mar. Senão ela vira mar, e eu viro à esquerda de novo.',
     ],
-    fim: 'Era a minha casa que faltava? Então a cidade está completa, e eu nem me perdi no fim!',
+    sobre: [0, 1],
+    fim: 'Uma casa só minha! É tão boa que eu entrei, saí e achei de novo na primeira tentativa!',
   },
+};
+
+/**
+ * Momentos especiais (historia.js): a câmera mostra o que ficou pronto e alguém fala, ali mesmo, antes do cartão com o prêmio.
+ * quem: vizinho que fala; null = quem joga, pensando alto. ve: construção que a câmera mostra.
+ */
+export const MOMENTOS = {
+  prefeitura: { quem: 'capivara', ve: 'townhall', falas: [
+    'Ping, ping... parou! Escute que silêncio lindo: é um telhado inteiro!',
+    'Eu presidi goteiras, papéis molhados e um balde. Hoje eu presido uma PREFEITURA!',
+    'Foi você quem fez. Entre, entre, que eu tenho um presente e um discurso, e prometo só o presente.',
+  ] },
+  terreno: { quem: 'capivara', ve: 'house', falas: [
+    'Viva, viva! Eu vi as estacas daqui da janela, e aplaudi com a cartola!',
+    'Então é aí! Deste pedacinho para dentro, quem manda é você. Decreto número um da cidade nova.',
+  ] },
+  casa: { quem: null, ve: 'house', falas: [
+    'Eu acordei na areia, sem saber onde estava...',
+    '...e agora eu sei. Estou em casa.',
+  ] },
+  completa: { quem: 'capivara', ve: 'fountain', falas: [
+    'Atenção, cidade! Eu contei os cidadãos hoje, em voz alta, e não sobrou nenhuma casa vazia.',
+    'Quando você chegou, isto aqui era eu, um banquinho e um telhado com vista para o céu.',
+    'A cidade está completa, e foi você quem fez. O discurso acaba aqui, porque a cartola está chorando.',
+  ] },
 };
 
 /** Pensamentos de quem joga. As chaves com nome de missão são o lembrete dos 3 minutos, uma vez cada. */

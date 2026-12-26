@@ -4,9 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ARADA, KINDS, N, inMap, isGrass, makeEvents, toCell } from '../src/core.js';
-import { BUILDINGS, cellAt, cellsOf, doorOf, isBuilding, lotOf, stripOf } from '../src/data/buildings.js';
+import { BUILDINGS, cellAt, cellsOf, doorOf, frontOf, isBuilding, lotOf, stripOf } from '../src/data/buildings.js';
 import { FALAS, ESPERA } from '../src/data/falas-historia.js';
-import { GOALS } from '../src/data/goals.js';
+import { GOALS, NA_HISTORIA } from '../src/data/goals.js';
 import { MISSOES } from '../src/data/historia.js';
 import { PLANTAS, REGADOR, SOCORRO, naEstacao } from '../src/data/horta.js';
 import { ITEMS, SHOPS } from '../src/data/items.js';
@@ -119,7 +119,7 @@ function dados({ must }) {
   must(item(SOCORRO.item) && REGADOR.length === 2, 'socorro ou regador errado');
   for (const id in PISOS_ITEM) for (const k of PISOS_ITEM[id]) must(item(id) && KINDS.some((x) => x.id === k), `${id}: piso ${k} não existe`);
   for (const id in ITEMS) if (own(LOTES, id) || ITEMS[id].tipo === 'material') must(ITEMS[id].fixo, `${id} devia ser fixo (não se vende nem se dá)`);
-  for (const g of GOALS) if (g.historia) must(!/vila|portal|deserto/i.test(`${g.titulo} ${g.dica}`), `objetivo ${g.id} fala da vila ou do deserto na história`);
+  for (const g of GOALS.filter((o) => o.historia).map((o) => ({ ...o, ...NA_HISTORIA[o.id] }))) must(!/vila|portal|deserto/i.test(`${g.titulo} ${g.dica}`), `objetivo ${g.id} fala da vila ou do deserto na história`);
   for (const id in ESPERA) must(gente.has(id), `ESPERA de ${id}, que não existe`);
 }
 
@@ -172,8 +172,11 @@ async function honesto({ must, should, linha }) {
 /** Gerador com semente, para as arrumações se repetirem. */
 const sorte = (s) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 /** Uma pessoa que muda a ilha antes e durante a história: cava, sobe, planta, cerca e recolhe o chafariz. */
-async function arrumacoes({ must }) {
-  for (let s = 1; s <= 10; s++) {
+export async function arrumacoes({ must }, so = null) {
+  const { random } = Math;
+  try { for (let s = 1; s <= 10; s++) {
+    if (so && s !== so.s) continue;
+    Math.random = sorte(s * 104729); // o que o mar traz de manhã também se repete: quem falha hoje falha amanhã
     const c = jogo(), rnd = sorte(s * 7919), { world: w } = c;
     const mexe = () => {
       for (let i = 0; i < 60; i++) {
@@ -182,14 +185,15 @@ async function arrumacoes({ must }) {
         if (!o && w.canEdit(op, x, z, [], 2).ok && !(op === 'raise' && w.h(x, z) > 1)) {
           w.edit(op, x, z, [], 2);
           if (w.buildings.some((b) => b.def.acao && !w.path(p.cx, p.cz, b.door.cx, b.door.cz))) w.edit(op === 'lower' ? 'raise' : 'lower', x, z); // ninguém se tranca de propósito
-        } else if (!o && rnd() < 0.3) w.add({ type: rnd() < 0.5 ? 'fence' : 'bush', cx: x, cz: z, rot: 0 });
+        } else if (w.canPlace(x, z) && rnd() < 0.3) w.add({ type: rnd() < 0.5 ? 'fence' : 'bush', cx: x, cz: z, rot: 0 });
       }
     };
     mexe();
     const r = await joga(c, { antes: (id) => { if (['terreno', 'casa', 'flora', 'olivia'].includes(id)) mexe(); } });
+    so?.fim(c, r);
     for (const f of r.falhas) must(false, `arrumação ${s}: ${f}`);
     must(r.feitas === MISSOES.length, `arrumação ${s}: parou em ${r.feitas} missões`);
-  }
+  } } finally { Math.random = random; }
 }
 
 /** Fechar e abrir o jogo em cada missão não perde nada. */
@@ -201,7 +205,8 @@ async function recarrega({ must }) {
     a.save.saveNow();
     const antes = JSON.parse(store.getItem(VAGAS.historia.chave)), state = loadState(store, 'historia');
     if (!must(state, `${id}: o save não abriu`)) continue;
-    must(JSON.stringify(state.historia) === JSON.stringify(antes.historia), `${id}: a história mudou ao recarregar`);
+    const emOrdem = (v) => JSON.stringify(v, (_, o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1))) : o)); // a ordem dos campos não importa
+    must(emOrdem(state.historia) === emOrdem(antes.historia), `${id}: a história mudou ao recarregar`);
     must(JSON.stringify(state.inv) === JSON.stringify(antes.inv), `${id}: a mochila mudou ao recarregar`);
     const limpa = (l) => JSON.stringify(l.map((o) => [o.type, o.cx, o.cz, o.rot, o.obra, o.dono, o.corte, o.planta, o.noites, o.watered]).sort());
     must(limpa(state.world.objects) === limpa(antes.world.objects), `${id}: algum objeto mudou ao recarregar`);
@@ -295,7 +300,47 @@ async function naoTrava({ must }) {
   must(!r.falhas.length && c.historia.feita('porto'), `sem nada na mochila, não chegou ao porto: ${r.falhas[0] ?? ''}`);
 }
 
+/** Terreno nenhum tranca uma porta: a barraca de pesca de frente para a porta de casa, a 1 bloco, prendia quem saía dela. */
+async function trancas({ must }) {
+  const c = jogo(), { world: w, obra } = c;
+  await joga(c, { ate: 'prefeitura' });
+  for (const o of [...w.objects]) if (!isBuilding(o.type)) w.remove(o.id); // campo limpo
+  c.state.inv.lote_casa = 1;
+  must(obra.por('lote_casa', { cx: 32, cz: 34 }, 0).ok, 'a casa não coube no campo ao sul');
+  w.finish(w.building('house').obj.id);
+  const casa = w.building('house').door, p = w.building('townhall').door;
+  // a saída de casa fica só em frente: água dos dois lados
+  const [fx, fz] = frontOf(w.building('house').obj);
+  for (const l of [-3, -2, 2, 3]) for (const f of [0, 1, 2]) { const x = casa.cx + fx * f + fz * l, z = casa.cz + fz * f + fx * l, v = w.objectAt(x, z); if (v && !isBuilding(v.type)) w.remove(v.id); w.edit('lower', x, z); }
+  must(w.path(p.cx, p.cz, casa.cx, casa.cz), 'o teste já começou trancado');
+  let n = 0;
+  for (let rot = 0; rot < 4; rot++) for (let z = -7; z <= 7; z++) for (let x = -7; x <= 7; x++) {
+    const at = { cx: casa.cx + x, cz: casa.cz + z };
+    if (!obra.canPor('lote_pesca', at, rot).ok) continue;
+    c.state.inv.lote_pesca = 1;
+    const r = obra.por('lote_pesca', at, rot);
+    if (!r.ok) continue;
+    n++;
+    const d = w.building('stall_fish').door;
+    must(w.path(p.cx, p.cz, casa.cx, casa.cz) && w.path(p.cx, p.cz, d.cx, d.cz), 'a barraca de pesca tranca a porta de casa e o jogo deixa');
+    obra.recolher(r.obj);
+  }
+  must(n > 5, `só ${n} lugares para a barraca perto de casa`);
+}
+
+/** Tudo o que o código chama dos módulos novos existe, na história e na vila (interact.js chamou historia.daSocorro, que não havia). */
+function chamadas({ must }) {
+  const jogos = { historia: jogo(), vila: jogo({ vaga: 'vila' }) }, src = path.join(AQUI, '../src');
+  for (const f of fs.readdirSync(src).filter((n) => n.endsWith('.js'))) {
+    const t = fs.readFileSync(path.join(src, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|(^|\s)\/\/.*$/gm, '');
+    for (const [, mod, nome] of t.matchAll(/(?<![\w$.'"/]|state\.|raw\.)(?:ctx\.)?(historia|obra|oficina|horta)\.(\w+)\(/g)) {
+      for (const v in jogos) must(nome in jogos[v][mod], `${f}: ${mod}.${nome}() não existe (${v})`);
+    }
+  }
+}
+
 export const SECOES = [
+  ['história: chamadas', chamadas], ['história: portas', trancas],
   ['história: dados', dados], ['história: mapa', mapa], ['história: objetos', objetos], ['história: robô rápido', rapido], ['história: robô honesto', honesto],
   ['história: arrumações', arrumacoes], ['história: recarregar', recarrega], ['história: não trava', naoTrava], ['história: duas ilhas', vagas],
 ];

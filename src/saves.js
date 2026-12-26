@@ -50,7 +50,7 @@ export function confere(texto) {
     if (p.formato > FORMATO) return nao('novo');
     if (!isObj(s)) return nao('estragado');
     const vaga = p.vaga ?? 'vila';
-    if (!Object.hasOwn(VAGAS, vaga)) return nao('estragado');
+    if (!Object.hasOwn(VAGAS, vaga) || (vaga === 'vila' && isObj(s.historia))) return nao('estragado'); // a história nunca entra no lugar da vila
     if (s.v > SAVE_VERSION || s.historia?.v > HISTORIA_V) return nao('novo');
     const state = vaga === 'vila' && s.v === 1 ? migrateV1(s) : vaga === 'vila' && s.v === 2 ? migrateV2(s) : validState(s, vaga);
     return state ? { ok: true, vaga, state, resumo: resume(vaga, state) } : nao('estragado');

@@ -22,7 +22,7 @@ const r = await build({
   plugins: [modelos], logLevel: 'warning', charset: 'utf8',
 });
 const js = r.outputFiles[0].text.replaceAll('</script', '<\\/script');
-const css = ['style.css', 'menu.css', 'mapa.css', 'editor.css'].map((f) => fs.readFileSync(path.join(root, 'src', f), 'utf8')).join('\n');
+const css = ['style.css', 'menu.css', 'mapa.css', 'editor.css', 'criador.css'].map((f) => fs.readFileSync(path.join(root, 'src', f), 'utf8')).join('\n');
 // index.html deve ter os marcadores <!--CSS--> e <!--JS-->
 const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8')
   .replace('<!--CSS-->', () => `<style>${css}</style>`)

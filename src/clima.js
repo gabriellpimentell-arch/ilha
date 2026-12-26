@@ -118,6 +118,7 @@ void main() {
 /**
  * História: a fumacinha da chaleira do prefeito, que sai do telhado quebrado e passa das árvores; some quando a prefeitura fica pronta.
  * Um desenho só, com todo o movimento no shader. Sem névoa: ela é o guia de quem acorda na praia.
+ * De noite, a vela dele alumia a porta: um clarão morno no chão, também um desenho só.
  */
 const TUFOS = 26, ALTURA = 11; // m
 function createFumaca(ctx) {
@@ -157,15 +158,34 @@ void main() {
   mesh.frustumCulled = false;
   mesh.renderOrder = 4;
   ctx.scene.add(mesh);
+  const forca = { value: 0 };
+  const vela = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    uniforms: { uForca: forca, uCurve: curveUniform, uFocus: focusUniform }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    vertexShader: `uniform float uCurve, uFocus; varying vec2 vP;
+void main() { vP = position.xz * 2.0; vec4 mv = modelViewMatrix * vec4(position, 1.0); float d = max(0.0, -mv.z - uFocus); mv.y -= uCurve * d * d; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uForca; varying vec2 vP;
+void main() { float a = max(0.0, 1.0 - length(vP)); gl_FragColor = vec4(vec3(1.0, 0.62, 0.24) * a * a * (3.0 - 2.0 * a) * uForca, 1.0); }`,
+  }));
+  vela.name = 'vela';
+  vela.scale.set(4.6, 1, 4.2);
+  vela.renderOrder = 3;
+  vela.frustumCulled = false;
+  ctx.scene.add(vela);
   return (dt) => {
     const o = ctx.world.building('townhall')?.obj;
     mesh.visible = !!o?.obra && !(ctx.cam?.emEdicao > 0.3);
+    vela.visible = mesh.visible && (ctx.sky?.night ?? 0) > 0.02;
     if (!mesh.visible) return;
     const { w, d } = footprint(o), yaw = yawOf(o), x = 1.9, z = -0.5; // o buraco do telhado, medido da frente
     uniforms.uPe.value.set(cellX(o.cx) + (w - 1) / 2 + x * Math.cos(yaw) + z * Math.sin(yaw), ctx.world.topY(o.cx, o.cz) + 2.4, cellZ(o.cz) + (d - 1) / 2 - x * Math.sin(yaw) + z * Math.cos(yaw));
     uniforms.uTempo.value += dt;
     const noite = ctx.sky?.night ?? 0;
     uniforms.uLuz.value.setRGB(1 - 0.5 * noite, 1 - 0.42 * noite, 1 - 0.2 * noite);
+    if (!vela.visible) return;
+    const t = uniforms.uTempo.value, frente = d / 2 + 0.1; // logo depois do último degrau
+    vela.position.set(cellX(o.cx) + (w - 1) / 2 + frente * Math.sin(yaw), ctx.world.topY(o.cx, o.cz) + 0.34, cellZ(o.cz) + (d - 1) / 2 + frente * Math.cos(yaw));
+    forca.value = noite * (0.62 + 0.05 * Math.sin(t * 7.3) + 0.04 * Math.sin(t * 11.9 + 1.7)); // a chama treme de leve
   };
 }
 

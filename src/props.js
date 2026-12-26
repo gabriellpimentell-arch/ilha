@@ -309,7 +309,11 @@ export function createProps(ctx) {
     const g = simples(assets, name).clone(), c = g.attributes.color, p = g.attributes.position;
     for (let i = 0; i < c.count; i++) {
       const [r, v, b] = [c.getX(i), c.getY(i), c.getZ(i)];
-      if (p.getY(i) < 0.13 && r > v && v > b && r < 0.32 && v / r > 0.25) c.setXYZ(i, r * 0.5, v * 0.46, b * 0.46);
+      if (p.getY(i) < 0.13 && r > v && v > b && r < 0.32 && v / r > 0.25) {
+        c.setXYZ(i, r * 0.5, v * 0.46, b * 0.46);
+        p.setX(i, p.getX(i) * 1.3); // acompanha a leira: comprido e estreito, sem parecer um vasinho no sulco
+        p.setZ(i, p.getZ(i) * 0.62);
+      }
     }
     litGeos.set(name, g);
     return g;
@@ -971,14 +975,30 @@ export function createProps(ctx) {
     events.on('estacao', () => confere((o) => o.type === 'horta'));
     events.on('abriu', () => confere((o) => o.type === 'placa_ilha'));
   }
-  let brilho = 0;
-  /** De vez em quando, uma planta pronta para colher dá uma piscadinha. */
+  let brilho = 0, estrela = null;
+  /** De vez em quando, uma planta pronta para colher dá uma piscadinha: uma estrelinha cresce e some em cima dela. */
   function brilha(dt) {
-    if ((brilho -= dt) > 0) return;
-    brilho = 0.7;
+    brilho -= dt;
+    if (estrela?.visible) {
+      const t = 1 - Math.max(0, brilho - 0.6) / 0.6;
+      estrela.scale.setScalar(Math.max(0.001, Math.sin(Math.PI * t)));
+      estrela.position.y += dt * 0.12;
+      if (t >= 1) estrela.visible = false;
+    }
+    if (brilho > 0) return;
+    brilho = 1.2;
     const prontas = [...recs.values()].filter((r) => r.vis && r.obj.type === 'horta' && !r.dorme && r.model.endsWith('_3'));
     const r = prontas[Math.floor(Math.random() * prontas.length)];
-    if (r) puff(r.x, r.y + r.batch.box.top + 0.05, r.z, '#fff1a8', 2, { spread: 0.22, up: 0.7, gravity: 1.2, life: 0.6 });
+    if (!r) return;
+    if (!estrela) {
+      const raio = (x, y) => new THREE.OctahedronGeometry(1, 0).scale(x, y, 0.012);
+      estrela = new THREE.Mesh(mergeGeometries([raio(0.02, 0.1), raio(0.1, 0.02)]), curve(new THREE.MeshBasicMaterial({ color: '#fff6c4' })));
+      estrela.frustumCulled = false;
+      group.add(estrela);
+    }
+    estrela.position.set(r.x + 0.12, r.y + r.batch.box.top + 0.04, r.z + 0.1);
+    estrela.scale.setScalar(0.001);
+    estrela.visible = true;
   }
 
   for (const o of world.objects) add(o, false);

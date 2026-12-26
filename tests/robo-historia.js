@@ -47,6 +47,7 @@ async function faz(id, n = 1) {
   const r = receita(id);
   if (!r) return false;
   if (!r.mao && !acha((o) => o.type === 'bancada')) return false;
+  if (r.depois?.ferramenta && !(await ferramenta(r.depois.ferramenta))) return false; // tijolo e prego só aparecem com a picareta
   for (const item in r.pede) if (!(await junta(item, r.pede[item] * n))) return false;
   await gasta(ANDAR);
   const f = oficina.fazer(id, n, r.mao ? null : acha((o) => o.type === 'bancada'));
@@ -161,7 +162,7 @@ const BRINCA = {
     for (const [i, item] of itens.entries()) {
       if (!(await junta(item, 8))) return false;
       const k = KINDS.findIndex((v) => v.id === desenhos[i]);
-      for (const [x, z] of celulas((a, b) => systems.canTerreno('floor', a, b, [], k).ok && limpo(a, b, 0), [casa()[0], casa()[1] + 14]).slice(0, 8)) { systems.terreno('floor', x, z, [], k); await gasta(0.6); }
+      for (const [x, z] of celulas((a, b) => KINDS[w.kind(a, b)].id === 'grama' && systems.canTerreno('floor', a, b, [], k).ok && limpo(a, b, 0), [casa()[0], casa()[1] + 14]).slice(0, 8)) { systems.terreno('floor', x, z, [], k); await gasta(0.6); }
     }
     return true;
   },
@@ -189,7 +190,8 @@ const BRINCA = {
     const a = w.building('porto').door, b = w.building('townhall').door, k = op.KINDS.findIndex((v) => v.id === 'caminho');
     for (const [x, z] of w.path(a.cx, a.cz, b.cx, b.cz) ?? []) {
       const o = w.objectAt(x, z);
-      if (o) { if (!systems.collect(o)) oficina.cata(o); }
+      if (o?.type === 'horta') horta.arrancar(o);
+      else if (o && !systems.collect(o)) oficina.cata(o);
       if (w.canEdit('floor', x, z, [], k).ok) { w.edit('floor', x, z, [], k); await gasta(0.6); }
     }
     return true;
@@ -197,13 +199,14 @@ const BRINCA = {
   /** 6 x 4 blocos na frente do celeiro, com cerca em volta e a porteira no meio. */
   async cercado() {
     const o = w.building('celeiro').obj, { miolo, beira } = pasto(o);
-    for (const [x, z] of miolo) { const v = w.objectAt(x, z); if (v && !w.blocked(x, z)) systems.collect(v) || systems.uproot(v); if (op.KINDS[w.kind(x, z)].id !== 'grama' && w.canEdit('floor', x, z, [], 0).ok) w.edit('floor', x, z, [], 0); }
+    await aplaina([...miolo, ...beira].filter(daParaAplainar)); // a ilha pode ter mudado desde a obra
+    for (const [x, z] of miolo) { const v = w.objectAt(x, z); if (v && !w.blocked(x, z)) systems.collect(v) || oficina.cata(v) || systems.uproot(v); if (op.KINDS[w.kind(x, z)].id !== 'grama' && w.canEdit('floor', x, z, [], 0).ok) w.edit('floor', x, z, [], 0); }
     const falta = beira.filter(([x, z]) => !w.blocked(x, z) && !/^(fence|fence_white|porteira)$/.test(w.objectAt(x, z)?.type));
     if (!(await junta('fence', Math.max(0, falta.length - 1)))) return false;
     let porteira = !!acha((v) => v.type === 'porteira');
     for (const [x, z] of falta) {
       const v = w.objectAt(x, z);
-      if (v) systems.collect(v) || systems.uproot(v);
+      if (v) systems.collect(v) || oficina.cata(v) || systems.uproot(v);
       const r = systems.plant(porteira || !tem('porteira') ? 'fence' : 'porteira', x, z);
       if (!r.ok) return false;
       porteira = true;
@@ -220,8 +223,10 @@ const BRINCA = {
   async morro() {
     if (!(await ferramenta('shovel'))) return false;
     const F = [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0]];
-    const at = celulas((x, z) => limpo(x, z, 2) && limpo(x + 1, z, 2) && F.every(([a, b]) => w.h(x + a, z + b) === 1), [casa()[0], casa()[1] + 8])[0];
+    const roda = (x, z) => { const l = []; for (let j = -1; j <= 2; j++) for (let i = -1; i <= 3; i++) l.push([x + i, z + j]); return l; };
+    const at = celulas((x, z) => roda(x, z).every((v) => daParaAplainar(v) && !w.objectAt(...v)), [casa()[0], casa()[1] + 8])[0];
     if (!at) return false;
+    await aplaina(roda(...at));
     for (const [a, b] of [...F, [0, 0]]) { w.edit('raise', at[0] + a, at[1] + b); await gasta(0.6); }
     return true;
   },
@@ -248,6 +253,16 @@ function pasto(o) {
   return { miolo, beira };
 }
 
+/** Dá para deixar este bloco no nível 1, sem nada que bloqueie? E deixa. */
+const daParaAplainar = ([x, z]) => {
+  const o = w.objectAt(x, z);
+  if (x < 1 || z < 1 || x >= N - 1 || z >= N - 1 || (o && (w.blocked(x, z) || w.h(x, z) !== 1))) return false;
+  return !!o || (w.h(x, z) === 1 ? w.canPlace(x, z) : w.canEdit(w.h(x, z) < 1 ? 'raise' : 'lower', x, z).ok);
+};
+async function aplaina(l) {
+  for (const [x, z] of l) for (let i = 0; i < 3 && w.h(x, z) !== 1; i++) { if (!(await ferramenta('shovel')) || !w.edit(w.h(x, z) < 1 ? 'raise' : 'lower', x, z).ok) return; await gasta(0.6); }
+}
+
 /** Finca o terreno. O celeiro procura um lugar em que o cercado também caiba. */
 async function finca(lote) {
   if (!tem(lote)) return false;
@@ -255,8 +270,7 @@ async function finca(lote) {
   if (lote === 'lote_celeiro') {
     for (const [cx, cz] of celulas((x, z) => w.h(x, z) === 1, casa())) {
       const o = { type: 'celeiro', cx, cz, rot: 0 }, { miolo, beira } = pasto(o);
-      const livre = ([x, z]) => x > 0 && z > 0 && x < N - 1 && z < N - 1 && w.h(x, z) === 1 && (w.canPlace(x, z) || (!!w.objectAt(x, z) && !w.blocked(x, z)));
-      if (miolo.every(livre) && beira.every(livre) && obra.canPor(lote, { cx, cz }, 0).ok) { at = { cx, cz, rot: 0 }; break; }
+      if ([...miolo, ...beira].every(daParaAplainar) && obra.canPor(lote, { cx, cz }, 0).ok) { await aplaina([...miolo, ...beira]); at = { cx, cz, rot: 0 }; break; }
     }
   }
   if (!at) { falhas.push(`${lote}: nenhum lugar na ilha`); return false; }

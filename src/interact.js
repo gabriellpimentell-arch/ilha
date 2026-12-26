@@ -468,7 +468,7 @@ export function createInteract(ctx) {
     const recusou = mi?.nova && !pedido;
     if (mi?.nova) mi = null;
 
-    const n = vezes.get(id) ?? 0, lembrar = mi && FALAS[mi.m.id]?.lembrar;
+    const n = vezes.get(id) ?? 0, falas = mi ? historia.lembretes(mi.m) : [], lembrar = falas.length ? falas : null;
     vezes.set(id, n + 1);
     const loja = npc.data.loja && historia.pronta(npc.data.posto) ? npc.data.loja : null, sede = prefeito && historia.pronta('townhall');
     const opcoes = [];
@@ -477,7 +477,7 @@ export function createInteract(ctx) {
     if (loja) opcoes.push(['Ver a loja', () => () => ctx.shop.open(loja)]);
     if (sede && historia.abriu('cartola')) opcoes.push(['Ver a cartola', () => () => ctx.shop.open('cartola')]);
     if (sede && historia.abriu('colecao')) opcoes.push(['Ver coleção', () => () => ui.collection()]);
-    if (prefeito && historia.socorro()) opcoes.push(['Pedir sementes', () => { ui.toast(historia.daSocorro() ? AVISOS.sementes_hoje : AVISOS.sementes_amanha); return null; }]);
+    if (prefeito && historia.podeSocorro()) opcoes.push(['Pedir sementes', () => { ui.toast(historia.socorro() ? AVISOS.sementes_hoje : AVISOS.sementes_amanha); return null; }]);
     const semLugar = historia.fase(id) === 'espera' || (prefeito && !sede);
     const conversa = async () => {
       const lista = semLugar ? ESPERA[id] : null;
@@ -505,7 +505,7 @@ export function createInteract(ctx) {
     const r = historia.leva(npc.id);
     if (r.pronta) return null; // o cartão de missão pronta já traz a fala
     const l = faltaLevar(m);
-    await ui.say({ ...who, lines: [r.ok ? 'Oba, chegou! Já anotei aqui.' : FALAS[m.id].lembrar[0], l && `${l.texto}: ${l.tem} de ${l.precisa}.`] });
+    await ui.say({ ...who, lines: [r.ok ? 'Oba, chegou! Já anotei aqui.' : historia.lembretes(m)[0], l && `${l.texto}: ${l.tem} de ${l.precisa}.`] });
     return null;
   }
 

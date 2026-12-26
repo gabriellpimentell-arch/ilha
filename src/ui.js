@@ -25,7 +25,7 @@ export const TOOLS = [
   { id: 'net', nome: 'Rede', uso: 'Chegue devagar e pegue bichinhos.' },
   { id: 'rod', nome: 'Vara', uso: 'De frente para a água. Boia afundou? Use de novo!' },
   { id: 'hoe', nome: 'Enxada', uso: 'Prepara a terra: nela, as plantas crescem mais rápido.' },
-  { id: 'axe', nome: 'Machadinho', uso: 'Derruba árvores. Elas voltam em dois dias!' },
+  { id: 'axe', nome: 'Machadinho', curto: 'Machado', uso: 'Derruba árvores. Elas voltam em dois dias!' },
   { id: 'pick', nome: 'Picareta', uso: 'Quebra as pedras grandes e acha ferro.' },
 ];
 /** O que muda no uso delas na história. */
@@ -134,6 +134,8 @@ export function createUI(ctx) {
   const armed = () => !!ctx.combate?.armado;
   /** No modo edição da ilha (editor.js) só a interface dele aparece. */
   const islandEdit = () => !!ctx.editor?.ativo;
+  /** A tela de criar o personagem (criador.js) está aberta: tudo aqui espera. */
+  const criando = () => !!ctx.criador?.aberto;
   const noTools = () => toast(armed() ? 'Aqui no deserto, só espada e escudo.' : 'Ferramentas só lá fora.');
   const onTouch = () => root.classList.contains('toque');
 
@@ -323,7 +325,7 @@ export function createUI(ctx) {
    * opts.extra(): canto do título. opts.onClose: chamado ao fechar.
    */
   function openWindow(title, art, draw, { tipo, extra, onClose, mayor } = {}) {
-    if (talk || veil.active || editing) return false; // nada abre por cima de conversa, troca de cena ou edição
+    if (talk || veil.active || editing || criando()) return false; // nada abre por cima de conversa, troca de cena ou edição
     if (islandEdit()) return false;
     closeSide();
     releaseTouch();
@@ -578,7 +580,7 @@ export function createUI(ctx) {
 
   const toolButton = (art, nome, tecla, on, data, onclick) => el('button', {
     className: `ferramenta${on ? ' ativa' : ''}`, title: `${nome} (${tecla})`, ariaLabel: nome, ariaPressed: String(!!on), data,
-    innerHTML: `${icon(art, 38)}<span>${nome}</span><kbd>${tecla}</kbd>`, onclick,
+    innerHTML: `${icon(art, 38)}<span>${TOOLS.find((t) => t.nome === nome)?.curto ?? nome}</span><kbd>${tecla}</kbd>`, onclick,
   });
   /** Na história, o regador mostra as gotas e o piso calçado, os blocos que restam. */
   const selo = (n, agua) => el('i', { className: `selo${agua ? ' agua' : ''}${n > 0 ? '' : ' acabou'}`, innerHTML: agua ? GOTA : '' }, String(n));
@@ -814,7 +816,7 @@ export function createUI(ctx) {
   ];
   if (nova) {
     for (const [i, linhaNova] of [
-      [HELP.findIndex(([k]) => k.startsWith('1 2')), ['1 a 8', 'Escolher a ferramenta que você tem']],
+      [HELP.findIndex(([k]) => k.startsWith('1 2')), ['1–8', 'Escolher a ferramenta que você tem']],
       [HELP.findIndex(([k]) => k.startsWith('Z')), ['Z X C V G', 'Pá: terra, abaixar, piso, praia, morro']],
     ]) HELP[i] = linhaNova;
     TIPS.splice(0, TIPS.length,
@@ -861,7 +863,7 @@ export function createUI(ctx) {
     return b;
   };
   const optionPages = {
-    ajustes: () => [ctx.options ? optionsPanel(ctx.options)
+    ajustes: () => [ctx.criador && big(arte('ui_personagem', 'ui_star'), 'Mudar meu personagem', () => criar('opcoes')), ctx.options ? optionsPanel(ctx.options)
       : big(state.muted ? 'ui_mute' : 'ui_sound', state.muted ? 'Ligar o som' : 'Desligar o som', () => { toggleMute(); refresh(); })],
     ajuda: () => [
       el('div', { className: 'ajuda' }, ...(onTouch() ? HELP_TOUCH : HELP).map(([keys, text]) => el('div', {},
@@ -869,7 +871,7 @@ export function createUI(ctx) {
       el('div', { className: 'dicas' }, ...[...TIPS, ...TIPS_DESERT].map(([art, text]) => el('div', {}, pic(art, 36), el('small', { textContent: onTouch() ? text.replace(/ \([^)]*\)/g, '') : text })))),
     ],
     jogo: () => (asking ? [
-      note('A ilha, a mochila e as amizades voltam ao começo. Não dá para desfazer.'),
+      note(`A ilha, a mochila e as amizades voltam ao começo. Não dá para desfazer.${nova ? ' A vila pronta não muda.' : ''}`),
       big('ui_back', 'Não, continuar jogando', () => { asking = false; refresh(); }),
       big('ui_reset', 'Sim, apagar tudo', restart, 'perigo'),
     ] : pacote ? conferencia() : [
@@ -1122,9 +1124,20 @@ export function createUI(ctx) {
   }
 
   // ---------- guarda-roupa: cada escolha vale na hora e é salva ----------
+  /** Abre a tela de criar o personagem. onde: 'guarda-roupa' (com o lugar do espelho) ou 'opcoes'. */
+  function criar(onde, spot) {
+    if (talk || veil.active || editing || criando() || islandEdit()) return;
+    closeWindow(true);
+    closeSide();
+    releaseTouch();
+    prompt(null);
+    // se ela não abrir (placa de vídeo fraca), o guarda-roupa simples continua servindo
+    (async () => ctx.criador.abre(onde))().catch((e) => { console.warn(e); guardaRoupa(spot); });
+  }
   let wardrobeTab = LOOK_SLOTS[0];
   /** spot: onde o jogador fica para se ver (opcional). */
-  function wardrobe(spot) {
+  const wardrobe = (spot) => (ctx.criador ? criar('guarda-roupa', spot) : guardaRoupa(spot));
+  function guardaRoupa(spot) {
     const player = ctx.player;
     const choose = (change) => {
       player.setLook({ ...state.look, ...change });
@@ -1536,10 +1549,10 @@ export function createUI(ctx) {
   // ---------- história: cartãozinho, pensamento e dica (nada fica fixo na tela) ----------
   const cartoes = [];
   let cartaoLeft = 0, voando = false;
-  /** Missão nova ou pronta: desce no alto, fica 4 s e voa para o relógio. arte: id de ícone ou de vizinho. */
-  function cartao({ arte: art = 'ui_missao', titulo, texto = '' }) {
+  /** Missão nova ou pronta: desce no alto, fica 4 s (mais um pouco, se quem pediu agradece) e voa para o relógio. arte: id de ícone ou de vizinho. */
+  function cartao({ arte: art = 'ui_missao', titulo, texto = '', fala = '', premio = null }) {
     if (!titulo || cartoes.some((c) => c.titulo === titulo && c.texto === texto)) return;
-    cartoes.push({ art, titulo, texto });
+    cartoes.push({ art, titulo, texto, fala, premio });
   }
   function fimDoCartao() {
     cartoes.shift();
@@ -1551,16 +1564,17 @@ export function createUI(ctx) {
   function updateCartao(dt) {
     const box = $('cartao');
     if (!cartoes.length) return;
-    const livre = !(talk || win || veil.active || editing || root.hidden || islandEdit());
+    const livre = !(criando() || talk || win || veil.active || editing || side === 'gaveta' || root.hidden || islandEdit());
     if (box.hidden) { // espera a conversa ou a janela sair da frente
       if (!livre) return;
-      const { art, titulo, texto } = cartoes[0];
-      box.replaceChildren(NOME[art] ? rosto(art) : pic(arte(art, 'ui_missao'), 46), el('span', {}, el('small', { textContent: texto }), el('b', { textContent: titulo })));
+      const { art, titulo, texto, fala, premio } = cartoes[0];
+      box.replaceChildren(NOME[art] ? rosto(art) : pic(arte(art, 'ui_missao'), 46), el('span', {}, el('small', { textContent: texto }), el('b', { textContent: titulo }), fala && el('q', { textContent: fala }), premio && prizeChips(premio)));
       box.style.cssText = '';
       box.classList.remove('voando');
       box.hidden = false;
       root.classList.add('com-cartao');
-      cartaoLeft = CARTAO + VOO;
+      root.style.setProperty('--cartao', `${box.offsetHeight + 8}px`); // os avisos descem o tanto que ele ocupa
+      cartaoLeft = CARTAO + VOO + fala.length * 0.03;
       return;
     }
     if (!livre) { fimDoCartao(); return; } // já foi lido, ou a janela mostra o resto
@@ -1579,14 +1593,13 @@ export function createUI(ctx) {
   }
   $('cartao').onclick = () => { fimDoCartao(); hub('objetivos'); };
   if (nova) {
-    events.on('historia', ({ id, fase }) => {
+    events.on('historia', ({ id, fase, fala }) => {
       const m = MISSOES.find((o) => o.id === id);
       if (!m || (fase !== 'aberta' && fase !== 'feita')) return;
-      const premio = prizeText(m.premio);
       const constroi = m.metas.find((x) => x.constroi);
       cartao({
         arte: m.npc ?? (constroi ? obraArt(constroi.constroi, constroi.dono) : 'ui_missao'), titulo: m.titulo,
-        texto: fase === 'aberta' ? 'Missão nova!' : `Missão pronta!${premio ? ` Você ganhou ${premio}.` : ''}`,
+        ...(fase === 'aberta' ? { texto: 'Missão nova!' } : { texto: 'Missão pronta!', fala, premio: prizeText(m.premio) && m.premio }),
       });
     });
     events.on('ferramenta', ({ id }) => {
@@ -1611,7 +1624,7 @@ export function createUI(ctx) {
   }
 
   let pensaLeft = 0;
-  /** Balãozinho que acompanha o jogador. Aceita o texto ou a chave de PENSA. */
+  /** Balãozinho que acompanha o jogador; se um aviso ou o cartãozinho está no lugar dele, espera. Aceita o texto ou a chave de PENSA. */
   function pensa(texto) {
     if (!texto) return;
     const frase = PENSA[texto] ?? texto;
@@ -1627,14 +1640,18 @@ export function createUI(ctx) {
     v.y += 1.62; // logo acima da cabeça
     v.project(ctx.camera);
     const w = box.offsetWidth, h = box.offsetHeight, W = root.clientWidth, H = root.clientHeight;
-    const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H, topo = $('relogio').getBoundingClientRect().bottom + 6;
+    const alto = Math.max(0, ...[$('cartao'), $('avisos').lastElementChild].map((n) => (n && !n.hidden ? n.getBoundingClientRect().bottom : 0)));
+    const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H, tapado = y - h < alto + 6, topo = $('relogio').getBoundingClientRect().bottom + 6;
     box.style.transform = `translate(${Math.round(clamp(x - w / 2, 8, W - w - 8))}px, ${Math.round(clamp(y - h, topo, H - h - 8))}px)`;
     box.style.setProperty('--rabo', `${Math.round(clamp(x - clamp(x - w / 2, 8, W - w - 8), 24, w - 24))}px`);
+    box.style.visibility = tapado ? 'hidden' : '';
+    return !tapado;
   }
   function updatePensa(dt) {
     if (pensaLeft <= 0) return;
-    pensaLeft -= dt;
-    if (pensaLeft <= 0 || win) { pensaLeft = 0; $('pensamento').hidden = true; } else segueBalao();
+    if (win) pensaLeft = 0;
+    else if (segueBalao()) pensaLeft -= dt;
+    if (pensaLeft <= 0) $('pensamento').hidden = true;
   }
 
   let dicaAgora = null, dicaLeft = 0;
@@ -1744,6 +1761,7 @@ export function createUI(ctx) {
     if (!ctx.device) root.classList.remove('toque');
     root.classList.add('teclas'); // mostra a marca do teclado nas janelas
     if (e.code === 'Tab') e.preventDefault();
+    if (criando()) { return true; } // as teclas são dela
     if (veil.active || talk || win || editing) {
       if (STEP[e.code] || CONFIRM.has(e.code) || e.code === 'Escape') e.preventDefault();
       if (veil.active) return true;
@@ -1769,6 +1787,7 @@ export function createUI(ctx) {
   let tick = 0;
   function update(dt) {
     if (changed('edicaoIlha', islandEdit())) { root.classList.toggle('na-edicao', shown.edicaoIlha); if (shown.edicaoIlha) { closeSide(); releaseTouch(); } }
+    if (changed('criando', criando())) root.classList.toggle('criando', shown.criando);
     updateVeil(dt);
     updateTalk(dt);
     updateEditor(dt);
@@ -1795,7 +1814,7 @@ export function createUI(ctx) {
   return {
     fazer, obra, cartao, pensa, dica,
     toast, say, prompt, fade, shop, collection, melhorias, bag, wardrobe, goals, hub, touchGoal, update, key, setTool, releaseTouch,
-    get isOpen() { return !!(talk || win || veil.active || editing); },
+    get isOpen() { return !!(talk || win || veil.active || editing || criando()); },
     show() { root.hidden = false; layout(); drawHud(); },
     /** Some com tudo (menu principal na frente). */
     hide() { closeWindow(true); closeSide(); releaseTouch(); dica(null, null); pensaLeft = 0; $('pensamento').hidden = true; root.hidden = true; },

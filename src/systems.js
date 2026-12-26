@@ -475,7 +475,7 @@ export function createSystems(ctx) {
     if (muda) gather(muda, 1, obj.cx, obj.cz, isFlower(obj.type) ? 0.5 : 1.1);
     const pede = fibras ? ctx.historia.pede('fibra') : null; // a conta da obra que pede corda
     const got = [fibras && `${fibras} fibras`, n && fruitText(fruta, n), muda && oneOf(muda)].filter(Boolean).join(' e ');
-    toast(got ? `+${got}${pede ? `. ${pede.texto}: ${pede.tem}/${pede.precisa}` : ''}` : tree ? `Sem ${fruitText(fruta, 0)} hoje.` : 'Só balançou, não caiu nada.');
+    toast(got ? `+${got}${pede ? `. ${pede.texto} ${pede.tem}/${pede.precisa}` : ''}` : tree ? `Sem ${fruitText(fruta, 0)} hoje.` : 'Só balançou, não caiu nada.');
     return n;
   }
 
