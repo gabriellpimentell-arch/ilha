@@ -1,11 +1,10 @@
 // Início do jogo: monta o ctx, liga teclado/tela e roda o laço principal.
-// Com ?teste na URL: pula o menu (a não ser com &menu), painel de FPS, window.__jogo (ctx) e window.__passo(segundos).
+// Com ?teste na URL: pula o menu (a não ser com &menu) e a abertura (a não ser com &abertura), &ilha=historia ou vila escolhe a ilha sem mudar a do jogador, painel de FPS, window.__jogo (ctx) e window.__passo(segundos).
 import * as THREE from 'three';
 import { cellX, cellZ, clamp, makeEvents } from './core.js';
 import { frontOf, yawOf } from './data/buildings.js';
 import { curveUniform } from './material.js';
 import { loadAssets } from './assets.js';
-import { MAP } from './data/map.js';
 import { createWorld } from './world.js';
 import { createTempo } from './tempo.js';
 import { createClima } from './clima.js';
@@ -32,7 +31,14 @@ import { createCombate } from './combate.js';
 import { createInteract } from './interact.js';
 import { createBag } from './bag.js';
 import { createFishing } from './fishing.js';
-import { loadState, newState, createSave, clearSave } from './save.js';
+import { VAGAS, clearSave, createSave, defineAtiva, loadState, mapaDe, newState, vagaAtiva } from './save.js';
+import { confere, empacota, entrega, escolhe, grava, resumo } from './saves.js';
+import { createHistoria } from './historia.js';
+import { createObra } from './obra.js';
+import { createOficina } from './oficina.js';
+import { createHorta } from './horta.js';
+import { createBarco } from './barco.js';
+import { createAbertura } from './abertura.js';
 import { createOptions } from './options.js';
 import { createDevice, createGraphics } from './device.js';
 import { createMenu } from './menu.js';
@@ -42,7 +48,8 @@ const MAX_DT = 0.05;
 const CULL_MARGIN = 1.4;            // m: folga de visibilidade por causa do mundo curvo
 const URLP = new URLSearchParams(location.search);
 const TEST = URLP.has('teste');
-const JA = 'ilha-comecar'; // sessionStorage: a página recarregou para um jogo novo, não mostre o menu de novo
+const JA = 'ilha-comecar'; // sessionStorage: a página recarregou para jogar outra ilha, não mostre o menu de novo
+const VAGA = TEST && Object.hasOwn(VAGAS, URLP.get('ilha') ?? '') ? URLP.get('ilha') : vagaAtiva(); // a ilha desta página, até recarregar
 
 const MOVE = {
   KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1],
@@ -74,7 +81,7 @@ function showError(e) {
 $('erroRecarregar').onclick = () => location.reload();
 $('erroApagar').onclick = () => {
   if (ctx?.save) ctx.save.reset();
-  else clearSave();
+  else clearSave(undefined, VAGA);
   location.reload();
 };
 function onLooseError(e) {
@@ -131,13 +138,13 @@ function addCullMargin(scene) {
 async function start() {
   const renderer = createRenderer();
   const assets = await loadAssets();
-  const saved = loadState();
-  const state = saved ?? newState();
+  const saved = loadState(undefined, VAGA);
+  const state = saved ?? newState(VAGA);
 
   ctx = {
     scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(35, 1, 0.5, 150), renderer, assets,
     state, events: makeEvents(), mode: 'fora', input: { x: 0, z: 0, run: false, use: false },
-    switching: false, enterHouse, enterRoom, leaveHouse, goHome, toMenu, newGame, pertoDaPlaca, save: null,
+    switching: false, enterHouse, enterRoom, leaveHouse, goHome, toMenu, newGame, pertoDaPlaca, save: null, saves: criaSaves(),
   };
   ctx.options = createOptions(ctx);
   ctx.device = createDevice(ctx);
@@ -145,8 +152,12 @@ async function start() {
   resize();
   ctx.device.on(resize);
 
-  ctx.world = createWorld(MAP, state.world, ctx.events);
+  ctx.world = createWorld(mapaDe(VAGA), state.world, ctx.events);
   state.world = null; // daqui em diante quem manda é ctx.world (o save lê de lá)
+  ctx.historia = createHistoria(ctx); // antes de todos os que perguntam a ela; na vila, neutra
+  ctx.obra = createObra(ctx);
+  ctx.oficina = createOficina(ctx);
+  ctx.horta = createHorta(ctx);
   ctx.tempo = createTempo(ctx);
   ctx.terrain = createTerrain(ctx);
   ctx.props = createProps(ctx);
@@ -165,6 +176,7 @@ async function start() {
   ctx.npcs = createNpcs(ctx);
   ctx.critters = createCritters(ctx);
   ctx.fazenda = createFazenda(ctx);
+  ctx.barco = createBarco(ctx);
   ctx.shop = createShop(ctx);
   ctx.progress = createProgress(ctx);
   ctx.home = createInterior(ctx);
@@ -175,7 +187,8 @@ async function start() {
   ctx.deserto = createDesert(ctx); // sala aberta do outro lado do portal
   ctx.combate = createCombate(ctx);
   ctx.interact = createInteract(ctx);
-  ctx.editor = createEditor(ctx); // por último: usa todos os outros
+  ctx.editor = createEditor(ctx); // usa todos os outros
+  ctx.abertura = createAbertura(ctx);
 
   ctx.player.setTool(state.tool);
   ctx.audio.setMuted(!ctx.options.get('som'));
@@ -204,7 +217,7 @@ async function start() {
   tick(1 / 60);
   render();
   $('carregando').hidden = true;
-  if (skip) begin();
+  if (skip) begin(URLP.has('abertura'));
   else if (fresh) play();
   else menu.show();
   requestAnimationFrame(loop);
@@ -214,11 +227,13 @@ async function start() {
 let hasGame = false; // há ilha para continuar
 
 /** O jogo passa a valer: interface na tela e salvamento ligado (no menu nada é gravado). */
-function begin() {
+function begin(abre = true) {
   stage = 'jogo';
-  ctx.save ??= createSave(ctx, savedPos);
+  ctx.save ??= createSave(ctx, savedPos, undefined, VAGA);
   ctx.ui.show();
-  if (!hasGame) {
+  if (ctx.historia.ativa) {
+    if (abre && ctx.abertura.deve) ctx.abertura.toca().catch(onLooseError);
+  } else if (!hasGame) {
     ctx.ui.toast(ctx.device.toque ? 'Boas-vindas! Arraste o dedo do lado esquerdo para andar. Toque no relógio para abrir a mochila.'
       : 'Boas-vindas! Ande com WASD. Tecla\u00a0E: interagir. Tab: mochila.');
   }
@@ -228,6 +243,7 @@ function begin() {
 /** Sai do menu: a câmera desce até o jogador e o jogo começa. */
 async function play() {
   stage = 'chegando';
+  if (ctx.abertura.deve) ctx.abertura.prepara();
   menu.hide();
   await ctx.cam.land();
   begin();
@@ -260,12 +276,53 @@ async function newGame() {
   if (!hasGame) { await play(); return; }
   await ctx.ui.fade(() => {
     if (ctx.save) ctx.save.reset();
-    else clearSave();
+    else clearSave(undefined, VAGA);
     try { sessionStorage.setItem(JA, '1'); } catch { /* bloqueado: volta pelo menu */ }
     location.reload();
     return new Promise(() => {}); // fica escuro até a página trocar
   });
 }
+// ---------- as duas ilhas (contrato 1.0, seção 2) ----------
+/**
+ * Troca de ilha: guarda a de agora, para de salvar, muda o que for preciso e recarrega a página.
+ * A ordem importa: sem o stop() antes, ao fechar a página a ilha velha seria gravada por cima da que acabou de chegar.
+ * Só volta (com { ok:false, motivo }) se não deu certo; aí a ilha de agora continua como estava.
+ */
+async function trocaIlha(vaga, muda) {
+  if (ctx.switching) return { ok: false, motivo: 'ocupado' };
+  let r = { ok: false, motivo: 'erro' };
+  await ctx.ui.fade(() => {
+    ctx.save?.saveNow();
+    ctx.save?.stop();
+    const antes = vagaAtiva();
+    r = defineAtiva(vaga) ? muda() : { ok: false, motivo: 'bloqueado' };
+    if (!r.ok) { defineAtiva(antes); ctx.save?.retoma(); return undefined; }
+    try { sessionStorage.setItem(JA, '1'); } catch { /* bloqueado: volta pelo menu */ }
+    location.reload();
+    return new Promise(() => {}); // fica escuro até a página trocar
+  });
+  return r;
+}
+function criaSaves() {
+  return {
+    ativa: VAGA,
+    lista: () => Object.keys(VAGAS).map((vaga) => ({ vaga, nome: VAGAS[vaga].nome, ativa: vaga === VAGA, resumo: resumo(vaga) })),
+    /** Continua (ou começa) esta ilha. */
+    joga: (vaga) => (vaga === VAGA ? play() : trocaIlha(vaga, () => ({ ok: true }))),
+    /** Começa do zero só esta ilha (quem chama confirma antes). */
+    nova: (vaga) => (vaga === VAGA ? newGame() : trocaIlha(vaga, () => { clearSave(undefined, vaga); return { ok: true }; })),
+    /** Guarda em arquivo: 'guardou' | 'fechou' | 'erro' | 'vazia'. */
+    async guarda(vaga = VAGA) {
+      if (vaga === VAGA) ctx.save?.saveNow();
+      const p = empacota(vaga);
+      return p ? entrega(p.nome, p.texto) : 'vazia';
+    },
+    escolhe, confere, // escolhe() → texto; confere(texto) → pacote, sem mudar nada
+    /** Põe no jogo um pacote já conferido, na ilha a que ele pertence. */
+    traz: ({ vaga, state }) => trocaIlha(vaga, () => grava(vaga, state)),
+  };
+}
+
 function takeFlag() {
   try {
     const v = sessionStorage.getItem(JA);
@@ -370,8 +427,8 @@ async function goHome() {
   if (inside && ctx.interior === ctx.home) { await leaveHouse(); return; }
   await transition(() => {
     const { spawn, house } = ctx.world, { door } = house, rot = yawOf(house);
-    // O ponto inicial só serve se ainda estiver ligado à porta; a frente da porta não pode ser cavada.
-    const c = ctx.world.path(door.cx, door.cz, spawn.cx, spawn.cz) ? spawn : door;
+    // O ponto inicial só serve se ainda estiver ligado à porta; a frente da porta não pode ser cavada. Sem casa (história), a porta é a da prefeitura.
+    const c = house.existe && ctx.world.path(door.cx, door.cz, spawn.cx, spawn.cz) ? spawn : door;
     ctx.cam.setYaw(rot, true);
     setMode('fora', cellX(c.cx), cellZ(c.cz), rot);
     if (inside) ctx.events.emit('exit'); // estava numa loja
@@ -572,6 +629,9 @@ function tick(dt) {
   ctx.bag.update(dt);
   ctx.fishing.update(dt);
   ctx.systems.update(dt);
+  ctx.historia.update(dt);
+  ctx.barco.update(dt);
+  ctx.abertura.update(dt);
   ctx.interact.update(dt);
   ctx.sky.update(dt);
   ctx.cam.update(dt);

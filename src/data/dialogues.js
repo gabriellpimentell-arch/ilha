@@ -3,6 +3,9 @@
 //   tipo: 'primeira' | 'hora' | 'amizade' | 'ja' (já conversou hoje) | 'stat' | 'meta' | 'tempo' | 'nova' (novidades da ilha)
 //   hora: 'manha' | 'tarde' | 'noite'    nivel: 0 (0-24), 1 (25-59), 2 (60+)
 //   stat + min: só aparece quando stats[stat] >= min    dia: dia mínimo
+//   cita: vizinhos (id) e construções (tipo) de que a conversa fala. Na ilha com história, ela espera todos existirem.
+//     'fountain' vale também para a praça; 'vila' = coisa que só existe na vila pronta. Citou alguém? Ponha aqui.
+//   historia: true = só na ilha com história; a vila não sorteia
 //   'tempo': estacao ('primavera' | 'verao' | 'outono' | 'inverno') e/ou cai ('chuva' | 'neve', enquanto está caindo)
 // Nas falas, {n} vira o valor do stat. Em 'meta', a dica do objetivo entra depois das falas.
 // Regras: até 110 caracteres por fala, até 3 falas, linguagem neutra ao falar com o jogador.
@@ -41,7 +44,7 @@ const PIPOCA = [
     'Uma borboleta pousou no meu nariz e eu fiquei parada por um ANO!',
     'Tá, foram quatro segundos. Mas pra mim foi um ano!',
   ] },
-  { id: 'p-tarde3', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 'p-tarde3', tipo: 'hora', hora: 'tarde', cita: ['raposa'], lines: [
     'Votação do jardim, é seríssimo! O próximo canteiro vai ser de que cor?',
   ], choices: [
     op('Vermelho!', 3, 'Vermelho-tomate-com-vergonha! Dá pra ver da lua! Aprovado!'),
@@ -73,7 +76,7 @@ const PIPOCA = [
     'Você chegou! Eu estava guardando três novidades e já esqueci duas!',
     'A que sobrou: o Seu Broto esticou um tiquinho! Um tiquinho INTEIRO!',
   ] },
-  { id: 'p-a1-2', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'p-a1-2', tipo: 'amizade', nivel: 1, cita: ['raposa'], lines: [
     'O Tobias diz que eu falo rápido. Ele levou a tarde toda pra dizer isso!',
   ] },
   { id: 'p-a1-3', tipo: 'amizade', nivel: 1, lines: [
@@ -103,7 +106,7 @@ const PIPOCA = [
   { id: 'p-ja4', tipo: 'ja', lines: ['Já gastei minhas mil palavras de hoje! Mentira, tenho mais umas oitocentas!'] },
   { id: 'p-ja5', tipo: 'ja', lines: ['Cuidado onde pisa, tem broto novo! Ou é uma pedrinha verde. Cuidado do mesmo jeito!'] },
 
-  { id: 'p-frutas', tipo: 'stat', stat: 'frutas', min: 3, lines: [
+  { id: 'p-frutas', tipo: 'stat', stat: 'frutas', min: 3, cita: ['fountain'], lines: [
     'Você já juntou {n} frutas! Dá pra fazer uma torta do tamanho da praça!',
     'Uma torta baixinha. Mas do tamanho da praça!',
   ] },
@@ -130,17 +133,17 @@ const PIPOCA = [
     'Você conversa tanto por aqui que devia ganhar uma medalha! Vou fazer uma de pétala!',
   ] },
 
-  { id: 'p-vila1', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 'p-vila1', tipo: 'hora', hora: 'tarde', cita: ['ovelha', 'florist', 'vila'], lines: [
     'Fui na vila e a Flora espirrou TRÊS vezes em cima dos cravos! Eles acharam que era chuva!',
     'Ela vende semente rosa, branca e roxa! Eu queria morar naquela prateleira!',
   ] },
-  { id: 'p-vila2', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'p-vila2', tipo: 'hora', hora: 'manha', cita: ['cachorra'], lines: [
     'A Mel já passou correndo por mim onze vezes! E eu estou parada! Ela diz que está ganhando!',
   ] },
-  { id: 'p-vila3', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'p-vila3', tipo: 'amizade', nivel: 1, cita: ['coruja', 'pharmacy'], lines: [
     'Segredinho: a Dra. Olívia vende adubo! A planta cresce na hora! Na HORA! Eu chorei!',
   ] },
-  { id: 'p-vila4', tipo: 'amizade', nivel: 2, lines: [
+  { id: 'p-vila4', tipo: 'amizade', nivel: 2, cita: ['capivara'], lines: [
     'Eu pedi ao prefeito um feriado das minhocas! Ele disse que vai estudar. Estudar minhoca! Que chique!',
   ] },
   { id: 'p-bichos', tipo: 'stat', stat: 'bichos', min: 3, lines: [
@@ -182,7 +185,7 @@ const TOBIAS = [
   { id: 't-manha1', tipo: 'hora', hora: 'manha', lines: [
     'Bom dia. Dizem. Ainda estou conferindo.',
   ] },
-  { id: 't-manha2', tipo: 'hora', hora: 'manha', lines: [
+  { id: 't-manha2', tipo: 'hora', hora: 'manha', cita: ['coelho'], lines: [
     'A Pipoca já me deu bom-dia quatro vezes. Respondi à primeira. Vou chegando nas outras.',
   ] },
   { id: 't-manha3', tipo: 'hora', hora: 'manha', lines: [
@@ -235,7 +238,7 @@ const TOBIAS = [
     op('Eu remo.', 5, 'Então eu entro com o peso. Toda embarcação precisa de equilíbrio.'),
     op('Ideia não afunda.', 4, 'Exato. É o barco mais seguro que eu já tive.'),
   ] },
-  { id: 't-a1-3', tipo: 'amizade', nivel: 1, lines: [
+  { id: 't-a1-3', tipo: 'amizade', nivel: 1, cita: ['coelho'], lines: [
     'A Pipoca deu nome a uma planta em minha homenagem. É um arbusto. Não se mexe. Fiquei comovido.',
   ] },
   { id: 't-a2-1', tipo: 'amizade', nivel: 2, lines: [
@@ -283,23 +286,23 @@ const TOBIAS = [
     'Você tirou terra e veio mar. Finalmente alguém com bom gosto pra decoração.',
     'Só deixe um pedaço seco. Durmo mal boiando.',
   ] },
-  { id: 't-conversas', tipo: 'stat', stat: 'conversas', min: 10, lines: [
+  { id: 't-conversas', tipo: 'stat', stat: 'conversas', min: 10, cita: ['coelho'], lines: [
     'Você puxa bastante conversa nesta ilha. Com a Pipoca, imagino que baste dizer "oi".',
   ] },
 
-  { id: 't-vila1', tipo: 'hora', hora: 'manha', lines: [
+  { id: 't-vila1', tipo: 'hora', hora: 'manha', cita: ['gato', 'stall_fish'], lines: [
     'O Nino passa o dia contando do mar, lá na barraca. Eu passo o dia olhando. Só um de nós fede a sardinha.',
   ] },
-  { id: 't-vila2', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 't-vila2', tipo: 'hora', hora: 'tarde', cita: ['vila'], lines: [
     'Fui à vila hoje. Tem bancos. Recomendo os bancos.',
   ] },
   { id: 't-vila3', tipo: 'hora', hora: 'noite', lines: [
     'O peixe-lua só aparece depois que escurece. É dos meus. Leve a vara e pouca pressa.',
   ] },
-  { id: 't-vila4', tipo: 'amizade', nivel: 1, lines: [
+  { id: 't-vila4', tipo: 'amizade', nivel: 1, cita: ['cachorra'], lines: [
     'A Mel me chamou pra correr. Aceitei torcer. Torci deitado. Ela disse que ajudou.',
   ] },
-  { id: 't-vila5', tipo: 'amizade', nivel: 2, lines: [
+  { id: 't-vila5', tipo: 'amizade', nivel: 2, cita: ['capivara'], lines: [
     'O prefeito quis me dar um cargo. Fiscal do horizonte. Aceitei. Já era o que eu fazia.',
   ] },
   { id: 't-peixes', tipo: 'stat', stat: 'peixes', min: 3, lines: [
@@ -323,18 +326,18 @@ const TOBIAS = [
   { id: 't-inverno2', tipo: 'tempo', estacao: 'inverno', lines: ['O mar não congela. Tentei fazer o mesmo. Congelei um pouco.'] },
   { id: 't-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Chuva. É o mar vindo me visitar para eu não ter que me levantar. Atencioso.'] },
   { id: 't-neve', tipo: 'tempo', cai: 'neve', lines: ['A neve cai e não faz barulho. É a visita mais bem-educada que já recebi.'] },
-  { id: 't-nova1', tipo: 'nova', lines: ['Fui até a fazendinha. A ponte é comprida. Parei no meio para descansar. Recomendo o meio.'] },
-  { id: 't-nova2', tipo: 'nova', lines: ['Soube que dá para mudar a ilha inteira por aquela plaquinha. Se mexer no mar, me avise. Eu mudo de lado.'] },
+  { id: 't-nova1', tipo: 'nova', cita: ['celeiro', 'vila'], lines: ['Fui até a fazendinha. A ponte é comprida. Parei no meio para descansar. Recomendo o meio.'] },
+  { id: 't-nova2', tipo: 'nova', cita: ['vila'], lines: ['Soube que dá para mudar a ilha inteira por aquela plaquinha. Se mexer no mar, me avise. Eu mudo de lado.'] },
 ];
 
 // Prefeito Barnabé: tudo vira discurso, decreto ou inauguração; perde os papéis e tem bom coração.
 const BARNABE = [
-  { id: 'b-oi1', tipo: 'primeira', lines: [
+  { id: 'b-oi1', tipo: 'primeira', cita: ['townhall'], lines: [
     'Cidadania nova! Que honra! Prefeito Barnabé, eleito por três votos, um deles meu.',
     'Na prefeitura fica o álbum da ilha: cada peixe e cada bicho que você pegar ganha um lugar nele.',
     'E quem enche o álbum recebe prêmio. Está no decreto. Que eu perdi. Mas está.',
   ] },
-  { id: 'b-oi2', tipo: 'primeira', lines: [
+  { id: 'b-oi2', tipo: 'primeira', cita: ['townhall', 'fountain', 'vila'], lines: [
     'Em nome da vila, do chafariz e deste humilde chapéu: boas-vindas! Sou o Prefeito Barnabé.',
     'Traga bichos e peixes para o álbum da prefeitura. Dou prêmios e, se deixarem, um discurso.',
   ] },
@@ -344,19 +347,19 @@ const BARNABE = [
   { id: 'b-manha1', tipo: 'hora', hora: 'manha', lines: [
     'Bom dia! Acabo de inaugurar a manhã. Cortei a fita e tudo. A fita era meu cadarço.',
   ] },
-  { id: 'b-manha2', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'b-manha2', tipo: 'hora', hora: 'manha', cita: ['vila'], lines: [
     'As lojas daqui não fecham nunca! Decreto meu. Quer dizer, eu perdi o papel que dizia a hora de fechar.',
   ] },
-  { id: 'b-tarde1', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 'b-tarde1', tipo: 'hora', hora: 'tarde', cita: ['fountain'], lines: [
     'Fiscalizei o chafariz pela janela. Continua molhado. Excelente gestão da água.',
   ] },
-  { id: 'b-tarde2', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 'b-tarde2', tipo: 'hora', hora: 'tarde', cita: ['raposa', 'urso', 'fountain', 'vila'], lines: [
     'Preciso batizar a próxima obra da vila. Aconselhe seu prefeito!',
   ], choices: [
     op('Praça do Cochilo.', 4, 'O Tobias vai chorar de emoção! Se acordar para a cerimônia.'),
     op('Rua do Sanduíche.', 3, 'O Tião merece! E eu mereço o sanduíche da inauguração. Aprovado!'),
   ] },
-  { id: 'b-noite1', tipo: 'hora', hora: 'noite', lines: [
+  { id: 'b-noite1', tipo: 'hora', hora: 'noite', cita: ['vila'], lines: [
     'Os postes acenderam! Daqui da mesa eu bato palmas. Alguém tem que prestigiar o serviço público.',
   ] },
   { id: 'b-noite2', tipo: 'hora', hora: 'noite', lines: [
@@ -368,7 +371,7 @@ const BARNABE = [
     op('Um chapéu de respeito!', 4, 'Três votos e um elogio! Este é o melhor mandato da história!'),
     op('Um pouco grande.', 2, 'É para caber as ideias. Por enquanto guarda um biscoito.'),
   ] },
-  { id: 'b-a0-2', tipo: 'amizade', nivel: 0, lines: [
+  { id: 'b-a0-2', tipo: 'amizade', nivel: 0, cita: ['cachorra'], lines: [
     'Escolha a rede na aba de ferramentas, chegue de mansinho e use. Bicho nenhum gosta de correria.',
     'Exceto a Mel. Mas a Mel não entra no álbum. Ela pediu. Eu neguei.',
   ] },
@@ -381,7 +384,7 @@ const BARNABE = [
     op('Quero o resumo.', 4, '"Gente boa." Pronto. As outras páginas são vírgulas.'),
     op('Quero inteiro!', 5, 'Que coragem! Sente-se, traga um travesseiro. Página um: "Gente..."'),
   ] },
-  { id: 'b-a2-1', tipo: 'amizade', nivel: 2, lines: [
+  { id: 'b-a2-1', tipo: 'amizade', nivel: 2, cita: ['fountain'], lines: [
     'Vou contar uma coisa sem microfone. Antes de você, eu discursava para o chafariz.',
     'Ele é bom ouvinte. Mas você aplaude melhor.',
   ] },
@@ -391,7 +394,7 @@ const BARNABE = [
   { id: 'b-bichos', tipo: 'stat', stat: 'bichos', min: 3, lines: [
     '{n} bichos coletados! Vou criar o Ministério da Rede e nomear você, com direito a crachá de papel!',
   ] },
-  { id: 'b-peixes', tipo: 'stat', stat: 'peixes', min: 3, lines: [
+  { id: 'b-peixes', tipo: 'stat', stat: 'peixes', min: 3, cita: ['townhall'], lines: [
     '{n} peixes! Passe na prefeitura e confira o álbum, pode ter prêmio esperando por você.',
   ] },
   { id: 'b-meta1', tipo: 'meta', lines: ['Ordem do dia, item único, lido com voz solene:'] },
@@ -400,16 +403,20 @@ const BARNABE = [
   { id: 'b-primavera', tipo: 'tempo', estacao: 'primavera', lines: ['Declaro inaugurada a primavera! As flores vieram sem convite. Aprovei assim mesmo.'] },
   { id: 'b-verao', tipo: 'tempo', estacao: 'verao', lines: ['Decretei que o sol pare às três. Ele não assinou. Vamos ter que negociar com sombra e suco.'] },
   { id: 'b-outono', tipo: 'tempo', estacao: 'outono', lines: ['As folhas do outono e as da minha mesa se misturaram. Assinei três folhas de árvore. Têm validade.'] },
-  { id: 'b-inverno', tipo: 'tempo', estacao: 'inverno', lines: ['Mandei tricotar um cachecol para o chafariz. Ele merece. Serve à vila de peito aberto.'] },
+  { id: 'b-inverno', tipo: 'tempo', estacao: 'inverno', cita: ['fountain', 'vila'], lines: ['Mandei tricotar um cachecol para o chafariz. Ele merece. Serve à vila de peito aberto.'] },
   { id: 'b-chuva', tipo: 'tempo', cai: 'chuva', lines: ['A chuva rega a ilha inteira de graça! Vou dar a ela uma medalha. Só preciso saber onde pendurar.'] },
   { id: 'b-neve', tipo: 'tempo', cai: 'neve', lines: ['Um boneco de neve pediu para falar comigo. Conversa curta, ideias frescas. Teria o meu voto!'] },
-  { id: 'b-nova1', tipo: 'nova', lines: ['A placa ao lado da sua casa muda a ilha inteira de lugar! Casas, pontes, tudo! Menos o meu chapéu.'] },
-  { id: 'b-nova2', tipo: 'nova', lines: ['Temos uma fazendinha! Visitei a vaca em caráter oficial. Ela disse "mu". Foi o melhor discurso do dia.'] },
+  { id: 'b-nova1', tipo: 'nova', cita: ['house', 'vila'], lines: ['A placa ao lado da sua casa muda a ilha inteira de lugar! Casas, pontes, tudo! Menos o meu chapéu.'] },
+  { id: 'b-nova2', tipo: 'nova', cita: ['celeiro'], lines: ['Temos uma fazendinha! Visitei a vaca em caráter oficial. Ela disse "mu". Foi o melhor discurso do dia.'] },
+  { id: 'b-ilha1', tipo: 'nova', historia: true, lines: ['Recomeçar dá trabalho, mas tem uma vantagem: ninguém pode dizer que sempre foi assim!'] },
+  { id: 'b-ilha2', tipo: 'nova', historia: true, lines: ['Criei o Ministério das Coisas que Boiaram. Até agora, duas botas e uma sopeira. Excelente equipe.'] },
+  { id: 'b-ilha3', tipo: 'nova', historia: true, lines: ['Ontem conferi a lista de cidadãos. Lida em voz alta, com pausa dramática, ela já dura quase um minuto!'] },
+  { id: 'b-ilha4', tipo: 'nova', historia: true, lines: ['Meu avô dizia: cidade boa é aquela em que dá para pedir açúcar. Hoje eu pedi. A mim mesmo. Neguei.'] },
 ];
 
 // Nino: história de pescador, os peixes crescem a cada frase; cochicha para não espantar a pesca.
 const NINO = [
-  { id: 'n-oi1', tipo: 'primeira', lines: [
+  { id: 'n-oi1', tipo: 'primeira', cita: ['townhall'], lines: [
     'Psiu, fala baixo! Tem um peixe do tamanho da prefeitura no mar. Nino, o maior pescador daqui.',
     'Pegue a vara na aba de ferramentas, vire pra água e use. Aí espere a boia AFUNDAR.',
     'Tremidinha não vale! Tremidinha é peixe fofocando. Afundou, puxou!',
@@ -424,7 +431,7 @@ const NINO = [
   { id: 'n-manha1', tipo: 'hora', hora: 'manha', lines: [
     'De manhãzinha o peixe-palhaço aparece no mar. Ele me contou uma piada. Fiquei boiando.',
   ] },
-  { id: 'n-manha2', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'n-manha2', tipo: 'hora', hora: 'manha', cita: ['stall_fish'], lines: [
     'A barraca não fecha, então eu cochilo em pé. Uma vez acordei tão cedo que ainda era ontem.',
   ] },
   { id: 'n-tarde1', tipo: 'hora', hora: 'tarde', lines: [
@@ -443,7 +450,7 @@ const NINO = [
   { id: 'n-noite2', tipo: 'hora', hora: 'noite', lines: [
     'Escuta... ouviu? Foi um peixe-lua bocejando. Ouvido treinado é outra coisa.',
   ] },
-  { id: 'n-a0-1', tipo: 'amizade', nivel: 0, lines: [
+  { id: 'n-a0-1', tipo: 'amizade', nivel: 0, cita: ['stall_fish'], lines: [
     'Isca ajuda muito: o peixe morde mais rápido e vem coisa melhor. Vendo aqui na barraca.',
     'Não é propaganda. Tá, é propaganda. Mas é verdade!',
   ] },
@@ -457,7 +464,7 @@ const NINO = [
     'Vou abrir um segredo: o meu recorde de verdade é uma sardinha média. Média pra pequena.',
     'Mas ela LUTOU como um tubarão. Isso eu juro pelo bigode.',
   ] },
-  { id: 'n-a1-2', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'n-a1-2', tipo: 'amizade', nivel: 1, cita: ['coruja', 'pharmacy'], lines: [
     'A Dra. Olívia faz um tônico da sorte. Peixe morde rapidinho. Ela diz que é ciência. Eu digo que é magia.',
   ] },
   { id: 'n-a2-1', tipo: 'amizade', nivel: 2, lines: [
@@ -487,14 +494,17 @@ const NINO = [
   { id: 'n-outono', tipo: 'tempo', estacao: 'outono', lines: ['No outono o vento leva as histórias embora. Por isso eu conto as minhas maiores, que é pra pesar.'] },
   { id: 'n-inverno', tipo: 'tempo', estacao: 'inverno', lines: ['Está frio, mas peixe não liga. Peixe já nasce molhado. Pense nisso. Eu pensei a manhã toda.'] },
   { id: 'n-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Com chuva, o mar fica maior. Logo, os peixes também. É matemática de pescador!'] },
-  { id: 'n-neve', tipo: 'tempo', cai: 'neve', lines: ['Uma vez nevou tanto que eu pesquei um pinguim. Era o Picolé. Ele só queria saber as horas.'] },
-  { id: 'n-nova1', tipo: 'nova', lines: ['Aquela ponte comprida? Fui eu que pedi. Pra caber o meu peixe deitado. Quase coube.'] },
-  { id: 'n-nova2', tipo: 'nova', lines: ['O boi da fazendinha é forte, viu? Mas peixe puxa mais. Um me puxou até a semana passada!'] },
+  { id: 'n-neve', tipo: 'tempo', cai: 'neve', cita: ['pinguim'], lines: ['Uma vez nevou tanto que eu pesquei um pinguim. Era o Picolé. Ele só queria saber as horas.'] },
+  { id: 'n-nova1', tipo: 'nova', cita: ['vila'], lines: ['Aquela ponte comprida? Fui eu que pedi. Pra caber o meu peixe deitado. Quase coube.'] },
+  { id: 'n-nova2', tipo: 'nova', cita: ['celeiro'], lines: ['O boi da fazendinha é forte, viu? Mas peixe puxa mais. Um me puxou até a semana passada!'] },
+  { id: 'n-ilha1', tipo: 'nova', historia: true, lines: ['Quando eu cheguei, a ilha era deste tamaninho. Fui eu que puxei o resto com o anzol. Pode perguntar!'] },
+  { id: 'n-ilha2', tipo: 'nova', historia: true, lines: ['Uma onda me deu bom-dia e molhou meu sapato. Peixe grande manda recado assim mesmo.'] },
+  { id: 'n-ilha3', tipo: 'nova', historia: true, lines: ['Minha rede tem um buraco só. É por ele que saem os peixes que eu conto.'] },
 ];
 
 // Dra. Olívia: exata, conta tudo em números, receita soluções para qualquer coisa; ganha vida à noite.
 const OLIVIA = [
-  { id: 'o-oi1', tipo: 'primeira', lines: [
+  { id: 'o-oi1', tipo: 'primeira', cita: ['pharmacy'], lines: [
     'Chegou paciente? Não? Que pena. Digo, que ótimo! Dra. Olívia, da farmacinha.',
     'Resumo: vitamina faz correr, chá acalma os bichos, tônico atrai peixe, adubo cresce planta.',
     'Dose certa: uma por vez. Dose de abraço: à vontade.',
@@ -506,16 +516,16 @@ const OLIVIA = [
   { id: 'o-ja1', tipo: 'ja', lines: ['Consulta de retorno! Evolução do quadro: continua uma simpatia. Sem cura conhecida.'] },
   { id: 'o-ja2', tipo: 'ja', lines: ['Já nos falamos hoje. Repetir conversa não tem contraindicação. Prossiga.'] },
   { id: 'o-ja3', tipo: 'ja', lines: ['Eu estava contando comprimidos. Trezentos e... e... Vou recomeçar. Não é culpa sua. É 98% sua.'] },
-  { id: 'o-manha1', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'o-manha1', tipo: 'hora', hora: 'manha', cita: ['pharmacy'], lines: [
     'Bom dia. Corujas dormem de dia. Eu atendo de dia. A conta não fecha, mas a farmacinha também não.',
   ] },
   { id: 'o-manha2', tipo: 'hora', hora: 'manha', lines: [
     'Estou com um olho aberto e outro em horário de almoço. Fale com o da esquerda, por favor.',
   ] },
-  { id: 'o-tarde1', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 'o-tarde1', tipo: 'hora', hora: 'tarde', cita: ['capivara'], lines: [
     'O Barnabé veio com dor de discurso. Receitei silêncio de oito em oito horas. Não tomou nenhuma dose.',
   ] },
-  { id: 'o-tarde2', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 'o-tarde2', tipo: 'hora', hora: 'tarde', cita: ['raposa'], lines: [
     'Pesquisa científica, responda com franqueza: qual o melhor remédio para um dia ruim?',
   ], choices: [
     op('Uma boa soneca.', 3, 'Eficácia de 91%. O Tobias é meu voluntário mais dedicado.'),
@@ -527,7 +537,7 @@ const OLIVIA = [
   { id: 'o-noite2', tipo: 'hora', hora: 'noite', lines: [
     'Vagalumes só aparecem à noite. Pegue a rede e siga as luzinhas. É o meu exame de vista preferido.',
   ] },
-  { id: 'o-a0-1', tipo: 'amizade', nivel: 0, lines: [
+  { id: 'o-a0-1', tipo: 'amizade', nivel: 0, cita: ['urso'], lines: [
     'O adubo funciona na hora: fique de frente para a planta e use. Não funciona em vizinhos. O Tião tentou.',
   ] },
   { id: 'o-a0-2', tipo: 'amizade', nivel: 0, lines: [
@@ -536,13 +546,13 @@ const OLIVIA = [
     op('Eu provo!', 4, 'Bravura registrada! Efeito colateral: careta. Passa em sete segundos.'),
     op('Hoje, não.', 2, 'Resposta sensata. Prova de que a sua cabeça vai muito bem.'),
   ] },
-  { id: 'o-a1-1', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'o-a1-1', tipo: 'amizade', nivel: 1, cita: ['porco'], lines: [
     'Estudei seus hábitos. Conclusão: você deveria comer mais frutas. O Chico me pagou zero para dizer isso.',
   ] },
   { id: 'o-a1-2', tipo: 'amizade', nivel: 1, lines: [
     'Sabe girar a cabeça para trás? Não? Pena. É ótimo para ver quem vem buscar xarope sem pagar.',
   ] },
-  { id: 'o-a2-1', tipo: 'amizade', nivel: 2, lines: [
+  { id: 'o-a2-1', tipo: 'amizade', nivel: 2, cita: ['townhall'], lines: [
     'Medi minha alegria quando você chega. O aparelho quebrou. Vou cobrar da prefeitura.',
   ] },
   { id: 'o-a2-2', tipo: 'amizade', nivel: 2, lines: [
@@ -561,19 +571,22 @@ const OLIVIA = [
   { id: 'o-meta1', tipo: 'meta', lines: ['Diagnóstico: falta do que fazer. Tratamento imediato:'] },
   { id: 'o-meta2', tipo: 'meta', lines: ['Prescrevo o seguinte, uma vez, sem mastigar:'] },
 
-  { id: 'o-primavera', tipo: 'tempo', estacao: 'primavera', lines: ['Primavera: 43 espirros por hora, quase todos da Flora. Reforcei o estoque de lencinhos.'] },
+  { id: 'o-primavera', tipo: 'tempo', estacao: 'primavera', cita: ['ovelha'], lines: ['Primavera: 43 espirros por hora, quase todos da Flora. Reforcei o estoque de lencinhos.'] },
   { id: 'o-verao', tipo: 'tempo', estacao: 'verao', lines: ['Receita de verão: sombra, água e chapéu. Repetir até o pôr do sol. Não precisa engolir o chapéu.'] },
   { id: 'o-outono', tipo: 'tempo', estacao: 'outono', lines: ['Contei as folhas que caíram hoje. 2.311. Uma voltou com o vento. Recontei. Continuo calma.'] },
   { id: 'o-inverno', tipo: 'tempo', estacao: 'inverno', lines: ['Temperatura baixa. Prescrevo sopa, meia grossa e um abraço de doze segundos. Nem onze, nem treze.'] },
   { id: 'o-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Está chovendo. Diagnóstico das plantas: nenhuma precisa do regador hoje. Alta geral.'] },
   { id: 'o-neve', tipo: 'tempo', cai: 'neve', lines: ['Examinei um floco de neve: seis pontas, pulso fraco, derreteu na consulta. Não foi culpa minha.'] },
   { id: 'o-nova1', tipo: 'nova', lines: ['Observação clínica: na terra arada a planta cresce mais depressa. Use a enxada e a ciência agradece.'] },
-  { id: 'o-nova2', tipo: 'nova', lines: ['Fiz check-up nas galinhas da fazendinha. Três galinhas, três opiniões. Todas saudáveis e contrariadas.'] },
+  { id: 'o-nova2', tipo: 'nova', cita: ['celeiro'], lines: ['Fiz check-up nas galinhas da fazendinha. Três galinhas, três opiniões. Todas saudáveis e contrariadas.'] },
+  { id: 'o-ilha1', tipo: 'nova', historia: true, lines: ['Examinei a ilha: cresce a olhos vistos, respira bem e tem ótima cor. Alta prevista para nunca.'] },
+  { id: 'o-ilha2', tipo: 'nova', historia: true, lines: ['Efeito colateral de morar numa ilha pequena: 100% das pessoas sabem o que eu almocei.'] },
+  { id: 'o-ilha3', tipo: 'nova', historia: true, lines: ['Martelo faz bem à saúde. Três batidas ao dia, longe do dedo. Longe do dedo é a parte importante.'] },
 ];
 
 // Flora: florista sonhadora que tem alergia a pólen; fala por imagens e espirra no meio do romance.
 const FLORA = [
-  { id: 'f-oi1', tipo: 'primeira', lines: [
+  { id: 'f-oi1', tipo: 'primeira', cita: ['florist'], lines: [
     'Oh... você chegou como a primeira pétala da prima... prima... ATCHIM! ...vera. Sou a Flora.',
     'Tenho a floricultura e tenho alergia a flor. O amor é assim, faz os olhos lacrimejarem.',
   ] },
@@ -608,23 +621,23 @@ const FLORA = [
   { id: 'f-a0-1', tipo: 'amizade', nivel: 0, lines: [
     'Plantar é escrever uma carta para amanhã. Mas tem que regar, senão a carta não... ATCHIM! ...chega.',
   ] },
-  { id: 'f-a0-2', tipo: 'amizade', nivel: 0, lines: [
+  { id: 'f-a0-2', tipo: 'amizade', nivel: 0, cita: ['coelho'], lines: [
     'Você conversa com as flores ou só olha com carinho?',
   ], choices: [
     op('Converso, claro.', 4, 'Eu sabia! A Pipoca grita com elas. Você deve ser do tipo que sussurra.'),
     op('Só olho.', 3, 'Olhar também é regar um pouquinho. Só que não molha. Regue também, por favor.'),
   ] },
-  { id: 'f-a1-1', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'f-a1-1', tipo: 'amizade', nivel: 1, cita: ['coruja'], lines: [
     'A Dra. Olívia quis curar minha alergia. Eu disse não. E se eu parasse de me emocionar junto?',
   ] },
-  { id: 'f-a1-2', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'f-a1-2', tipo: 'amizade', nivel: 1, cita: ['house'], lines: [
     'Experimente pôr vasos na entrada de casa. Uma porta com flor já diz "pode entrar" sozinha.',
   ] },
   { id: 'f-a2-1', tipo: 'amizade', nivel: 2, lines: [
     'Terminei o poema! É sobre você. Desisti do crisântemo. Rimei você com... com... ATCHIM!',
     'Bem, agora rima com isso.',
   ] },
-  { id: 'f-a2-2', tipo: 'amizade', nivel: 2, lines: [
+  { id: 'f-a2-2', tipo: 'amizade', nivel: 2, cita: ['vila'], lines: [
     'Se a nossa amizade fosse uma flor, qual seria?',
   ], choices: [
     op('Uma que dura o ano todo.', 5, 'Então vou plantar bem no meio da vila, onde bate sol e passa gente querida.'),
@@ -646,12 +659,14 @@ const FLORA = [
   { id: 'f-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Cada pingo é uma cartinha para uma raiz. Hoje o céu escreveu muito. Que letra bonita a dele.'] },
   { id: 'f-neve', tipo: 'tempo', cai: 'neve', lines: ['A neve é uma flor que cai já sem perfume, para não me fazer mal. Tão gentil...'] },
   { id: 'f-nova1', tipo: 'nova', lines: ['Sacudi de leve uma flor aberta e ela me deu a sementinha dela. Como quem conta um segredo.'] },
-  { id: 'f-nova2', tipo: 'nova', lines: ['Os porquinhos da fazendinha rolam na lama e saem felizes. A felicidade tem cor de lama. Anotei.'] },
+  { id: 'f-nova2', tipo: 'nova', cita: ['celeiro'], lines: ['Os porquinhos da fazendinha rolam na lama e saem felizes. A felicidade tem cor de lama. Anotei.'] },
+  { id: 'f-ilha1', tipo: 'nova', historia: true, lines: ['Toda ilha é uma semente que o mar... que o mar... ATCHIM! Que o mar rega, era isso.'] },
+  { id: 'f-ilha2', tipo: 'nova', historia: true, lines: ['Nasceu uma florzinha no meio do mato, sem ninguém pedir. Acho que ela ouviu falar da gente.'] },
 ];
 
 // Chico: feirante de pregão, rima quando pode, trocadilho de fruta quando não deve.
 const CHICO = [
-  { id: 'c-oi1', tipo: 'primeira', lines: [
+  { id: 'c-oi1', tipo: 'primeira', cita: ['grocer'], lines: [
     'Olha a melancia, olha a alegria! Freguesia nova, que maravilha! Chico, do hortifruti, às ordens!',
     'Coma uma fruta e saia correndo: dá um gás danado! Testado por mim. Corri até a esquina. Uma vez.',
   ] },
@@ -665,7 +680,7 @@ const CHICO = [
   { id: 'c-manha1', tipo: 'hora', hora: 'manha', lines: [
     'Bom dia, bom dia! Quem madruga pega a pera mais macia!',
   ] },
-  { id: 'c-manha2', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'c-manha2', tipo: 'hora', hora: 'manha', cita: ['cachorra', 'grocer'], lines: [
     'Arrumei as laranjas em pirâmide. A Mel passou correndo. Agora são laranjas em liberdade.',
   ] },
   { id: 'c-tarde1', tipo: 'hora', hora: 'tarde', lines: [
@@ -677,7 +692,7 @@ const CHICO = [
     op('"Uva que é uma luva!"', 4, 'Uma luva! Não faz sentido nenhum e eu já quero comprar! Genial!'),
     op('"Fruta boa, sem garoa!"', 3, 'Boa! E quando garoar, eu vendo guarda-chuva de melancia!'),
   ] },
-  { id: 'c-noite1', tipo: 'hora', hora: 'noite', lines: [
+  { id: 'c-noite1', tipo: 'hora', hora: 'noite', cita: ['grocer'], lines: [
     'De noite a banca segue aberta, a garganta é que fecha. Só falo baixinho: olha o melão... olha o colchão...',
   ] },
   { id: 'c-noite2', tipo: 'hora', hora: 'noite', lines: [
@@ -686,13 +701,13 @@ const CHICO = [
   { id: 'c-a0-1', tipo: 'amizade', nivel: 0, lines: [
     'Dica de graça, que hoje é promoção: sacuda as árvores todo dia! Eu finjo que não é concorrência.',
   ] },
-  { id: 'c-a0-2', tipo: 'amizade', nivel: 0, lines: [
+  { id: 'c-a0-2', tipo: 'amizade', nivel: 0, cita: ['coruja'], lines: [
     'Pergunta que separa famílias: melancia com ou sem semente?',
   ], choices: [
     op('Com semente!', 4, 'Isso! Senão ninguém disputa quem cospe mais longe! O recorde é da Dra. Olívia, acredita?'),
     op('Sem semente.', 3, 'Gente prática! Menos semente, mais dente! Opa, rimou!'),
   ] },
-  { id: 'c-a1-1', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'c-a1-1', tipo: 'amizade', nivel: 1, cita: ['urso'], lines: [
     'O Tião compra minhas frutas pro suco dele. A gente briga pelo preço e almoça junto depois.',
   ] },
   { id: 'c-a1-2', tipo: 'amizade', nivel: 1, lines: [
@@ -701,13 +716,13 @@ const CHICO = [
   { id: 'c-a2-1', tipo: 'amizade', nivel: 2, lines: [
     'Guardei o morango mais bonito pra você. Aí vi que ele estava muito bonito. Aí... desculpa. Estava ótimo.',
   ] },
-  { id: 'c-a2-2', tipo: 'amizade', nivel: 2, lines: [
+  { id: 'c-a2-2', tipo: 'amizade', nivel: 2, cita: ['cachorra', 'grocer'], lines: [
     'Falando sério, sem rima: você é da família da banca. Pode até arrumar a pirâmide.',
   ], choices: [
     op('A de laranja?', 5, 'A de laranja! A sagrada! Se cair, a gente culpa a Mel. Combinado?'),
     op('Você, sem rima?', 4, 'Não aguentei nem um minuto! Sua amizade é um docinho, melhor que pudinzinho!'),
   ] },
-  { id: 'c-frutas', tipo: 'stat', stat: 'frutas', min: 5, lines: [
+  { id: 'c-frutas', tipo: 'stat', stat: 'frutas', min: 5, cita: ['grocer'], lines: [
     '{n} frutas colhidas! Desse jeito você abre uma banca do lado da minha. Do lado não! Mais pra lá!',
   ] },
   { id: 'c-presentes', tipo: 'stat', stat: 'presentes', min: 3, lines: [
@@ -723,7 +738,9 @@ const CHICO = [
   { id: 'c-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Choveu, encheu, a horta agradeceu! Eu vendo guarda-chuva. Tá, é uma folha de bananeira.'] },
   { id: 'c-neve', tipo: 'tempo', cai: 'neve', lines: ['Neve! Pus groselha em cima e já inventei a raspadinha da ilha! Rapidinha e baratinha!'] },
   { id: 'c-nova1', tipo: 'nova', lines: ['Sacudiu a árvore e caiu mudinha? Planta, minha gente! Muda na mão, pomar no coração!'] },
-  { id: 'c-nova2', tipo: 'nova', lines: ['Vieram me dizer que tem dois porquinhos na fazendinha. Meus priminhos! São a minha cara, só que sem avental.'] },
+  { id: 'c-nova2', tipo: 'nova', cita: ['celeiro'], lines: ['Vieram me dizer que tem dois porquinhos na fazendinha. Meus priminhos! São a minha cara, só que sem avental.'] },
+  { id: 'c-ilha1', tipo: 'nova', historia: true, lines: ['Ilha crescendo, freguesia aparecendo! E eu aqui, cabendo! Quer dizer... quase cabendo!'] },
+  { id: 'c-ilha2', tipo: 'nova', historia: true, lines: ['Troquei uma piada por um conselho e um conselho por uma soneca. Foi o melhor negócio da semana!'] },
 ];
 
 // Tião: urso enorme e tímido, fala manso, demonstra carinho com comida, pede desculpa a tudo.
@@ -732,7 +749,7 @@ const TIAO = [
     'Ah... oi. Desculpa o tamanho. Eu sou o Tião. Faço lanche. Você... já comeu hoje?',
     'Comer dá ânimo pra correr mais. E, se for junto com alguém, dá ânimo no resto também.',
   ] },
-  { id: 'u-oi2', tipo: 'primeira', lines: [
+  { id: 'u-oi2', tipo: 'primeira', cita: ['stall_food'], lines: [
     'Oi. Eu ensaiei essa parte. "Boas-vindas, pessoa nova." Pronto. Sou o Tião, da barraca de lanches.',
     'Se um vizinho estiver tristinho, leve um lanche de presente. Comigo sempre funciona.',
   ] },
@@ -742,7 +759,7 @@ const TIAO = [
   { id: 'u-manha1', tipo: 'hora', hora: 'manha', lines: [
     'Bom dia... Cochilei em pé e o cheiro de pão me acordou. Fui eu que fiz o pão. Então eu me acordei.',
   ] },
-  { id: 'u-manha2', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'u-manha2', tipo: 'hora', hora: 'manha', cita: ['gato'], lines: [
     'O Nino já pediu o de sempre: sanduíche de peixe, sem o peixe. Diz que é por respeito aos colegas.',
   ] },
   { id: 'u-tarde1', tipo: 'hora', hora: 'tarde', lines: [
@@ -769,10 +786,10 @@ const TIAO = [
     op('Com casca.', 3, 'Quanta coragem. Eu também gosto. A casca só quer proteger o miolo.'),
     op('Sem casca.', 3, 'Entendi. Eu guardo as casquinhas pros passarinhos. Todo mundo sai ganhando.'),
   ] },
-  { id: 'u-a1-1', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'u-a1-1', tipo: 'amizade', nivel: 1, cita: ['house'], lines: [
     'Adoro ver o que mudam dentro de casa. Lá na sua tem um botão de editar, né? Ponha a mesa perto da luz.',
   ] },
-  { id: 'u-a1-2', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'u-a1-2', tipo: 'amizade', nivel: 1, cita: ['stall_food'], lines: [
     'Um caracol veio comprar um lanche. Levou o dia todo pra chegar ao balcão. Eu esperei. Foi lindo.',
   ] },
   { id: 'u-a2-1', tipo: 'amizade', nivel: 2, lines: [
@@ -797,10 +814,13 @@ const TIAO = [
   { id: 'u-verao', tipo: 'tempo', estacao: 'verao', lines: ['Está calor, né? Fiz suco. Pus três pedrinhas de gelo pra você. Quatro. Fiquei preocupado.'] },
   { id: 'u-outono', tipo: 'tempo', estacao: 'outono', lines: ['No outono dá vontade de sopa. E de cochilar. Urso é assim, desculpa. Quer a sopa?'] },
   { id: 'u-inverno', tipo: 'tempo', estacao: 'inverno', lines: ['Urso devia dormir o inverno todo. Mas aí quem faria o chocolate quente de vocês?'] },
-  { id: 'u-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Quando chove, eu deixo caber mais gente debaixo do toldo. Pode ficar. Eu encolho.'] },
+  { id: 'u-chuva', tipo: 'tempo', cai: 'chuva', cita: ['stall_food'], lines: ['Quando chove, eu deixo caber mais gente debaixo do toldo. Pode ficar. Eu encolho.'] },
   { id: 'u-neve', tipo: 'tempo', cai: 'neve', lines: ['Caiu neve no pão e ele ficou de chapeuzinho. Não tive coragem de vender.'] },
-  { id: 'u-nova1', tipo: 'nova', lines: ['A vaca da fazendinha gosta de carinho atrás da orelha. Perguntei antes. Ela deixou. Quase chorei.'] },
-  { id: 'u-nova2', tipo: 'nova', lines: ['Dizem que uma plaquinha muda tudo de lugar na ilha. Se mudar a barraca, eu vou junto, tá? Eu moro nela.'] },
+  { id: 'u-nova1', tipo: 'nova', cita: ['celeiro'], lines: ['A vaca da fazendinha gosta de carinho atrás da orelha. Perguntei antes. Ela deixou. Quase chorei.'] },
+  { id: 'u-nova2', tipo: 'nova', cita: ['stall_food', 'vila'], lines: ['Dizem que uma plaquinha muda tudo de lugar na ilha. Se mudar a barraca, eu vou junto, tá? Eu moro nela.'] },
+  { id: 'u-ilha1', tipo: 'nova', historia: true, lines: ['Quando chega gente nova eu fico nervoso. Aí lembro que eu também cheguei, e me dou um bolinho.'] },
+  { id: 'u-ilha2', tipo: 'nova', historia: true, lines: ['Ouvi as marteladas... Fiz o pão no mesmo ritmo. Ficou meio quadrado, mas animado.'] },
+  { id: 'u-ilha3', tipo: 'nova', historia: true, lines: ['Aprendi a acenar para todo mundo. Primeiro foi difícil. Hoje eu acenei até para uma cerca.'] },
 ];
 
 // Mel: fala correndo, conta voltas, se distrai com qualquer coisa que se mexa.
@@ -809,17 +829,17 @@ const MEL = [
     'OI! Eu sou a Mel! Você corre? Eu corro! Vamos correr? Espera, primeiro oi! Já falei oi? OI!',
     'Se cansar, coma uma fruta! Ou tome vitamina! Aí você corre quase igual a mim! QUASE!',
   ] },
-  { id: 'm-oi2', tipo: 'primeira', lines: [
+  { id: 'm-oi2', tipo: 'primeira', cita: ['fountain'], lines: [
     'Cheiro novo! Cheiro novo! É você! Sou a Mel, dou cem voltas no chafariz por dia!',
     'Conheço todo bicho da ilha! Pra pegar um, use a rede e vá devagarinho. Eu não sei ir devagarinho!',
   ] },
   { id: 'm-ja1', tipo: 'ja', lines: ['Você! Você de novo! Dei nove voltas só esperando esta hora!'] },
   { id: 'm-ja2', tipo: 'ja', lines: ['O que eu ia dizer mesmo? Ah, é! Eu... OLHA, UM PASSARINHO!'] },
   { id: 'm-ja3', tipo: 'ja', lines: ['Aposta corrida até ali? Já fui e já voltei! Ganhei! Você foi muito bem também!'] },
-  { id: 'm-manha1', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'm-manha1', tipo: 'hora', hora: 'manha', cita: ['vila'], lines: [
     'Já corri a praia, a vila, o bosque e a praia de novo porque esqueci que tinha corrido a praia!',
   ] },
-  { id: 'm-manha2', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'm-manha2', tipo: 'hora', hora: 'manha', cita: ['fountain'], lines: [
     'Volta um: chafariz! Volta dois: chafariz! Volta três: caí no chafariz! Melhor volta!',
   ] },
   { id: 'm-tarde1', tipo: 'hora', hora: 'tarde', lines: [
@@ -831,7 +851,7 @@ const MEL = [
     op('Atrás de você.', 4, 'COMO VOCÊ SABE? Ah, é o meu rabo segurando! Traidor abanador!'),
     op('Na sua boca.', 5, 'Mãmãm! Quer dizer: não! Ops, caiu. Que cabeça genial!'),
   ] },
-  { id: 'm-noite1', tipo: 'hora', hora: 'noite', lines: [
+  { id: 'm-noite1', tipo: 'hora', hora: 'noite', cita: ['raposa'], lines: [
     'À noite eu corro na ponta da pata pra não acordar ninguém! O Tobias acordou. Foi mal, Tobias!',
   ] },
   { id: 'm-noite2', tipo: 'hora', hora: 'noite', lines: [
@@ -840,13 +860,13 @@ const MEL = [
   { id: 'm-a0-1', tipo: 'amizade', nivel: 0, lines: [
     'O sapo e a libélula moram no lago! Pule comigo! Tá, sem pular, que a libélula é medrosa!',
   ] },
-  { id: 'm-a0-2', tipo: 'amizade', nivel: 0, lines: [
+  { id: 'm-a0-2', tipo: 'amizade', nivel: 0, cita: ['urso'], lines: [
     'Você joga bolinha ou busca bolinha? Só existem dois tipos de gente!',
   ], choices: [
     op('Eu jogo!', 4, 'E EU BUSCO! A gente é uma dupla perfeita! Isto é o destino! Joga! JOGA!'),
     op('Eu busco!', 4, 'Então quem joga? O Tião joga! Uma vez ele jogou tão longe que caiu ontem!'),
   ] },
-  { id: 'm-a1-1', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'm-a1-1', tipo: 'amizade', nivel: 1, cita: ['capivara'], lines: [
     'O prefeito me deu multa por excesso de velocidade! Eu corri pra pagar e levei outra!',
   ] },
   { id: 'm-a1-2', tipo: 'amizade', nivel: 1, lines: [
@@ -855,7 +875,7 @@ const MEL = [
   { id: 'm-a2-1', tipo: 'amizade', nivel: 2, lines: [
     'Sabe quando eu fico parada? Nunca! Mas do seu lado eu fico um pouquinho. Olha. Um... dois... DEU!',
   ] },
-  { id: 'm-a2-2', tipo: 'amizade', nivel: 2, lines: [
+  { id: 'm-a2-2', tipo: 'amizade', nivel: 2, cita: ['coelho', 'gato', 'urso'], lines: [
     'Você é a minha pessoa preferida de duas pernas! E a Pipoca! E o Nino! Mas VOCÊ!',
   ], choices: [
     op('Você também, Mel!', 5, 'AAAH! Volta da vitória! Já volto! VOLTEI! Foi a melhor volta de todas!'),
@@ -873,15 +893,19 @@ const MEL = [
   { id: 'm-primavera1', tipo: 'tempo', estacao: 'primavera', lines: ['PRIMAVERA! Tem borboleta aqui! E ALI! E ali também! Eu não tenho pescoço pra tudo isso!'] },
   { id: 'm-primavera2', tipo: 'tempo', estacao: 'primavera', lines: ['Corri no meio das flores e agora eu sou perfumada! Cheira! Cheira! Tá, tem um pouco de cachorra junto!'] },
   { id: 'm-verao1', tipo: 'tempo', estacao: 'verao', lines: ['Está calor! Solução: correr pro mar! Entrei! Saí! Me sacudi! Você se molhou? DE NADA!'] },
-  { id: 'm-verao2', tipo: 'tempo', estacao: 'verao', lines: ['No verão o dia dura mais! Isso dá umas dezoito voltas a mais no chafariz! Fiz a conta com as patas!'] },
+  { id: 'm-verao2', tipo: 'tempo', estacao: 'verao', cita: ['fountain'], lines: ['No verão o dia dura mais! Isso dá umas dezoito voltas a mais no chafariz! Fiz a conta com as patas!'] },
   { id: 'm-outono1', tipo: 'tempo', estacao: 'outono', lines: ['MONTE DE FOLHAS! Pulei! Onde tem outro? Sou eu que faço os montes? Ninguém me contou!'] },
   { id: 'm-outono2', tipo: 'tempo', estacao: 'outono', lines: ['As folhas correm com o vento e eu corro com as folhas! Elas roubam na curva!'] },
   { id: 'm-inverno1', tipo: 'tempo', estacao: 'inverno', lines: ['Meu focinho solta fumacinha! Eu sou um trem! Piuí! Sai da frente que o trem não tem freio!'] },
   { id: 'm-inverno2', tipo: 'tempo', estacao: 'inverno', lines: ['No frio eu corro pra esquentar! Aí esquenta e eu corro pra esfriar! Não tem erro!'] },
   { id: 'm-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Poça! Poça! POÇA! Essa era funda! Vem, que molhar uma vez é igual a molhar dez!'] },
   { id: 'm-neve', tipo: 'tempo', cai: 'neve', lines: ['Corri atrás de mim mesma na neve! As pegadas eram minhas! Quase me peguei!'] },
-  { id: 'm-nova1', tipo: 'nova', lines: ['Na fazendinha tem galinha! Eu disse oi e elas correram! Finalmente alguém que brinca direito!'] },
-  { id: 'm-nova2', tipo: 'nova', lines: ['O Zeca carteiro corre QUASE igual a mim! A gente empatou! Duzentas vezes! Ele leva carta, eu levo graveto!'] },
+  { id: 'm-nova1', tipo: 'nova', cita: ['celeiro'], lines: ['Na fazendinha tem galinha! Eu disse oi e elas correram! Finalmente alguém que brinca direito!'] },
+  { id: 'm-nova2', tipo: 'nova', cita: ['esquilo'], lines: ['O Zeca carteiro corre QUASE igual a mim! A gente empatou! Duzentas vezes! Ele leva carta, eu levo graveto!'] },
+  { id: 'm-ilha1', tipo: 'nova', historia: true, lines: ['A ilha tem cheiro de madeira nova! E de terra! E de VOCÊ! É o melhor cheiro de todos!'] },
+  { id: 'm-ilha2', tipo: 'nova', historia: true, lines: ['Contei quantas pessoas moram aqui! Contei correndo, então algumas eu contei umas nove vezes!'] },
+  { id: 'm-ilha3', tipo: 'nova', historia: true, lines: ['Tem um graveto ali! E outro! E OUTRO! Que lugar rico! Por que ninguém me avisou que a gente era rico?'] },
+  { id: 'm-ilha4', tipo: 'nova', historia: true, lines: ['Corri de uma ponta à outra e a ilha acabou! Aí virei e ela começou de novo! Que ideia BOA!'] },
 ];
 
 // Zeca: esquilo carteiro, fala em entregas e carimbos, sempre com pressa e sempre com tempo para mais uma ajuda.
@@ -890,14 +914,14 @@ const ZECA = [
     'Entrega expressa: um bom-dia! Assina aqui. Brincadeira! Zeca, carteiro da ilha, sempre a caminho!',
     'Se quiser ir rápido, segure para correr. Se quiser ir mais rápido, coma uma fruta antes. Eu como nozes!',
   ] },
-  { id: 'z-oi2', tipo: 'primeira', lines: [
+  { id: 'z-oi2', tipo: 'primeira', cita: ['vila'], lines: [
     'Endereço novo! Adoro endereço novo! Eu sou o Zeca. Levo carta, pacote e recado de boca.',
     'Bati na porta de todo mundo hoje. Quem tem loja atende sempre, de dia e de noite. Que gente boa!',
   ] },
   { id: 'z-ja1', tipo: 'ja', lines: ['Segunda entrega do dia para você: outro oi! Esse veio sem envelope!'] },
   { id: 'z-ja2', tipo: 'ja', lines: ['Não posso parar! Só um minutinho. Dois. Tá, três, mas eu falo pulando!'] },
   { id: 'z-ja3', tipo: 'ja', lines: ['Você viu uma carta com um selo de bolota? Está na minha cabeça? Está na minha cabeça. Obrigado!'] },
-  { id: 'z-manha1', tipo: 'hora', hora: 'manha', lines: [
+  { id: 'z-manha1', tipo: 'hora', hora: 'manha', cita: ['urso'], lines: [
     'Bom dia! Já entreguei nove cartas, duas revistas e um pão que o Tião mandou para mim mesmo!',
   ] },
   { id: 'z-manha2', tipo: 'hora', hora: 'manha', lines: [
@@ -906,7 +930,7 @@ const ZECA = [
   { id: 'z-tarde1', tipo: 'hora', hora: 'tarde', lines: [
     'Depois do almoço eu entrego mais devagar. Ou seja: na velocidade normal dos outros.',
   ] },
-  { id: 'z-tarde2', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 'z-tarde2', tipo: 'hora', hora: 'tarde', cita: ['fountain'], lines: [
     'Chegou uma carta sem nome! Só diz "para alguém muito legal". Entrego para quem?',
   ], choices: [
     op('Lê para todo mundo!', 5, 'Reunião na praça! Todo mundo vai se achar o alguém, e todo mundo vai ter razão!'),
@@ -921,7 +945,7 @@ const ZECA = [
   { id: 'z-a0-1', tipo: 'amizade', nivel: 0, lines: [
     'Ainda estou decorando onde você gosta de ficar. Carteiro bom entrega para a pessoa, não para a parede!',
   ] },
-  { id: 'z-a0-2', tipo: 'amizade', nivel: 0, lines: [
+  { id: 'z-a0-2', tipo: 'amizade', nivel: 0, cita: ['vila'], lines: [
     'Teste de carteiro: a ponte está cheia e a carta é urgente. O que você faz?',
   ], choices: [
     op('Vou correndo pela beirada!', 4, 'Resposta de profissional! Rabo encolhido, passo miúdo e carta no dente!'),
@@ -930,7 +954,7 @@ const ZECA = [
   { id: 'z-a1-1', tipo: 'amizade', nivel: 1, lines: [
     'Confesso: às vezes eu escondo uma noz na bolsa de um vizinho. Entrega surpresa. Eu esqueço de qual.',
   ] },
-  { id: 'z-a1-2', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'z-a1-2', tipo: 'amizade', nivel: 1, cita: ['tartaruga'], lines: [
     'A Dona Lentilha escreve cartas de dezoito páginas. Eu entrego em um minuto e ela conta em uma semana.',
   ] },
   { id: 'z-a2-1', tipo: 'amizade', nivel: 2, lines: [
@@ -963,8 +987,11 @@ const ZECA = [
   { id: 'z-inverno2', tipo: 'tempo', estacao: 'inverno', lines: ['Escondi nozes para o inverno em doze lugares! Achei uma. Era do inverno passado. Continua ótima!'] },
   { id: 'z-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Chuva! As cartas vão debaixo do rabo, eu vou debaixo da chuva! O correio não para, só espirra!'] },
   { id: 'z-neve', tipo: 'tempo', cai: 'neve', lines: ['Com neve dá para ver por onde eu passei. Foi por todo lado! Eu ando muito, hein?'] },
-  { id: 'z-nova1', tipo: 'nova', lines: ['Já entreguei carta na fazendinha! A galinha bicou o selo, o boi leu e a vaca ficou com o envelope!'] },
-  { id: 'z-nova2', tipo: 'nova', lines: ['Leia a plaquinha perto da sua casa: ela muda a ilha de lugar! Só me avisa, que eu refaço os endereços!'] },
+  { id: 'z-nova1', tipo: 'nova', cita: ['celeiro'], lines: ['Já entreguei carta na fazendinha! A galinha bicou o selo, o boi leu e a vaca ficou com o envelope!'] },
+  { id: 'z-nova2', tipo: 'nova', cita: ['house', 'vila'], lines: ['Leia a plaquinha perto da sua casa: ela muda a ilha de lugar! Só me avisa, que eu refaço os endereços!'] },
+  { id: 'z-ilha1', tipo: 'nova', historia: true, lines: ['Quando a ilha cresce, a rota cresce, e a rota crescendo eu corro mais! Todo mundo sai ganhando!'] },
+  { id: 'z-ilha2', tipo: 'nova', historia: true, lines: ['Mandei um cartão-postal para o outro lado do mar! Escrevi "venham"! O selo foi uma folha!'] },
+  { id: 'z-ilha3', tipo: 'nova', historia: true, lines: ['Entregar carta aqui é ótimo! Se a pessoa não está em casa, está logo ali, acenando!'] },
 ];
 
 // Dona Lentilha: tartaruga contadora de histórias; tudo lembra um "era uma vez", que ela nunca apressa.
@@ -1010,10 +1037,10 @@ const LENTILHA = [
     op('Uma curta.', 3, 'Era uma vez um pingo. Caiu. Virou mar. Fim. É a mais curta que tenho, e cabe o mar inteiro.'),
     op('Uma comprida!', 4, 'Que coragem! Sente-se. Era uma vez... Volte amanhã, que eu digo a segunda palavra.'),
   ] },
-  { id: 'l-a1-1', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'l-a1-1', tipo: 'amizade', nivel: 1, cita: ['cachorra'], lines: [
     'A Mel me perguntou como é andar devagar. Quando terminei de responder, ela já tinha dado três voltas.',
   ] },
-  { id: 'l-a1-2', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'l-a1-2', tipo: 'amizade', nivel: 1, cita: ['raposa'], lines: [
     'O Tobias diz que descansa. Eu digo que ando. Quem olha de longe não vê diferença nenhuma.',
   ] },
   { id: 'l-a2-1', tipo: 'amizade', nivel: 2, lines: [
@@ -1039,15 +1066,36 @@ const LENTILHA = [
   { id: 'l-primavera1', tipo: 'tempo', estacao: 'primavera', lines: ['Já vi muitas primaveras. Nenhuma repetiu flor. São ótimas contadoras de histórias, as primaveras.'] },
   { id: 'l-primavera2', tipo: 'tempo', estacao: 'primavera', lines: ['Era uma vez um botão que tinha medo de abrir. Abriu hoje cedo, ali adiante. Eu esperei com ele.'] },
   { id: 'l-verao1', tipo: 'tempo', estacao: 'verao', lines: ['No verão o meu casco esquenta e os passarinhos fazem fila para tomar sol em mim. Cobro uma canção.'] },
-  { id: 'l-verao2', tipo: 'tempo', estacao: 'verao', lines: ['Tarde quente pede história de gelo. Era uma vez um pinguim... Ah, o Picolé já lhe contou? Contou errado.'] },
+  { id: 'l-verao2', tipo: 'tempo', estacao: 'verao', cita: ['pinguim'], lines: ['Tarde quente pede história de gelo. Era uma vez um pinguim... Ah, o Picolé já lhe contou? Contou errado.'] },
   { id: 'l-outono1', tipo: 'tempo', estacao: 'outono', lines: ['No outono as árvores contam o fim da história primeiro. Depois passam o inverno pensando no começo.'] },
-  { id: 'l-outono2', tipo: 'tempo', estacao: 'outono', lines: ['Uma folha caiu quando eu saí de casa. Chegamos juntas ao chão da praça. Foi uma boa corrida.'] },
+  { id: 'l-outono2', tipo: 'tempo', estacao: 'outono', cita: ['fountain'], lines: ['Uma folha caiu quando eu saí de casa. Chegamos juntas ao chão da praça. Foi uma boa corrida.'] },
   { id: 'l-inverno1', tipo: 'tempo', estacao: 'inverno', lines: ['Inverno é a estação das histórias. Todo mundo fica quietinho e pertinho. Eu nem preciso levantar a voz.'] },
   { id: 'l-inverno2', tipo: 'tempo', estacao: 'inverno', lines: ['No frio eu me recolho no casco e deixo só um olho de fora. É o olho das boas-vindas.'] },
   { id: 'l-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Está chovendo... Vou apertar o passo. Pronto, apertei. Não deu para notar? Eu notei.'] },
   { id: 'l-neve', tipo: 'tempo', cai: 'neve', lines: ['Olhe para trás: a neve guardou os meus passos direitinho. É a primeira vez que alguém escreve o que eu conto.'] },
-  { id: 'l-nova1', tipo: 'nova', lines: ['Atravessei a ponte comprida. Saí numa estação e cheguei em outra, dizem. Exagero. Foi só uma tarde.'] },
-  { id: 'l-nova2', tipo: 'nova', lines: ['Na fazendinha, a vaca ouviu uma história minha inteira, mastigando devagar. É o público dos meus sonhos.'] },
+  { id: 'l-nova1', tipo: 'nova', cita: ['vila'], lines: ['Atravessei a ponte comprida. Saí numa estação e cheguei em outra, dizem. Exagero. Foi só uma tarde.'] },
+  { id: 'l-nova2', tipo: 'nova', cita: ['celeiro'], lines: ['Na fazendinha, a vaca ouviu uma história minha inteira, mastigando devagar. É o público dos meus sonhos.'] },
+  // A ilha de antes da enchente: só ela sabe, e conta aos pedaços.
+  { id: 'l-antes1', tipo: 'nova', historia: true, cita: ['fountain'], lines: [
+    'Antes de ser chafariz, aquilo era um poço. E no poço morava um sapo muito importante.',
+    'Todo mundo pedia conselho a ele. O sapo dizia "croc", e as pessoas iam embora com tudo resolvido.',
+  ] },
+  { id: 'l-antes2', tipo: 'nova', historia: true, lines: [
+    'Antes da enchente, no fim da tarde, alguém punha uma cadeira na porta. Depois vinha outra, e mais outra.',
+    'Ninguém combinava nada. Quando viam, já era festa, e faltava cadeira.',
+  ] },
+  { id: 'l-antes3', tipo: 'nova', historia: true, lines: [
+    'No dia em que a água veio, ela veio sem correr. Deu tempo de juntar a louça, os netos e o bolo.',
+    'Foram todos de barquinho, remando e dividindo. Chegaram do outro lado muito bem, e sem bolo nenhum.',
+  ] },
+  { id: 'l-antes4', tipo: 'nova', historia: true, cita: ['capivara'], lines: [
+    'O avô do prefeito andava sempre com um machadinho na cintura. Nunca derrubou nem um galho.',
+    'Usava para coçar as costas. Dizia que era a melhor ferramenta da ilha.',
+  ] },
+  { id: 'l-antes5', tipo: 'nova', historia: true, lines: [
+    'Sabe como uma ilha recomeça? Alguém acorda na areia, sem entender nada, e resolve ajudar.',
+    'Essa história é nova, ainda estou aprendendo a contar. Mas já é a minha preferida.',
+  ] },
 ];
 
 // Picolé: pinguim distraído; perde o fio da frase, acha tudo quente e sonha com neve.
@@ -1072,7 +1120,7 @@ const PICOLE = [
   { id: 'k-tarde1', tipo: 'hora', hora: 'tarde', lines: [
     'Que calor! Estou derretendo! Olha, já pingou! Ah, é a água do lago. Eu acabei de sair do lago.',
   ] },
-  { id: 'k-tarde2', tipo: 'hora', hora: 'tarde', lines: [
+  { id: 'k-tarde2', tipo: 'hora', hora: 'tarde', cita: ['urso'], lines: [
     'Me ajuda a decidir um sorvete novo para o Tião fazer?',
   ], choices: [
     op('Sabor neve!', 5, 'Neve! Não tem gosto de nada e é o meu favorito! Como você entrou na minha cabeça?'),
@@ -1087,16 +1135,16 @@ const PICOLE = [
   { id: 'k-a0-1', tipo: 'amizade', nivel: 0, lines: [
     'Se eu passar sem dar oi, é que eu estava pensando em gelo. Pode gritar "gelo!", que eu volto.',
   ] },
-  { id: 'k-a0-2', tipo: 'amizade', nivel: 0, lines: [
+  { id: 'k-a0-2', tipo: 'amizade', nivel: 0, cita: ['urso'], lines: [
     'Pergunta séria: por que o mar é salgado? Alguém deixou cair?',
   ], choices: [
     op('Foi o Tião, cozinhando.', 4, 'Eu SABIA! Coitado, deve estar com uma vergonha! Não vou contar para ninguém. Para quem eu não ia contar?'),
     op('São os peixes temperados.', 4, 'Faz sentido! É por isso que eles já vêm prontos! Que natureza organizada!'),
   ] },
-  { id: 'k-a1-1', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'k-a1-1', tipo: 'amizade', nivel: 1, cita: ['gato'], lines: [
     'O Nino diz que me pescou uma vez. Eu só fui perguntar as horas e a linha me achou simpático.',
   ] },
-  { id: 'k-a1-2', tipo: 'amizade', nivel: 1, lines: [
+  { id: 'k-a1-2', tipo: 'amizade', nivel: 1, cita: ['townhall'], lines: [
     'Fui à prefeitura me refrescar e saí com um cargo. Sou o Ministro do Gelo. Ou era do Grilo?',
   ] },
   { id: 'k-a2-1', tipo: 'amizade', nivel: 2, lines: [
@@ -1129,8 +1177,11 @@ const PICOLE = [
   { id: 'k-inverno2', tipo: 'tempo', estacao: 'inverno', lines: ['Hoje eu acordei e o ar estava crocante. CROCANTE! Dei bom-dia para o ar e saiu fumacinha!'] },
   { id: 'k-chuva', tipo: 'tempo', cai: 'chuva', lines: ['Chuva é uma neve que ficou com pressa. Eu perdoo. Refresca igual. Vem, abre os braços!'] },
   { id: 'k-neve', tipo: 'tempo', cai: 'neve', lines: ['NEVE! NEVE! Vem escorregar de barriga! Primeiro a barriga, depois o resto! Eu sempre esqueço o resto!'] },
-  { id: 'k-nova1', tipo: 'nova', lines: ['Fui à fazendinha ver o boi. Ele não tem ideia do que eu sou. Ficamos os dois olhando. Fiz um amigo!'] },
-  { id: 'k-nova2', tipo: 'nova', lines: ['Você tem uma plaquinha que muda a ilha! Dá para puxar a ilha mais para o lado frio? Só um tiquinho?'] },
+  { id: 'k-nova1', tipo: 'nova', cita: ['celeiro'], lines: ['Fui à fazendinha ver o boi. Ele não tem ideia do que eu sou. Ficamos os dois olhando. Fiz um amigo!'] },
+  { id: 'k-nova2', tipo: 'nova', cita: ['vila'], lines: ['Você tem uma plaquinha que muda a ilha! Dá para puxar a ilha mais para o lado frio? Só um tiquinho?'] },
+  { id: 'k-ilha1', tipo: 'nova', historia: true, lines: ['Eu cheguei aqui por engano, sabia? É o melhor engano que eu já fiz. Tenho uma lista. Perdi a lista.'] },
+  { id: 'k-ilha2', tipo: 'nova', historia: true, lines: ['Gosto de ver gente martelando. Faz toc, toc, toc... e aí eu acho que é a porta e digo "entre!".'] },
+  { id: 'k-ilha3', tipo: 'nova', historia: true, lines: ['Hoje dei a volta na ilha para ver onde ela acaba. Acaba onde começa. Quase me perdi num círculo.'] },
 ];
 
 // Exportado para os testes conferirem tamanho, ids e quantidade.
@@ -1169,6 +1220,7 @@ function quebrar(texto) {
 }
 
 function serve(e, c) {
+  if (c.vale ? e.cita?.some((id) => !c.vale(id)) : e.historia) return false;
   if (c.firstEver) return e.tipo === 'primeira';
   if (e.tipo === 'primeira') return false;
   if (e.tipo === 'meta') return !!c.dica;
@@ -1188,6 +1240,7 @@ function sortear(lista) {
   return lista[lista.length - 1];
 }
 
+/** info.vale(id) só vem na ilha com história: diz se já existe o vizinho ou a construção que a conversa cita. */
 export function getDialogue(npcId, info) {
   const falas = Object.hasOwn(CONVERSAS, npcId) ? CONVERSAS[npcId] : null;
   if (!falas) return { lines: ['...'] };
@@ -1195,8 +1248,10 @@ export function getDialogue(npcId, info) {
   const i = info || {};
   const amizade = num(i.friendship);
   const dica = i.goal?.dica;
+  const vale = typeof i.vale === 'function' ? i.vale : null;
   const c = {
-    firstEver: !!i.firstEver,
+    vale,
+    firstEver: !!i.firstEver && !vale, // na história, cada um já se apresentou em falas-historia.js
     talkedToday: !!i.talkedToday,
     day: num(i.day, 1),
     stats: i.stats || {},
@@ -1211,6 +1266,7 @@ export function getDialogue(npcId, info) {
   const possiveis = falas.filter((e) => serve(e, c));
   let novas = possiveis.filter((e) => !vistos.includes(e.id));
   if (!novas.length) novas = possiveis.filter((e) => e.id !== vistos[vistos.length - 1]);
+  if (!novas.length) novas = possiveis; // na história, enquanto há pouca gente, pode sobrar uma só
   const e = sortear(novas);
   vistos.push(e.id);
   if (vistos.length > MEMORIA) vistos.shift();

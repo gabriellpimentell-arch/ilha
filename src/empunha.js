@@ -1,4 +1,4 @@
-// Ferramentas de duas mãos (pá, enxada e rede): onde o cabo fica e para onde aponta. As mãos vão atrás dele (rig.hold em anim.js).
+// Ferramentas de duas mãos (pá, enxada, rede, machadinho e picareta): onde o cabo fica e para onde aponta. As mãos vão atrás dele (rig.hold em anim.js).
 // Medidas no espaço do tronco (nó `body`): quadril em y = 0, chão em y = -0,37, ombros em (±0,09; 0,287; 0). +Z = frente.
 // Pose = [mx,my,mz, ax,ay,az]: ponta do cabo (mão esquerda) e direção dela até a lâmina ou o aro. Só importa a direção de a.
 // A frente do modelo (+Z dele: face que cava, boca da rede) olha sempre para a frente do corpo, ou para baixo no golpe.
@@ -46,7 +46,32 @@ export const DUAS_MAOS = {
       ],
     },
   },
+  // Machadinho e picareta (1.0): medidas da pá. fio: para onde a lâmina olha, quando não é a regra de cima; a pose pode trazer o seu nos 3 últimos.
+  axe: {
+    pega: 0.19, minimo: 0.06, fio: [-0.25, -0.1, 1],
+    parado: [0.062, 0.2, 0.135, -0.42, -0.86, 0.26],
+    correndo: [0.085, 0.215, 0.135, -0.8, -0.56, 0.2],
+    acoes: {
+      // deita atrás do ombro direito, varre de lado com o fio na frente e fica cravado um instante
+      axe: [
+        [0.14, 0.05, 0.2, 0.15, -0.82, 0.52, -0.12, 0.3, 0.2, 1], [0.24, 0.05, 0.19, 0.15, -0.02, 0.02, 1, 0.85, -0.55, 0], [0.33, 0.05, 0.185, 0.15, -0.02, 0, 1, 0.85, -0.55, 0],
+      ],
+    },
+  },
+  pick: {
+    pega: 0.19, minimo: 0.06, baixo: true,
+    parado: [0.062, 0.2, 0.135, -0.42, -0.86, 0.26],
+    correndo: [0.085, 0.215, 0.135, -0.8, -0.56, 0.2],
+    acoes: {
+      // ergue ao lado da cabeça, crava a ponta e dá um pulinho para trás
+      pick: [
+        [0.18, 0.06, 0.2, 0.15, -0.6, 0.79, -0.08], [0.28, 0.05, 0.17, 0.15, -0.14, -0.2, 0.97], [0.34, 0.05, 0.18, 0.15, -0.15, 0.02, 0.98], [0.42, 0.05, 0.175, 0.145, -0.16, -0.1, 0.97],
+      ],
+    },
+  },
 };
+/** "Olha o que ganhei!" (ação `mostra`): só a mão direita, com a ferramenta para o alto e longe da cabeça. Vale para todas. */
+const MOSTRA = [[0.32, -0.255, 0.27, 0.13, -0.42, 0.87, 0.26], [1.6, -0.26, 0.275, 0.125, -0.45, 0.86, 0.24]], PUNHO = 0.1;
 
 const suave = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const eixoX = new Vector3(), eixoY = new Vector3(), eixoZ = new Vector3(), base = new Matrix4();
@@ -54,6 +79,7 @@ const eixoX = new Vector3(), eixoY = new Vector3(), eixoZ = new Vector3(), base 
 /** Uma por personagem. update() escreve a pose do cabo e os pontos das duas mãos, tudo no espaço do tronco. */
 export function createGrip() {
   const agora = new Float64Array(6), inicio = new Float64Array(6), descanso = new Float64Array(6);
+  const fio = new Float64Array(3), fioInicio = new Float64Array(3);
   let acao = null, novo = true;
   const g = {
     pos: new Vector3(), quat: new Quaternion(), L: new Vector3(), R: new Vector3(),
@@ -61,13 +87,13 @@ export function createGrip() {
     reset() { novo = true; acao = null; },
     /** def: de DUAS_MAOS. nome e t: ação em curso (ou null) e segundos dela; dur: quanto dura. corre: 0..1. passo: -1..1, balanço. */
     update(def, dt, { nome = null, t = 0, dur = 0.5, corre = 0, passo = 0 }) {
-      const chaves = nome && def.acoes[nome];
+      const mostra = nome === 'mostra', chaves = mostra ? MOSTRA : nome && def.acoes[nome];
       for (let i = 0; i < 6; i++) descanso[i] = lerp(def.parado[i], def.correndo[i], corre);
       descanso[1] += 0.012 * passo;
       descanso[3] += 0.05 * passo;
-      if (novo) { agora.set(descanso); novo = false; }
+      if (novo) { agora.set(descanso); if (def.fio) fio.set(def.fio); novo = false; }
       if (chaves) {
-        if (acao !== nome || t < g.t) inicio.set(agora);
+        if (acao !== nome || t < g.t) { inicio.set(agora); fioInicio.set(fio); }
         let de = inicio, t0 = 0, ate = descanso, t1 = dur, k = 0;
         for (const c of chaves) {
           if (t < c[0]) { ate = c; t1 = c[0]; k = 1; break; }
@@ -75,14 +101,19 @@ export function createGrip() {
         }
         const w = suave((t - t0) / Math.max(1e-3, t1 - t0)), d = de === inicio ? 0 : 1;
         for (let i = 0; i < 6; i++) agora[i] = lerp(de[i + d], ate[i + k], w);
-      } else for (let i = 0; i < 6; i++) agora[i] = damp(agora[i], descanso[i], 16, dt);
+        if (def.fio) for (let i = 0; i < 3; i++) fio[i] = lerp(d ? de[7 + i] ?? def.fio[i] : fioInicio[i], k ? ate[7 + i] ?? def.fio[i] : def.fio[i], w);
+      } else {
+        for (let i = 0; i < 6; i++) agora[i] = damp(agora[i], descanso[i], 16, dt);
+        if (def.fio) for (let i = 0; i < 3; i++) fio[i] = damp(fio[i], def.fio[i], 16, dt);
+      }
       acao = chaves ? nome : null;
       g.t = t;
 
       // -Y do modelo = direção do cabo; +Z = o mais à frente possível (e para baixo quando o cabo aponta para a frente)
       const a = eixoY.set(agora[3], agora[4], agora[5]).normalize();
       g.pos.set(agora[0], agora[1], agora[2]);
-      eixoZ.set(0, def.baixo ? -Math.max(0, a.z) : Math.max(0, a.z), 1 - Math.max(0, a.z) * 0.9);
+      if (def.fio) eixoZ.fromArray(fio);
+      else eixoZ.set(0, def.baixo ? -Math.max(0, a.z) : Math.max(0, a.z), 1 - Math.max(0, a.z) * 0.9);
       eixoZ.addScaledVector(a, -eixoZ.dot(a)).normalize();
       eixoY.negate();
       eixoX.crossVectors(eixoY, eixoZ);
@@ -93,7 +124,7 @@ export function createGrip() {
       const vx = g.pos.x - OMBRO[0], vy = g.pos.y - OMBRO[1], vz = g.pos.z - OMBRO[2];
       const b = vx * eixoY.x + vy * eixoY.y + vz * eixoY.z, c = vx * vx + vy * vy + vz * vz - ALCANCE * ALCANCE;
       const raiz = b * b - c, longe = raiz > 0 ? -b + Math.sqrt(raiz) : -b;
-      g.R.copy(g.pos).addScaledVector(eixoY, clamp(longe, def.minimo, def.pega));
+      g.R.copy(g.pos).addScaledVector(eixoY, mostra ? PUNHO : clamp(longe, def.minimo, def.pega));
       return g;
     },
     t: 0,

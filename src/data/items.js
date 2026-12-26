@@ -1,5 +1,7 @@
 // Itens, lojas e início do jogo. Só dados (os desenhos ficam em icons.js).
-// tipo: fruta | lanche | remedio | achado | semente | enfeite | isca | peixe | bicho.
+// ATENÇÃO (1.0): `ITEMS[id]` acha todo item, mas percorrer ITEMS (Object.keys, entries) dá só os da vila. Lista que também
+// sirva à Ilha do Recomeço usa `idsItens(ctx.historia.ativa)`. O mesmo vale para SHOPS e a cartola do prefeito.
+// tipo: um de TIPOS, abaixo.
 // venda/compra: moedas (compra null = nenhuma loja vende). planta: tipo do objeto que nasce. coloca: vai para o chão.
 // nasce: nome do que a semente vira. fruta: o que a árvore dá (sem o campo = maçã, item `fruit`).
 // muda: true = nasce no estágio 1. areia: true = também pega na areia.
@@ -14,17 +16,19 @@
 // mesma árvore (guardar e replantar nunca rende) e soma uns 10% ao que a árvore já dá em fruta. As sem fruta valem menos que uma maçã.
 // Adubo (25) numa flor (10) não se paga: é para quem tem pressa ou quer uma árvore logo.
 // Isca (4): morde mais rápido e melhora o sorteio; rende mais à noite. Semente de flor só compensa replantando.
+import { LOTES } from './receitas.js';
+
 const fruta = (nome, venda, compra, desc) => ({ nome, tipo: 'fruta', venda, compra, desc, efeito: ['correr', 60], amizade: 4 });
 const lanche = (nome, venda, compra, minutos, desc) => ({ nome, tipo: 'lanche', venda, compra, desc, efeito: ['correr', minutos], amizade: 6 });
 const flor = (cor, nome, desc) => ({ nome: `Semente de flor ${nome}`, tipo: 'semente', venda: 4, compra: 40, planta: `flower_${cor}`, nasce: `flor ${nome}`, desc });
 const semente = (fruta, nome, venda, compra, desc) => ({ nome: `Semente de ${nome}`, tipo: 'semente', venda, compra, planta: 'tree', nasce: nome, fruta, desc });
 const muda = (planta, nome, venda, desc, mais) => ({ nome: `Muda de ${nome}`, tipo: 'semente', venda, compra: null, planta, muda: true, nasce: nome, ...mais, desc });
-const enfeite = (nome, venda, compra, desc) => ({ nome, tipo: 'enfeite', venda, compra, coloca: true, desc });
+const enfeite = (nome, venda, compra, desc, vendaHistoria) => ({ nome, tipo: 'enfeite', venda, compra, coloca: true, vendaHistoria, desc });
 const peixe = (nome, venda, onde, horas, raro, desc) => ({ nome, tipo: 'peixe', venda, compra: null, onde, horas, raro, desc });
 const bicho = (modelo, nome, venda, desc) => ({ nome, tipo: 'bicho', venda, compra: null, modelo, desc });
 
 /** Ordem dos tipos no catálogo. */
-export const TIPOS = ['fruta', 'lanche', 'remedio', 'achado', 'semente', 'enfeite', 'isca', 'peixe', 'bicho'];
+export const TIPOS = ['fruta', 'lanche', 'remedio', 'achado', 'semente', 'enfeite', 'isca', 'peixe', 'bicho', 'material', 'horta', 'lote', 'piso'];
 
 export const ITEMS = {
   // Frutas: maçã, laranja, pera, banana, cereja e pêssego dão em árvore; as outras, só no hortifruti.
@@ -86,13 +90,13 @@ export const ITEMS = {
   muda_palm: muda('palm', 'coqueiro', 6, 'Gosta de grama e também da areia da praia.', { areia: true }),
   muda_bush: muda('bush', 'arbusto', 4, 'Uma bolinha verde para deixar o jardim fofinho.'),
 
-  // Enfeites
-  fence: enfeite('Cerca', 6, 24, 'Separa o jardim com estilo.'),
-  fence_white: enfeite('Cerca branca', 7, 28, 'Pintadinha, para um jardim caprichado.'),
-  lamp: enfeite('Poste de luz', 40, 160, 'Acende sozinho quando anoitece.'),
-  bench: enfeite('Banco', 30, 120, 'Sente e veja a vida passar.'),
-  flowerpot: enfeite('Vaso de flores', 15, 60, 'Flores que não precisam de rega.'),
-  parasol: enfeite('Guarda-sol', 35, 140, 'Sombra fresquinha para a praia.'),
+  // Enfeites (o último número é a venda na Ilha do Recomeço, onde eles saem da bancada)
+  fence: enfeite('Cerca', 6, 24, 'Separa o jardim com estilo.', 1),
+  fence_white: enfeite('Cerca branca', 7, 28, 'Pintadinha, para um jardim caprichado.', 1),
+  lamp: enfeite('Poste de luz', 40, 160, 'Acende sozinho quando anoitece.', 10),
+  bench: enfeite('Banco', 30, 120, 'Sente e veja a vida passar.', 6),
+  flowerpot: enfeite('Vaso de flores', 15, 60, 'Flores que não precisam de rega.', 5),
+  parasol: enfeite('Guarda-sol', 35, 140, 'Sombra fresquinha para a praia.', 10),
 
   isca: { nome: 'Isca', tipo: 'isca', venda: 1, compra: 4, desc: 'Vai sozinha no anzol e atrai peixes melhores.' },
 
@@ -121,6 +125,68 @@ export const ITEMS = {
   bicho_abelha: bicho('abelha', 'Abelha', 22, 'Trabalhadora e fofinha. Zum!'),
 };
 
+// ---------- Ilha do Recomeço (docs/prompt/08-ilha-nova.md) ----------
+// historia: true = só existe nela. fixo: true = não se vende, não se dá, não some (venda 0). vendaHistoria: preço de venda só nela.
+// horta: chave em PLANTAS (horta.js). Fabricar para vender não é negócio: nada da bancada rende mais que catar uma concha.
+// Colheita rende de 7 a 11 moedas por noite em cada bloco, já descontada a semente.
+const material = (nome, desc, compra = null) => ({ nome, tipo: 'material', venda: 0, compra, fixo: true, desc });
+const daHorta = (id, nome, nasce, venda, compra, desc) => [`semente_${id}`, { nome, tipo: 'semente', venda, compra, planta: 'horta', horta: id, nasce, desc }];
+const colheita = (nome, venda, desc) => ({ nome, tipo: 'horta', venda, compra: null, efeito: ['correr', 60], amizade: 5, desc });
+const piso = (nome, desc) => ({ nome, tipo: 'piso', venda: 0, compra: null, fixo: true, desc });
+
+const HISTORIA = {
+  // Materiais. Ferro, vidro e prego também saem da cartola: é um atalho, nunca o caminho.
+  tronco: material('Tronco', 'Cheirinho de mata. Na bancada, vira duas tábuas.'),
+  galho: material('Galho', 'Fininho, mas todo cabo de ferramenta começa assim.'),
+  pedra: material('Pedra', 'Pesada, quietinha e muito útil.'),
+  ferro: material('Ferro', 'Dormia dentro da pedra. Vira pregos e ferramentas.', 10),
+  fibra: material('Fibra', 'Fiapos do arbusto. Duas viram uma corda.'),
+  vidro: material('Vidrinho do mar', 'As ondas poliram até ficar assim, macio.', 12),
+  tabua: material('Tábua', 'Lisinha, pronta para virar parede, banco ou píer.'),
+  corda: material('Corda', 'Bem trançada. Segura até barquinho.'),
+  tijolo: material('Tijolo', 'Um por cima do outro, e nasce uma casa.'),
+  prego: material('Prego', 'Pequeno, mas segura tudo no lugar.', 3),
+  tinta: material('Tinta', 'Feita de beterraba. Cuidado com a roupa!'),
+
+  // Horta: morango e melancia são as frutas de sempre.
+  beterraba: colheita('Beterraba', 14, 'Doce por dentro e pinta tudo o que encosta.'),
+  cenoura: colheita('Cenoura', 32, 'Crocante. A Pipoca sente o cheiro de longe.'),
+  couve: colheita('Couve', 34, 'Folhas grandes, boas até para se abanar.'),
+  tomate: colheita('Tomate', 15, 'Redondinho e cheio de sol.'),
+  milho: colheita('Milho', 20, 'Cada grãozinho no seu lugar.'),
+  abobora: colheita('Abóbora', 60, 'Tão grande que precisa de um abraço.'),
+  ...Object.fromEntries([
+    daHorta('beterraba', 'Semente de beterraba', 'beterraba', 2, 6, 'Fica pronta em 1 noite. Dá o ano todo.'),
+    daHorta('cenoura', 'Semente de cenoura', 'cenoura', 5, 12, 'Fica pronta em 2 noites. Só não gosta do verão.'),
+    daHorta('couve', 'Semente de couve', 'couve', 6, 14, 'Fica pronta em 2 noites. Gosta de frio e de primavera.'),
+    daHorta('strawberry', 'Semente de morango', 'morango', 10, 24, 'Leva 3 noites e depois dá toda noite, na primavera.'),
+    daHorta('tomate', 'Semente de tomate', 'tomate', 10, 24, 'Leva 3 noites e depois dá toda noite, no verão.'),
+    daHorta('milho', 'Semente de milho', 'milho', 25, 60, 'Leva 3 noites e depois dá toda noite, no verão e no outono.'),
+    daHorta('watermelon', 'Semente de melancia', 'melancia', 8, 20, 'Fica pronta em 3 noites. Dá 4 de uma vez, no verão.'),
+    daHorta('abobora', 'Semente de abóbora', 'abóbora', 12, 28, 'Fica pronta em 3 noites. É a rainha do outono.'),
+  ]),
+
+  // Da bancada para o chão
+  bancada: { nome: 'Bancada', tipo: 'enfeite', venda: 0, compra: null, coloca: true, fixo: true, desc: 'Aqui um tronco vira quase tudo.' },
+  cama_folhas: { nome: 'Cama de folhas', tipo: 'enfeite', venda: 1, compra: null, coloca: true, desc: 'Fofinha e faz barulhinho. Dá para dormir até de manhã.' },
+  // A vila também tem porteiras, que ninguém guarda: por isso `colocaHistoria`, e não `coloca`.
+  porteira: { nome: 'Porteira', tipo: 'enfeite', venda: 4, compra: null, colocaHistoria: true, desc: 'Gente passa, bichinho fica.' },
+  piso_pedra: piso('Piso de pedra', 'Pedra, cascalho, seixos ou pedras na grama. Você escolhe com a pá.'),
+  piso_madeira: piso('Piso de madeira', 'Deque, taco ou rodelas de tronco. Você escolhe com a pá.'),
+  piso_fino: piso('Piso fino', 'Tijolinho, lajota ou mosaico. Você escolhe com a pá.'),
+  ponte: { ...piso('Ponte', 'Põe na água e passa por cima, de pés secos.'), coloca: true },
+
+  ...Object.fromEntries(Object.entries(LOTES).map(([id, l]) => [id, {
+    nome: l.nome, tipo: 'lote', venda: 0, compra: null, coloca: true, fixo: true, desc: 'Escolha um cantinho e ponha no chão: as estacas mostram o tamanho.',
+  }])),
+};
+for (const id in HISTORIA) Object.defineProperty(ITEMS, id, { value: { ...HISTORIA[id], historia: true } }); // fora das listas da vila
+
+/** Ids dos itens que existem nesta ilha, para listas (mochila, catálogo, venda). */
+export const idsItens = (historia = false) => (historia ? [...Object.keys(ITEMS), ...Object.keys(HISTORIA)] : Object.keys(ITEMS));
+/** Quanto pagam por este item nesta ilha; 0 = não se vende. */
+export const vendaDe = (id, historia = false) => (historia && ITEMS[id].vendaHistoria) || ITEMS[id].venda;
+
 /** Objetos com frente e costas: dá para girar antes de pôr e depois de postos. */
 export const GIRAM = new Set(['fence', 'fence_white', 'bench', 'parasol', 'sign', 'placa_ilha', 'porteira', 'cocho', 'feno', 'crate', 'mailbox', 'sellbox']);
 
@@ -133,6 +199,14 @@ export const SHOPS = {
   pesca: { nome: 'Barraca de pesca', itens: ['isca'] },
   lanches: { nome: 'Barraca de lanches', itens: ['suco', 'sanduiche', 'sorvete'] },
 };
+
+// Ilha do Recomeço. historia: o que a loja vende a mais nela. ate: { item: construção }: some da lista quando ela fica pronta.
+// Semente de horta só aparece na estação dela (naEstacao, horta.js). Quem monta a lista é ctx.shop.itens(loja).
+const HORTA = Object.keys(HISTORIA).filter((id) => HISTORIA[id].horta);
+SHOPS.floricultura.historia = HORTA;
+Object.defineProperty(SHOPS, 'cartola', { // o balcão do prefeito, com a prefeitura pronta
+  value: { nome: 'Cartola do prefeito', itens: [...HORTA, 'ferro', 'vidro', 'prego', 'isca'], ate: { isca: 'stall_fish' } },
+});
 
 /** Prêmios do prefeito por espécies diferentes no álbum (peixes e bichos: 20 no total). */
 export const PRIZES = [

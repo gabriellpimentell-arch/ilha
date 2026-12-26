@@ -282,3 +282,22 @@ Modelo que falta não derruba o jogo: `props.js` avisa no console e segue; `make
 2. **Pá de 5 modos:** só na história.
 3. **Ficam para depois:** plateia na inauguração, hóspedes dormindo na sala à noite, foto da ilha no cartão do menu. **Entram:** fita, confete e palmas de quem estiver perto, e a armação no meio da obra.
 4. **Commits e envios:** só o coordenador.
+
+## 15. Avisos dos donos (leia antes de começar)
+- **Itens (economia):** `ITEMS[id]` acha todos, mas `Object.keys/entries(ITEMS)` só lista os da vila. Listas da história usam `idsItens(ctx.historia.ativa)`. Loja: `ctx.shop.itens(loja)`, `ctx.shop.preco(id)` (0 = não vende) e `ctx.shop.achado(id)`, nunca `SHOPS[x].itens` nem `ITEMS[id].venda`.
+- **Porteira:** `colocaHistoria:true`; vale como `coloca` só na história. **Semente de horta:** `planta:'horta'`, `horta:'<chave>'`; morango e melancia são `semente_strawberry` e `semente_watermelon`.
+- **Receitas:** ids do código; `regadorzao` = `{ ferramenta:'can', nivel:2 }`. Também exportam `DE_ONDE[item]`, `GRUPOS`, `obraDe(type, dono)`, `naEstacao(id, estacao)`.
+- **Lotes:** `lote_` + casa, chafariz, porto, floricultura, zeca, farmacinha, pesca, pipoca, celeiro, tobias, hortifruti, mel, lanches, lentilha, picole.
+- **Mapa:** os 10 montinhos que dão pedra e prego são `entulho_a/b/c`. Banco, poste, vaso e coluna quebrados são extras, sem prego.
+- **Modelos:** `cama_folhas` com a cabeceira em -Z, deitar a 0,17 m. `cadeado` tem a mesma origem e o mesmo giro da `placa_ilha`. `cortina_rasgada`: origem no chão, costas em z=0. `axe` e `pick` têm o nó `tip`. `banquinho`: assento a 0,42 m. As plantas trazem o próprio montinho de terra.
+- **Falas (roteirista):** `acordar` é a conversa na ruína (`outra` responde e volta à última pergunta); `bancada` vem logo em seguida, com o machadinho; as de `casa` são da plaquinha. `vale(id)`: vizinho = `naIlha`; construção = `pronta(type)` (`fountain` vale também para a praça); `vila` = falso. `AVISOS.falta`, `semente_estacao`, `placa_conta` e `chegada` têm `{x}` para preencher. Falas repetem números das brincadeiras do 08: mudou lá, muda no arquivo de falas. O mapa novo precisa manter o lago.
+- **Modelos grandes:** `obra_placa`: face lisa de 0,54 x 0,36 m, centro em y=0,64, plano z=+0,07. `pier` e `pier_ponta`: y=0 é o topo das tábuas (ponha em y=0,5), emenda em Z, ponta para -Z; `bulb` da ponta em (0,22; 0,77; -0,40). `porto`: `bulb` em (0,98; 1,70; 0,78). `barquinho`: 0,92 x 2,3 m, y=0 na linha da água, proa em +Z, passageiro em pé em (0; 0,06; -0,2). `townhall_ruina`: porta aberta de 1,0 m no centro. `coluna_caida` ao longo de X.
+
+## 15. Como ficou a onda 0
+- Abrir a história no teste: `?teste&ilha=historia` (`&abertura` toca a abertura, `&menu` mostra o menu). Não grava o ponteiro.
+- `save.js` exporta também `mapaDe(vaga)`, `chavesDe(vaga)` e `storage()`; `createSave` ganhou `retoma()` (volta a salvar se a troca falhar).
+- `ctx.saves` tem ainda `escolhe()` e `confere(texto)`, para a tela não importar nada. `joga`, `nova` e `traz` só voltam se deu errado: `{ ok:false, motivo:'espaco'|'bloqueado'|'ocupado'|'erro' }`; `guarda()` devolve também `'vazia'`. Arquivo ilegível chega como `''` em `escolhe()` e dá `'estragado'` em `confere`.
+- Ao trocar, o ponteiro é escrito **antes** de gravar a vaga e desfeito se a gravação falhar (antes, uma falha no ponteiro deixaria a ilha já substituída).
+- `world.house` na história sem casa: `existe:false`, com lugar, giro e porta da prefeitura. Já feitos em `world.js`: `raiz`, `moradas`, `buildingOf`. O resto da seção 7 é do level.
+- `npc.js` já cria só quem está na ilha; criar na `chegada` é da simulação. `props.js` já desenha a ruína da prefeitura e do chafariz; estacas, toco e horta entram na onda 1 (técnico).
+- `mapa-historia.js` é provisório (ilha lisa). `historia.parado` já funciona, mas `systems.js` ainda não o consulta.

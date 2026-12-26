@@ -1,9 +1,11 @@
 // Jogador: movimento, colisão, pulinho de nível e ferramenta na mão.
-import { Box3, Euler, Group, Quaternion, Vector3 } from 'three';
+import { Box3, Color, CylinderGeometry, Euler, Float32BufferAttribute, Group, Mesh, Quaternion, Vector3 } from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { N, cellX, cellZ, toCell, inMap, clamp, damp, lerp } from './core.js';
 import { createRig } from './anim.js';
 import { createOutfit } from './outfit.js';
 import { DUAS_MAOS, createGrip } from './empunha.js';
+import { toon } from './material.js';
 
 const R = 0.28;
 const WALK = 2.1, RUN = 3.9;
@@ -26,6 +28,9 @@ const TOOLS = {
   can: { actions: ['water'], scale: 0.85, y: 0 },
   net: { actions: ['net'], alto: 0.78, y: 0, maos: DUAS_MAOS.net },
   rod: { actions: ['cast', 'fishing', 'reel'], alto: 1.15, y: 0.04, carry: true },
+  // história (1.0): só na mão de quem já ganhou ou fez
+  axe: { actions: ['axe'], scale: 0.86, y: 0, maos: DUAS_MAOS.axe },
+  pick: { actions: ['pick'], scale: 0.86, y: 0, maos: DUAS_MAOS.pick },
 };
 const DOWN = new Vector3(0, -1, 0), SIDE = new Vector3(1, 0, 0);
 const CARRY = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.5, 0.85, 0.12).normalize());
@@ -33,7 +38,23 @@ const GRIP = new Quaternion(); // em uso: segue o braço
 // Espada: em descanso, ponta para cima, para a frente e um pouco para fora. Escudo: de lado no braço, ou de frente ao defender.
 const SWORD_REST = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.35, 0.8, 0.5).normalize());
 const SWORD_ACTIONS = ['slash', 'slash2'];
+const CHAO = ['deitado', 'acordar']; // deitado na areia: não anda nem é empurrado
 const SHIELD_SIDE = new Quaternion().setFromEuler(new Euler(0.1, 1.15, 0)), SHIELD_FRONT = new Quaternion().setFromEuler(new Euler(-0.1, 0.06, 0));
+
+/** Martelinho da ação `martelar`: cabo de madeira e cabeça deitada, com a face de bater para a frente. */
+function criaMartelo() {
+  const peca = (r0, r1, h, cor) => {
+    const g = new CylinderGeometry(r0, r1, h, 14), c = new Color(cor), n = g.attributes.position.count;
+    g.setAttribute('color', new Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b]).flat(), 3));
+    return g;
+  };
+  const cabo = peca(0.017, 0.021, 0.27, '#d8a56c').translate(0, -0.115, 0);
+  const cabeca = peca(0.045, 0.045, 0.1, '#8b98a6').rotateX(Math.PI / 2).translate(0, -0.25, 0);
+  const faces = [-1, 1].map((k) => peca(0.053, 0.053, 0.028, '#6f7c8b').rotateX(Math.PI / 2).translate(0, -0.25, 0.06 * k));
+  const m = new Mesh(mergeGeometries([cabo, cabeca, ...faces]), toon);
+  m.castShadow = true;
+  return m;
+}
 
 export function createPlayer(ctx) {
   const group = ctx.assets.make('player');
@@ -61,6 +82,7 @@ export function createPlayer(ctx) {
   let tool = null, toolId;             // { def, holder, tip } na mão, ou null
   const toolCache = {}, aim = new Quaternion();
   const grip = createGrip();
+  const qa = new Quaternion(), qb = new Quaternion();
 
   const inside = () => ctx.mode === 'dentro' && !!ctx.interior;
 
@@ -275,7 +297,8 @@ export function createPlayer(ctx) {
     rig.parts.handR.add(tool.holder);
   }
   /** Com um item na mão (state.hold), a ferramenta fica guardada. */
-  const wantedTool = () => (ctx.state.hold ? 'hand' : ctx.state.tool);
+  const wantedTool = () => (ctx.state.hold || (ctx.historia && !ctx.historia.temFerramenta(ctx.state.tool)) ? 'hand' : ctx.state.tool);
+  const umaMao = { L: null, R: grip.R };
 
   /** Chamada pelo rig no meio do quadro, já com a ação avançada: põe o cabo no lugar e diz onde vão as mãos. */
   rig.hold = (dt) => {
@@ -284,17 +307,27 @@ export function createPlayer(ctx) {
     const maos = tool?.def.maos;
     if (!maos) return null;
     const { playing } = rig, { holder } = tool;
-    holder.visible = !inside() && !armed && (!playing || tool.def.actions.includes(playing));
+    const mostra = playing === 'mostra'; // "olha o que ganhei": vale também dentro de casa
+    holder.visible = mostra || (!inside() && !armed && (!playing || tool.def.actions.includes(playing)));
     if (!holder.visible) { grip.reset(); return null; }
     grip.update(maos, dt, { nome: playing, t: rig.clock, dur: rig.length, corre: rig.running, passo: rig.beat });
     holder.position.copy(grip.pos);
     holder.quaternion.copy(grip.quat);
-    return grip;
+    return mostra ? umaMao : grip;
   };
   function updateTool(dt) {
     rig.load = 0;
     if (!tool || tool.def.maos) return;
+    if (rig.playing === 'mostra') { // erguida ao lado da cabeça: a vara para o alto, o regador em pé
+      tool.holder.visible = true;
+      rig.group.updateWorldMatrix(true, false);
+      rig.parts.handR.updateWorldMatrix(true, false);
+      rig.parts.handR.getWorldQuaternion(qa).invert().multiply(rig.group.getWorldQuaternion(qb));
+      tool.holder.quaternion.copy(tool.def.carry ? qa.multiply(CARRY) : qa);
+      return;
+    }
     const using = tool.def.actions.includes(rig.playing);
+    if (!tool.def.carry) tool.holder.quaternion.identity(); // depois de `mostra`
     tool.holder.visible = !inside() && (!rig.playing || using);
     if (tool.holder.visible) rig.load = tool.def.carry ? 0.7 : 0.4;
     if (!tool.def.carry) return;
@@ -304,8 +337,14 @@ export function createPlayer(ctx) {
     tool.holder.quaternion.slerp(aim, 1 - Math.exp(-(using ? 22 : 16) * dt));
   }
 
+  let martelo = null; // nasce na primeira martelada
+  function updateMartelo() {
+    const bate = rig.playing === 'martelar';
+    if (bate && !martelo) rig.parts.handR?.add(martelo = criaMartelo());
+    if (martelo) martelo.visible = bate;
+  }
+
   // ---------- espada e escudo ----------
-  const qa = new Quaternion(), qb = new Quaternion();
   /** Modelo de verdade, se já existir em deserto.glb. */
   function armModel(id) {
     const holder = new Group();
@@ -441,7 +480,7 @@ export function createPlayer(ctx) {
         vx = vz = speed = kx = kz = 0;
         shown = damp(shown, 0, 30, dt);
         if (hop) height(dt); // só termina o pulinho que já tinha começado
-      } else if (rig.playing === 'sit' || rig.playing === 'sleep' || (rig.playing === 'faint' && !kx && !kz)) {
+      } else if (rig.playing === 'sit' || rig.playing === 'sleep' || CHAO.includes(rig.playing) || (rig.playing === 'faint' && !kx && !kz)) {
         shown = speed = 0; // fica em cima do móvel
       } else {
         evict();
@@ -467,6 +506,7 @@ export function createPlayer(ctx) {
       group.rotation.y = rot;
       rig.update(dt, { speed: shown, run, air: hop ? Math.max(0.01, hop.t / HOP) : 0, look: wants && !player.locked ? wrap(rotTo - rot) : 0, dir });
       updateTool(dt);
+      updateMartelo();
       updateArms(dt);
     },
   };

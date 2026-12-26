@@ -51,6 +51,10 @@ const MUDA = new Set(['pine', 'palm', 'bush']);
 /** Família do desenho: tree_b e tree_orange são 'tree', rock_c é 'rock'. */
 const kin = (name) => (name.startsWith('tree') ? 'tree' : name.replace(/_[bc]$/, ''));
 
+/** Construções que já estão no mapa quebradas, à espera da obra (história). */
+const RUINA = { townhall: 'townhall_ruina', fountain: 'fountain_ruina' }, RUINAS = new Set(Object.values(RUINA));
+const ehPredio = (nome) => isBuilding(nome) || RUINAS.has(nome);
+
 /** Modelo a desenhar conforme tipo e estágio. */
 function modelOf(o) {
   if (o.type === 'tree') {
@@ -300,7 +304,7 @@ export function createProps(ctx) {
     });
     const geo = aoCeu(mergeGeometries(list));
     for (const g of list) g.dispose();
-    if (isBuilding(name)) {
+    if (ehPredio(name)) {
       geo.userData.leves = [geo, ...OBRA.map(({ cell }) => lighten(geo, cell, { fixed: true }))]; // do mais perto ao mais longe
       geo.userData.leves.forEach(bigFirst);
     }
@@ -416,7 +420,7 @@ export function createProps(ctx) {
   const mat = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3(), eul = new THREE.Euler();
   const fruitMat = new THREE.Matrix4();
 
-  const modelo = (o) => (ehCerca(o.type) ? desenhoCerca(world, o).modelo : modelOf(o));
+  const modelo = (o) => (o.obra && assets.has(RUINA[o.type]) ? RUINA[o.type] : ehCerca(o.type) ? desenhoCerca(world, o).modelo : modelOf(o));
   function place(r) {
     const o = r.obj, def = r.def, natural = NATURAL.has(r.model), j = JITTER.has(r.model) ? 0.14 : 0;
     const lot = def ? footprint(o) : null; // pegada já girada
@@ -699,8 +703,8 @@ export function createProps(ctx) {
       console.warn('Modelo ausente:', r.model);
       return false;
     }
-    r.def = isBuilding(r.model) ? BUILDINGS[r.model] : null;
-    r.halo = r.model === 'lamp' || !!r.def?.acao;
+    r.def = isBuilding(r.obj.type) ? BUILDINGS[r.obj.type] : null;
+    r.halo = r.model === 'lamp' || (!!r.def?.acao && !r.obj.obra); // obra não acende
     if (r.def) build(r);
     else {
       const looks = LOOKS[r.model];

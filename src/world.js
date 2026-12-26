@@ -38,13 +38,13 @@ const okKinds = (t) => {
   return true;
 };
 
-/** O mundo salvo tem o formato certo? (usado também por save.js) */
-export function validWorld(w) {
+/** O mundo salvo tem o formato certo? raiz: construção que ele precisa ter. (usado também por save.js) */
+export function validWorld(w, raiz = 'house') {
   return !!w
     && typeof w.heights === 'string' && w.heights.length === N * N && /^[0-3]+$/.test(w.heights)
     && typeof w.kinds === 'string' && w.kinds.length === N * N && okKinds(w.kinds)
     && Array.isArray(w.objects)
-    && w.objects.some((o) => o?.type === 'house' && buildingFits(o));
+    && w.objects.some((o) => o?.type === raiz && buildingFits(o));
 }
 
 const quarter = (rot) => (isInt(rot) ? ((rot % 4) + 4) % 4 : 0);
@@ -66,7 +66,9 @@ export function createWorld(map, saved, events = { emit() {} }) {
   const original = map.objects.filter((o) => isBuilding(o.type));
   const house = {}, spawn = { ...map.spawn }, points = {};
   const links = [];                         // [ponto, { type, n, i, j }]: pontos que andam junto com a construção ao lado
+  const raiz = map.raiz ?? 'house';
   const link = (p) => {
+    if (map.moradas) return; // história: só as moradas andam (refresh)
     let best = null, dist = 3.2;
     for (const o of original) {
       const door = doorOf(o), d = Math.hypot(door.cx - p.cx, door.cz - p.cz);
@@ -189,6 +191,8 @@ export function createWorld(map, saved, events = { emit() {} }) {
   }
   const building = (type, n) => buildings.find((b) => b.obj.type === type && (n === undefined || b.obj.n === n)) ?? null;
 
+  const buildingOf = (type, dono) => buildings.find((b) => b.obj.type === type && (dono === undefined || b.obj.dono === dono)) ?? null;
+
   /** Refaz o que depende de onde as construções estão: portas, faixas livres, casa, pontos e lugares guardados. */
   function refresh() {
     reserved.fill(0);
@@ -202,8 +206,14 @@ export function createWorld(map, saved, events = { emit() {} }) {
       if (objects.filter((o) => o.type === place.type).length >= obras.filter((o) => o.type === place.type).length) continue;
       for (const [x, z] of obraCells(place)) reserved[idx(x, z)] ||= 2;
     }
-    const { obj, door } = building('house');
-    Object.assign(house, { cx: obj.cx, cz: obj.cz, rot: obj.rot, ...footprint(obj), door });
+    const casa = building('house'), { obj, door } = casa ?? building(raiz); // sem casa ainda (história): vale a porta da prefeitura
+    Object.assign(house, { existe: !!casa && !casa.obj.obra, cx: obj.cx, cz: obj.cz, rot: obj.rot, ...footprint(obj), door });
+    for (const [nome, { type, dono }] of Object.entries(map.moradas ?? {})) {
+      const b = buildingOf(type, dono), p = points[nome];
+      if (!p) continue;
+      if (b && (!b.obj.obra || type === raiz)) [p.cx, p.cz] = cellAt(b.obj, b.def.porta + 1, b.def.d);
+      else Object.assign(p, map.points.chegada);
+    }
     for (const [p, link] of links) {
       const b = building(link.type, link.n);
       if (!b) continue;
@@ -497,7 +507,7 @@ export function createWorld(map, saved, events = { emit() {} }) {
   });
 
   // ---------- montagem ----------
-  const usesSave = validWorld(saved);
+  const usesSave = validWorld(saved, raiz);
   if (usesSave) {
     for (let i = 0; i < N * N; i++) {
       heights[i] = +saved.heights[i];
@@ -515,18 +525,18 @@ export function createWorld(map, saved, events = { emit() {} }) {
   }
 
   const list = usesSave ? saved.objects : map.objects;
-  const homeData = list.find((o) => o?.type === 'house' && buildingFits(o));
-  if (!homeData) throw new Error('O mapa precisa de uma casa.');
+  const homeData = list.find((o) => o?.type === raiz && buildingFits(o));
+  if (!homeData) throw new Error(raiz === 'house' ? 'O mapa precisa de uma casa.' : 'O mapa precisa da prefeitura.');
   insert({ ...homeData });
   // Construções primeiro (têm prioridade no espaço); depois o resto, menos o que ficou na água ou sobreposto.
-  const isOther = (o) => o && o !== homeData && o.type !== 'house';
+  const isOther = (o) => o && o !== homeData && o.type !== raiz;
   for (const o of list) if (isOther(o) && isBuilding(o.type)) insert({ ...o });
   for (const o of list) if (isOther(o) && !isBuilding(o.type) && h(o.cx, o.cz) > 0) insert({ ...o });
 
   refresh();
 
   return {
-    heights, kinds, objects, house, buildings, building, spawn, points,
+    heights, kinds, objects, house, buildings, building, buildingOf, spawn, points,
     /** Modo edição. */
     fits, settle, lift, sculpt, load, isBridge,
     h, kind, topY, groundY, objectAt, blocked, canStep, canEdit, edit, canPlace,

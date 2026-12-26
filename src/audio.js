@@ -1,6 +1,8 @@
 // Som do jogo: tudo sintetizado em WebAudio, sem arquivos (receitas originais deste projeto).
 // Os dados (volumes, receitas, regras) ficam no topo; o tocador, embaixo.
 import { KINDS, clamp, lerp, hash, toCell } from './core.js';
+import { isBuilding } from './data/buildings.js';
+import { ITEMS } from './data/items.js';
 
 // ---------------------------------------------------------------- DADOS
 
@@ -10,6 +12,7 @@ const MAX_VOZES = 24;
 const BUS = {
   musica: { vol: 0.26, max: 8 },
   ambiente: { vol: 0.34, max: 4 },
+  perto: { vol: 0.34, max: 3 }, // ambiente ao lado do ouvido: não passa pelo filtro de dentro de casa (só na história)
   passos: { vol: 0.42, max: 4 },
   efeitos: { vol: 0.5, max: 8 },
   vozes: { vol: 0.34, max: 3 },
@@ -17,7 +20,7 @@ const BUS = {
 };
 
 /** Volumes das Opções: cada grupo junta barramentos. No valor PADRAO tudo soa como sempre soou. */
-const GRUPOS = { musica: ['musica'], efeitos: ['passos', 'efeitos', 'vozes', 'interface'], ambiente: ['ambiente'] };
+const GRUPOS = { musica: ['musica'], efeitos: ['passos', 'efeitos', 'vozes', 'interface'], ambiente: ['ambiente', 'perto'] };
 const PADRAO = 0.8;
 
 // Camadas de uma receita. t = atraso, a = ataque, d = queda (s), v = volume, f -> to = Hz.
@@ -27,6 +30,14 @@ const semi = (base, s) => base * 2 ** (s / 12);
 /** Melodia: semitons a partir de `base`, um a cada `passo` s (null = pausa). */
 const melodia = (base, notas, passo, d, v, x = {}) =>
   notas.flatMap((s, i) => (s === null ? [] : [tom(semi(base, s), 0, d, v, { t: i * passo, ...x })]));
+
+/** Sino macio de barquinho: poucas parciais, sem ataque metálico. */
+const sino = (f, t, v, d = 1.3) => [tom(f, 0, d, v, { a: 0.012, t }), tom(f * 2.01, 0, d * 0.55, v * 0.3, { a: 0.01, t }), tom(f * 2.76, 0, d * 0.22, v * 0.13, { t })];
+/** Palmas: estalinhos de mão (cada um diferente) que crescem e somem; `ate` = segundos. */
+const palmas = (t0, ate, n, v) => Array.from({ length: n }, (_, i) => {
+  const k = (i + hash(i, 2, 5) * 0.9) / n, f = 850 + hash(i, 4, 9) * 750;
+  return ruido('bandpass', f, f * 0.75, 0.045, v * (0.35 + 0.65 * Math.sin(Math.PI * (0.15 + 0.8 * k))) * (0.7 + 0.3 * hash(i, 6, 1)), { a: 0.004, q: 1.3, t: t0 + k * ate });
+});
 
 /**
  * Catálogo. bus = barramento; gap = intervalo mínimo (s) entre repetições;
@@ -154,6 +165,71 @@ const SONS = {
       ...melodia(110, [0, null, 7, null, 5, null, 7, null, 0], 0.44, 0.34, 0.15),
     ],
   },
+
+  // ---- Ilha do Recomeço (só a história usa). Repetem muito: curtos, graves e com o tom sorteado.
+  machado: { bus: 'efeitos', gap: 0.12, varia: 0.07, c: [tom(235, 140, 0.09, 0.4), tom(520, 390, 0.05, 0.17, { o: 'triangle' }), ruido('bandpass', 1500, 800, 0.04, 0.55), ruido('bandpass', 2700, 2000, 0.15, 0.13, { a: 0.03, t: 0.07 })] },
+  toco: { bus: 'efeitos', gap: 0.12, varia: 0.06, c: [tom(185, 105, 0.1, 0.44), tom(390, 290, 0.045, 0.14, { o: 'triangle' }), ruido('lowpass', 1000, 450, 0.05, 0.6)] },
+  toco_sai: { bus: 'efeitos', gap: 0.2, varia: 0.05, c: [tom(130, 330, 0.12, 0.38), ruido('lowpass', 900, 380, 0.16, 0.75, { a: 0.02 }), ruido('bandpass', 2000, 1300, 0.08, 0.18, { t: 0.12 }), tom(523, 0, 0.16, 0.1, { t: 0.14 })] },
+  // "Crec... tum": rangidos que apressam, a copa passa pelo ar, cai fofo aos 0,85 s e as folhas assentam.
+  arvore_cai: {
+    bus: 'efeitos', gap: 0.4, varia: 0.05,
+    c: [
+      ...[0.1, 0.24, 0.35, 0.44, 0.51].map((t, i) => tom(250 + i * 22, 185 + i * 14, 0.06, 0.17, { o: 'triangle', t })),
+      tom(120, 175, 0.4, 0.1, { o: 'sawtooth', lp: 480, q: 2, a: 0.12, t: 0.1 }),
+      ruido('bandpass', 800, 2300, 0.2, 0.4, { a: 0.38, t: 0.34, q: 0.6 }),
+      tom(150, 72, 0.24, 0.4, { t: 0.85 }), tom(255, 150, 0.12, 0.2, { t: 0.85 }), ruido('lowpass', 620, 220, 0.2, 0.68, { t: 0.85 }),
+      ruido('bandpass', 2700, 1900, 0.18, 0.34, { a: 0.02, t: 0.88 }), ruido('bandpass', 2400, 1800, 0.16, 0.2, { a: 0.03, t: 1.08 }), ruido('bandpass', 2800, 2000, 0.22, 0.13, { a: 0.04, t: 1.26 }),
+    ],
+  },
+  picareta: { bus: 'efeitos', gap: 0.12, varia: 0.05, c: [tom(290, 170, 0.07, 0.34, { o: 'triangle' }), ruido('bandpass', 1900, 1000, 0.04, 0.55), tom(1175, 0, 0.24, 0.1), tom(1760, 0, 0.13, 0.035), tom(820, 640, 0.035, 0.07, { o: 'triangle', t: 0.12 })] },
+  pedra_quebra: {
+    bus: 'efeitos', gap: 0.3, varia: 0.05,
+    c: [...[0, 0.09, 0.2, 0.33].flatMap((t, i) => [tom(260 - i * 18, 140, 0.08, 0.34 - i * 0.06, { o: 'triangle', t }), ruido('lowpass', 1300 - i * 150, 500, 0.07, 0.7 - i * 0.12, { t })]), tom(880, 0, 0.3, 0.1, { t: 0.36 }), tom(1319, 0, 0.36, 0.07, { t: 0.43 })],
+  },
+  cata_madeira: { bus: 'efeitos', gap: 0.08, varia: 0.06, c: [tom(400, 310, 0.045, 0.26, { o: 'triangle' }), tom(500, 400, 0.05, 0.22, { o: 'triangle', t: 0.07 }), ruido('lowpass', 1200, 600, 0.03, 0.4), tom(659, 0, 0.15, 0.13, { t: 0.09 })] },
+  cata_pedra: { bus: 'efeitos', gap: 0.08, varia: 0.06, c: [tom(640, 480, 0.035, 0.24, { o: 'triangle' }), tom(560, 430, 0.04, 0.18, { o: 'triangle', t: 0.055 }), ruido('bandpass', 1700, 1100, 0.03, 0.45), tom(587, 0, 0.15, 0.14, { t: 0.09 })] },
+  cata_vidro: { bus: 'efeitos', gap: 0.08, varia: 0.04, c: [tom(1047, 0, 0.12, 0.13), tom(1397, 0, 0.2, 0.09, { t: 0.05 }), tom(698, 0, 0.2, 0.11, { t: 0.09 })] },
+  cata_fibra: { bus: 'efeitos', gap: 0.08, varia: 0.06, c: [ruido('bandpass', 1900, 1300, 0.1, 0.36, { a: 0.025 }), tom(330, 440, 0.06, 0.12), tom(622, 0, 0.15, 0.13, { t: 0.09 })] },
+  arbusto: { bus: 'efeitos', gap: 0.2, varia: 0.08, c: [[0, 1900], [0.1, 1600], [0.19, 2100], [0.3, 1700]].map(([t, f], i) => ruido('bandpass', f, f * 0.75, 0.09 + i * 0.02, 0.42 - i * 0.05, { a: 0.025, t, q: 0.7 })) },
+
+  // Bancada, terreno e obra. As notas são as do chamado da música (sol, dó, ré, mi).
+  fazer: { bus: 'efeitos', gap: 0.3, varia: 0.03, c: [...[0, 0.15, 0.28].flatMap((t, i) => [tom(330 + i * 25, 215, 0.06, 0.34, { t }), ruido('lowpass', 1500, 700, 0.03, 0.55, { t })]), tom(1047, 0, 0.16, 0.12, { t: 0.44 }), tom(1568, 0, 0.4, 0.08, { t: 0.52 }), tom(784, 0, 0.4, 0.08, { t: 0.52 })] },
+  ferramenta_nova: { bus: 'efeitos', gap: 0.5, varia: 0, abaixa: 1.4, c: [ruido('bandpass', 700, 1800, 0.12, 0.22, { a: 0.05 }), ...melodia(392, [0, 5, 7, 9], 0.1, 0.26, 0.15, { o: 'triangle', t0: 0.06 }), tom(784, 0, 0.8, 0.09, { t: 0.46 }), tom(1047, 0, 0.8, 0.07, { t: 0.46 })] },
+  terreno: { bus: 'efeitos', gap: 0.3, varia: 0.04, c: [...[0, 0.17].flatMap((t, i) => [tom(210 + i * 20, 100, 0.1, 0.44, { t }), ruido('lowpass', 900, 380, 0.07, 0.7, { t })]), ruido('bandpass', 800, 1500, 0.12, 0.3, { a: 0.07, t: 0.31 }), tom(392, 0, 0.14, 0.12, { t: 0.46 }), tom(523, 0, 0.32, 0.13, { t: 0.55 })] },
+  recolhe: { bus: 'efeitos', gap: 0.3, varia: 0.04, c: [tom(160, 330, 0.09, 0.32), ruido('lowpass', 800, 450, 0.08, 0.5), tom(190, 380, 0.09, 0.28, { t: 0.13 }), ruido('bandpass', 1500, 800, 0.13, 0.3, { a: 0.05, t: 0.22 })] },
+  entrega: { bus: 'efeitos', gap: 0.15, varia: 0, c: [...[0, 0.09, 0.2].flatMap((t, i) => [tom(250 + i * 30, 165, 0.07, 0.34, { t }), ruido('lowpass', 1100, 500, 0.035, 0.5, { t })]), tom(523, 0, 0.14, 0.12, { t: 0.26 }), tom(784, 0, 0.32, 0.12, { t: 0.34 })] },
+  festa: {
+    bus: 'efeitos', gap: 2, varia: 0, abaixa: 3,
+    c: [
+      ...melodia(392, [0, 5, 7, 9, null, 7, 9, 12], 0.13, 0.32, 0.15, { o: 'triangle' }), tom(1047, 0, 1.1, 0.07, { t: 0.92 }), tom(659, 0, 1.1, 0.08, { t: 0.92 }),
+      ...melodia(130.8, [0, null, 7, null, 12], 0.23, 0.34, 0.15),
+      ...palmas(0.35, 2.4, 30, 0.62),
+      ruido('bandpass', 2300, 1700, 0.7, 0.1, { a: 0.4, t: 0.7 }), // confete de folhas
+    ],
+  },
+
+  // Água, horta e barquinho.
+  encher: { bus: 'efeitos', gap: 0.5, varia: 0.04, c: [ruido('bandpass', 650, 1400, 0.62, 0.42, { a: 0.1 }), ...[0, 1, 2, 3, 4, 5].map((i) => tom(270 + i * 55, 430 + i * 75, 0.07, 0.19, { a: 0.012, t: 0.06 + i * 0.105 })), tom(784, 0, 0.25, 0.09, { t: 0.74 })] },
+  colher: { bus: 'efeitos', gap: 0.1, varia: 0.06, c: [ruido('bandpass', 1900, 1300, 0.07, 0.3, { a: 0.02 }), tom(170, 600, 0.09, 0.42, { t: 0.06 }), ruido('lowpass', 800, 450, 0.06, 0.45, { t: 0.06 }), tom(784, 0, 0.18, 0.1, { t: 0.17 })] },
+  sino: { bus: 'efeitos', gap: 2, varia: 0, abaixa: 1.6, c: [...sino(659.25, 0, 0.16), ...sino(523.25, 0.55, 0.16, 1.6)] },
+  chegada: {
+    bus: 'efeitos', gap: 2, varia: 0, abaixa: 2,
+    c: [
+      ruido('bandpass', 550, 1200, 0.45, 0.42, { a: 0.2 }), tom(200, 125, 0.11, 0.38, { t: 0.4 }), ruido('lowpass', 700, 350, 0.06, 0.6, { t: 0.4 }), tom(175, 115, 0.1, 0.2, { t: 0.62 }),
+      ...sino(659.25, 0.6, 0.12), ...melodia(392, [0, 5, 9], 0.13, 0.4, 0.12, { o: 'triangle', t0: 0.95 }),
+    ],
+  },
+
+  // Missões: papelzinho que desce; ao terminar, o chamado inteiro.
+  missao_nova: { bus: 'efeitos', gap: 0.5, varia: 0, abaixa: 1, c: [ruido('bandpass', 1500, 2300, 0.13, 0.24, { a: 0.05 }), tom(392, 0, 0.2, 0.15, { o: 'triangle', t: 0.12 }), tom(587.3, 0, 0.5, 0.15, { o: 'triangle', t: 0.25 }), tom(784, 0, 0.5, 0.05, { t: 0.25 })] },
+  missao_feita: { bus: 'efeitos', gap: 0.5, varia: 0, abaixa: 1.8, c: [...melodia(392, [0, 5, 7, 9, 12], 0.12, 0.34, 0.15, { o: 'triangle' }), tom(784, 0, 0.9, 0.08, { t: 0.5 }), tom(523.25, 0, 0.9, 0.1, { t: 0.5 }), tom(261.6, 0, 0.8, 0.12, { t: 0.5 })] },
+  cadeado: { bus: 'efeitos', gap: 0.35, varia: 0.05, c: [0, 0.11].flatMap((t, i) => [tom(560 - i * 60, 430, 0.05, 0.28, { o: 'triangle', t }), tom(985, 0, 0.05, 0.05, { t }), ruido('bandpass', 1500, 900, 0.035, 0.5, { t })]) },
+  cadeado_abre: { bus: 'efeitos', gap: 0.6, varia: 0, abaixa: 1.6, c: [...[0, 0.1, 0.2].map((t, i) => tom(480 + i * 60, 400, 0.03, 0.2, { o: 'triangle', t })), tom(330, 520, 0.07, 0.34, { t: 0.34 }), ruido('bandpass', 1500, 900, 0.045, 0.6, { t: 0.34 }), ...melodia(523.25, [0, 4, 7], 0.1, 0.42, 0.13, { o: 'triangle', t0: 0.5 })] },
+
+  // Prefeitura em ruínas (pinga no balde) e abertura.
+  goteira: { bus: 'perto', gap: 0.3, varia: 0.16, c: [tom(430, 820, 0.05, 0.3), tom(640, 560, 0.16, 0.07, { t: 0.02 }), tom(430, 780, 0.05, 0.07, { t: 0.19 })] },
+  ondas: { bus: 'perto', gap: 6, varia: 0, abaixa: 6, c: [ruido('lowpass', 260, 620, 2.4, 1, { a: 1.5, q: 0.5 }), ruido('bandpass', 700, 1500, 2.2, 0.32, { a: 1.9, q: 0.5 }), ruido('lowpass', 260, 700, 2.8, 0.9, { a: 1.5, t: 3.2, q: 0.5 })] },
+  olhos: { bus: 'efeitos', gap: 4, varia: 0, c: [tom(196, 0, 2.2, 0.12, { a: 0.7 }), tom(392, 0, 2, 0.09, { a: 0.9, t: 0.1 }), tom(587.3, 0, 1.9, 0.06, { a: 0.9, t: 0.5 }), tom(784, 0, 1.8, 0.04, { a: 0.8, t: 0.9 }), ruido('bandpass', 700, 1500, 0.9, 0.16, { a: 0.6 })] },
 };
 /** Nome novo que usa um som que já existe. */
 const APELIDO = { ed_poe: 'place_furniture' };
@@ -162,18 +238,29 @@ const BEBIDAS = /^(suco$|med_)/;
 
 /** Evita som duplo: o da esquerda não toca se um da lista tocou há menos de JANELA s. */
 const JANELA = 0.15;
+/** Da história: quem já conta que entrou algo na mochila. */
+const GANHOU = ['festa', 'missao_feita', 'ferramenta_nova', 'fazer', 'colher', 'terreno', 'recolhe', 'missao_nova'];
 const CALADO_POR = {
-  pickup: ['goal', 'coin', 'sleep', 'plant', 'prize', 'catch', 'bag_open'], // a bolsinha já faz o som de guardar
-  coin: ['goal', 'prize'],
+  pickup: ['goal', 'coin', 'sleep', 'plant', 'prize', 'catch', 'bag_open', ...GANHOU], // a bolsinha já faz o som de guardar
+  coin: ['goal', 'prize', 'festa', 'missao_feita'],
   catch: ['goal'],
   ui_select: ['ui_open', 'ui_close', 'coin', 'tv', 'radio', 'error'],
   ui_open: ['talk'],
   talk: ['ui_open'],
+  entrega: ['festa'], sino: ['chegada'],
+  cata_madeira: GANHOU, cata_pedra: GANHOU, cata_vidro: GANHOU, cata_fibra: GANHOU,
+  goal: ['festa', 'missao_feita'],
   step_grama: ['land'], step_areia: ['land'], step_caminho: ['land'], step_madeira: ['land'], step_neve: ['land'],
 };
 /** Ordem de saída quando vários eventos chegam juntos (os mais importantes primeiro). */
-const ORDEM = ['prize', 'goal', 'sleep', 'gift', 'catch', 'coin', 'plant', 'shake', 'muda', 'land'];
+const ORDEM = ['festa', 'fazer', 'ferramenta_nova', 'cadeado_abre', 'chegada', 'missao_feita', 'missao_nova', 'machado', 'toco', 'picareta', 'arvore_cai', 'toco_sai', 'pedra_quebra', 'arbusto', 'colher', 'terreno', 'recolhe', 'prize', 'goal', 'sleep', 'gift', 'catch', 'coin', 'plant', 'shake', 'muda', 'land'];
 const MUDINHA = /^(muda|seed)_/; // itens que caem ao sacudir uma planta
+
+/** Musiquinhas da história em fila, uma por vez: quanto cada uma ocupa (s). */
+const FILA = { festa: 2.5, fazer: 0.6, ferramenta_nova: 1, cadeado_abre: 1.1, chegada: 1.6, missao_feita: 1.3, missao_nova: 0.8 };
+const ESPERA_MAX = 6; // s; depois disso já não faz sentido tocar
+const CATA = { tronco: 'madeira', galho: 'madeira', tabua: 'madeira', pedra: 'pedra', tijolo: 'pedra', ferro: 'pedra', prego: 'pedra', vidro: 'vidro' }; // o resto é macio (fibra)
+const QUEDA = 0.95; // s: o que a árvore dá soa depois do "tum"
 
 /** Paisagem sonora. Intervalos em segundos. */
 const AMBIENTE = {
@@ -184,6 +271,8 @@ const AMBIENTE = {
   passaro: [2.5, 8], grilo: [0.9, 2.6],
   chuva: { corpo: 0.42, brilho: 0.15, mar: 0.75, casa: 1.8, pingo: [0.18, 0.7] }, // mar = quanto sobra dele; casa = reforço no telhado (o filtro de dentro já abafa)
   neve: { vento: 0.26, mar: 0.5 }, inverno: { mar: 0.75 }, // no inverno tudo fica mais quieto
+  ruina: { corte: 1500, vol: 0.55, goteira: [1.7, 4.2], chovendo: [0.7, 1.7] }, // prefeitura sem telhado: ouve-se mais de fora
+  sono: { corte: 420, abre: 2.4, musica: 3.5 }, // abertura: tudo abafado até os olhos abrirem (sozinhos, após `abre` s); a música entra `musica` s depois
 };
 
 /** Música: acordes em semitons a partir do dó (quase só pentatônica). */
@@ -194,6 +283,13 @@ const MUSICA = {
   noite: { passo: 0.6, chance: 0.32, tom: 0.75, vol: 0.18 },
   compasso: 8, frase: 8, // passos por compasso; compassos por frase
   pausa: [7, 15], // silêncio entre frases
+  // Ilha do Recomeço: quanto menos cidade, mais vazia. Acordes abertos, passo lento e, no começo da frase, um chamado que sobe.
+  vazio: {
+    acordes: [[0, 7, 14, 16], [-5, 2, 7, 14], [-3, 4, 7, 12], [-7, 0, 7, 9]],
+    passo: 1.35, chance: 0.5, cama: 0.7, pausa: 1.4,
+    chamado: [-5, 0, 2, 4], chamadoVol: [0.1, 0.2],
+    prefeitura: 0.3, cheia: 9, // a música volta 30% com a prefeitura e por inteiro com 9 construções prontas
+  },
 };
 
 /** Murmúrio: "forma da boca" (Hz) por vogal. */
@@ -217,12 +313,28 @@ export function createAudio(ctx) {
   let ligado = false, abriuEm = 0, relogio = null;
   let fila = null;
   let tAmb = 0, proxPassaro = 2, proxGrilo = 1, proxPingo = 0;
+  let proxGota = 1, livreEm = 0; // livreEm = quando acaba a última musiquinha da fila
+  let sono = 0, dormiu = false; // sono > 0: abertura de olhos fechados, até esse instante
+  let viva = 1; // 0 = ilha vazia, 1 = como na vila
   let proxNota = 1.5, passoMus = 0, notaAtual = 0, ultimaVoz = -1;
 
   const oculta = () => typeof document !== 'undefined' && document.hidden;
   const mudo = () => !!ctx.state?.muted;
   const pronto = () => !!ac && ligado && !mudo()
     && (ac.state === 'running' || performance.now() - abriuEm < 400);
+
+  const historia = () => !!ctx.historia?.ativa;
+  const naRuina = () => historia() && ctx.mode === 'dentro' && ctx.interior?.id === 'townhall' && !ctx.historia.pronta?.('townhall');
+
+  /** Quanto da cidade já está de pé, de 0 a 1. Na vila é sempre 1. */
+  function cidade() {
+    if (!historia()) return 1;
+    if (!ctx.historia.pronta?.('townhall')) return 0;
+    let n = 0;
+    for (const o of ctx.world?.objects ?? []) if (!o.obra && isBuilding(o.type)) n++;
+    const V = MUSICA.vazio;
+    return lerp(V.prefeitura, 1, clamp((n - 1) / (V.cheia - 1), 0, 1));
+  }
 
   function noite() {
     const n = ctx.sky?.night;
@@ -256,6 +368,7 @@ export function createAudio(ctx) {
     ganhoAmb = no('Gain', { gain: 1 }, comp);
     filtroAmb = no('BiquadFilter', { type: 'lowpass', frequency: AMBIENTE.fora.corte, Q: 0 }, ganhoAmb);
     bus.ambiente.connect(filtroAmb);
+    bus.perto.connect(comp);
 
     // Música com um eco macio.
     duck = no('Gain', { gain: 1 }, comp);
@@ -388,10 +501,12 @@ export function createAudio(ctx) {
     const v = vol * (0.88 + Math.random() * 0.24);
     if (!tocar(s.c, s.bus, { vol: v, pitch: pitch * sortearTom(nome, s.varia), wait })) return;
     ultimo[nome] = agora;
+    if (nome === 'ondas') { sono = agora + AMBIENTE.sono.abre; dormiu = true; tAmb = 0; }
+    if (nome === 'olhos') { sono = 0; dormiu = true; tAmb = 0; proxNota = Math.max(proxNota, agora + AMBIENTE.sono.musica); }
     if (s.abaixa) {
       duck.gain.cancelScheduledValues(agora);
       duck.gain.setTargetAtTime(0.2, agora, 0.12);
-      duck.gain.setTargetAtTime(1, agora + s.abaixa, 0.7);
+      duck.gain.setTargetAtTime(1, agora + wait + s.abaixa, 0.7);
     }
   }
 
@@ -473,11 +588,14 @@ export function createAudio(ctx) {
     // No deserto não há estação nem chuva.
     const A = AMBIENTE, estacao = deserto ? 1 : ctx.tempo?.estacao ?? 0, cai = deserto ? 0 : clamp(ctx.tempo?.cai ?? 0, 0, 1);
     const inverno = estacao === 3, chuva = inverno ? 0 : cai, neve = inverno ? cai : 0;
+    const ruina = naRuina();
+    if (sono && agora >= sono) play('olhos'); // ninguém chamou: abrem sozinhos
     tAmb -= dt;
     if (tAmb <= 0) {
       tAmb = 0.4;
-      const a = dentro ? AMBIENTE.dentro : AMBIENTE.fora;
-      deslizar('corte', filtroAmb.frequency, a.corte, 0.25);
+      const a = ruina ? A.ruina : dentro ? AMBIENTE.dentro : AMBIENTE.fora;
+      const abrindo = historia() && !sono && agora - (ultimo.olhos ?? -99) < 4;
+      deslizar('corte', filtroAmb.frequency, sono ? A.sono.corte : a.corte, abrindo ? 0.9 : 0.25);
       deslizar('amb', ganhoAmb.gain, a.vol, 0.3);
       deslizar('vento', ganhoVento.gain, deserto ? lerp(A.vento.dia, A.vento.noite, n) : neve * A.neve.vento, 0.6);
       deslizar('chuva', ganhoChuva.gain, chuva * (dentro ? A.chuva.casa : 1), 0.5);
@@ -494,6 +612,10 @@ export function createAudio(ctx) {
       proxGrilo = agora + entre(AMBIENTE.grilo);
       if (!dentro && estacao < 2 && Math.random() < n - chuva * 2) grilo(); // só na primavera e no verão
     }
+    if (ruina && agora >= proxGota) {
+      proxGota = agora + entre(chuva > 0.15 ? A.ruina.chovendo : A.ruina.goteira);
+      play('goteira', { vol: 0.7 + Math.random() * 0.3 });
+    }
     if (chuva > 0.15 && agora >= proxPingo) {
       proxPingo = agora + entre(A.chuva.pingo);
       pingo(dentro, chuva);
@@ -503,13 +625,16 @@ export function createAudio(ctx) {
   // ---- música
   function atualizarMusica(n) {
     const agora = ac.currentTime;
-    if (agora < proxNota - 0.08) return;
+    if (agora < proxNota - 0.08 || sono) return;
     const wait = Math.max(0, proxNota - agora);
     const M = MUSICA;
     const estilo = n > 0.5 ? M.noite : M.dia;
     const pos = passoMus % M.compasso;
     const compasso = Math.floor(passoMus / M.compasso);
-    const acorde = M.acordes[Math.floor(compasso / 2) % M.acordes.length];
+    if (pos === 0) viva = cidade();
+    const V = M.vazio, vazio = 1 - viva; // 0 na vila: nada muda
+    const acordes = vazio > 0.5 ? V.acordes : M.acordes;
+    const acorde = acordes[Math.floor(compasso / 2) % acordes.length];
     const base = M.base * estilo.tom;
 
     if (pos === 0 && compasso % 2 === 0) {
@@ -517,9 +642,14 @@ export function createAudio(ctx) {
       tocar([
         tom(semi(base / 2, acorde[0]), 0, 3.6, 0.2, { a: 0.9 }),
         tom(semi(base / 2, acorde[2]), 0, 3.2, 0.1, { a: 1.1 }),
-      ], 'musica', { wait });
+      ], 'musica', { wait, vol: lerp(1, V.cama, vazio) });
     }
-    if (pos === 0 || Math.random() < estilo.chance * (pos % 2 ? 0.6 : 1)) {
+    const chama = vazio > 0.1 && compasso % 4 === 0 && pos < V.chamado.length;
+    if (chama) {
+      // O chamado: as mesmas notas de "missão feita" e da festa, que um dia enchem a ilha.
+      const f = semi(base, V.chamado[pos]), v = lerp(...V.chamadoVol, vazio);
+      tocar([tom(f, 0, pos === 3 ? 2.6 : 1.4, v, { o: 'triangle', a: 0.03 }), tom(f * 2, 0, 0.8, v * 0.2, { a: 0.03 })], 'musica', { wait });
+    } else if (pos === 0 || Math.random() < estilo.chance * (pos % 2 ? 0.6 : 1) * lerp(1, V.chance, vazio)) {
       notaAtual = (notaAtual + 1 + Math.floor(Math.random() * 2)) % acorde.length;
       const f = semi(base, acorde[notaAtual] + (n <= 0.5 && Math.random() < 0.2 ? 12 : 0));
       const v = estilo.vol * (0.7 + Math.random() * 0.3);
@@ -531,10 +661,10 @@ export function createAudio(ctx) {
 
     passoMus++;
     // Se o jogo engasgou, recomeça do agora em vez de despejar notas atrasadas.
-    proxNota = Math.max(proxNota, agora - 0.1) + estilo.passo;
+    proxNota = Math.max(proxNota, agora - 0.1) + estilo.passo * lerp(1, V.passo, vazio);
     if (passoMus >= M.compasso * M.frase) {
       passoMus = 0;
-      proxNota += entre(M.pausa);
+      proxNota += entre(M.pausa) * lerp(1, V.pausa, vazio);
     }
   }
 
@@ -556,13 +686,31 @@ export function createAudio(ctx) {
       else { f.delete('muda'); f.set('pickup', {}); } // comprada ou guardada: um item como outro
     }
     if (f.has('shake') && f.has('pickup')) f.get('pickup').wait = 0.3; // folhas, depois o item
+    if (historia()) arrumar(f);
     for (const nome of ORDEM) {
       if (f.has(nome)) {
+        if (FILA[nome] && !emFila(nome, f.get(nome))) { f.delete(nome); continue; }
         play(nome, f.get(nome));
         f.delete(nome);
       }
     }
     for (const [nome, opts] of f) play(nome, opts);
+  }
+
+  /** História: o que caiu soa depois da queda (ou das folhas); de vários materiais juntos saem dois sons, um atrás do outro. */
+  function arrumar(f) {
+    const depois = f.has('arvore_cai') ? QUEDA : f.has('pedra_quebra') ? 0.5 : f.has('shake') || f.has('arbusto') ? 0.3 : f.has('toco_sai') ? 0.22 : 0;
+    const itens = [...f.keys()].filter((k) => k.startsWith('cata_') || (depois && k === 'pickup'));
+    itens.forEach((k, i) => { if (i > 1) f.delete(k); else f.set(k, { ...f.get(k), wait: depois + i * 0.11 }); });
+  }
+  /** Marca a vez de uma musiquinha: ela espera a anterior acabar. false = esperaria demais. */
+  function emFila(nome, opts) {
+    if (!pronto()) return false;
+    const agora = ac.currentTime, wait = Math.max(opts.wait ?? 0, livreEm - agora);
+    if (wait > ESPERA_MAX) return false;
+    opts.wait = wait;
+    livreEm = agora + wait + FILA[nome];
+    return true;
   }
 
   const ev = ctx.events;
@@ -575,6 +723,13 @@ export function createAudio(ctx) {
   ev.on('land', () => pedir('land'));
   ev.on('terrain', ({ op, cx, cz }) => {
     if (ctx.editor?.ativo) return; // o modo edição toca os próprios sons
+    if (op === 'land' || op === 'beach') { // pá da história: encher o mar
+      pedir('build', { vol: 0.8 });
+      const w = ctx.world;
+      if (w?.h && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => w.h(cx + x, cz + z) === 0)) pedir('splash', { vol: 0.4, wait: 0.03 });
+      return;
+    }
+    if (op === 'bridge') { pedir('ed_ponte'); return; }
     if (op === 'till' || op === 'untill') { pedir('hoe', op === 'till' ? {} : { vol: 0.8, pitch: 0.9 }); return; }
     const h = ctx.world?.h?.(cx, cz);
     if (op === 'raise') {
@@ -587,8 +742,11 @@ export function createAudio(ctx) {
   });
   ev.on('water', () => pedir('water'));
   ev.on('plant', () => pedir('plant'));
-  ev.on('shake', () => pedir('shake'));
-  ev.on('item', ({ id } = {}) => pedir(MUDINHA.test(id) ? 'muda' : 'pickup', {}));
+  ev.on('shake', ({ obj } = {}) => pedir(historia() && /^bush/.test(obj?.type) ? 'arbusto' : 'shake'));
+  ev.on('item', ({ id } = {}) => {
+    if (historia() && ITEMS[id]?.tipo === 'material') pedir(`cata_${CATA[id] ?? 'fibra'}`, {});
+    else pedir(MUDINHA.test(id) ? 'muda' : 'pickup', {});
+  });
   ev.on('coins', () => pedir('coin'));
   ev.on('sell', () => pedir('coin'));
   ev.on('buy', () => pedir('coin'));
@@ -603,6 +761,36 @@ export function createAudio(ctx) {
   ev.on('prize', () => pedir('prize'));
   // Peixe: fishing.js já tocou `catch` ao mostrar; aqui só o bicho pego na rede.
   ev.on('catch', ({ id }) => { if (String(id).startsWith('bicho_')) pedir('catch', { pitch: 1.12 }); });
+
+  // Ilha do Recomeço (contrato 1.0, seção 5). Na vila estes eventos não existem.
+  ev.on('golpe', ({ obj, falta, material } = {}) => {
+    const pitch = 1 + 0.03 * clamp(Number(falta) || 0, 0, 4); // desce um pouquinho a cada batida: está quase
+    if (material === 'pedra') pedir('picareta', { pitch });
+    else pedir(obj?.corte !== undefined ? 'toco' : 'machado', { pitch });
+  });
+  ev.on('corte', ({ obj, resto } = {}) => {
+    if (obj?.type === 'rock') pedir('pedra_quebra', resto ? { vol: 0.7, pitch: 1.15 } : {});
+    else pedir(resto ? 'toco_sai' : 'arvore_cai');
+  });
+  ev.on('fazer', () => pedir('fazer'));
+  ev.on('ferramenta', () => pedir('ferramenta_nova'));
+  ev.on('obra', ({ obj, fase } = {}) => {
+    if (fase === 'terreno') pedir('terreno');
+    else if (fase === 'recolhida') pedir('recolhe');
+    else if (fase === 'pronta') pedir('festa');
+    else if (fase === 'material') pedir('entrega', { pitch: 0.94 + 0.25 * clamp(ctx.obra?.progresso?.(obj) || 0, 0, 1) }); // sobe conforme a obra enche
+  });
+  ev.on('historia', ({ id, fase } = {}) => {
+    if (sono || (id === 'acordar' && fase === 'aberta')) return; // acordar não tem fanfarra
+    if (fase === 'feita') pedir('missao_feita');
+    else if (fase === 'aberta') pedir('missao_nova'); // 'conta' fica em silêncio: o material já fez o som dele
+  });
+  ev.on('encheu', () => pedir('encher'));
+  ev.on('colheita', () => pedir('colher'));
+  ev.on('barco', () => pedir('sino'));
+  ev.on('chegada', () => pedir('chegada'));
+  ev.on('abriu', ({ chave } = {}) => { if (chave === 'placa') pedir('cadeado_abre'); });
+  ev.on('acordou', () => { if (sono) play('olhos'); }); // pulou a abertura
 
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', sincronizar);
 
@@ -646,6 +834,7 @@ export function createAudio(ctx) {
       }
       if (!ligado || ac.state !== 'running') return;
       const n = noite();
+      if (!dormiu && historia() && ctx.save && ctx.abertura?.deve) { dormiu = true; play('ondas'); } // a abertura começou
       atualizarAmbiente(dt, n);
       atualizarMusica(n);
     },

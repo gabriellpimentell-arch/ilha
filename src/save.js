@@ -5,7 +5,10 @@ import { N, KINDS, cellX, cellZ, idx, inMap, isGrass, toCell } from './core.js';
 import { ITEMS, START } from './data/items.js';
 import { doorOf, isBuilding, lotOf, stripOf } from './data/buildings.js';
 import { MAP, MUDOU_V5, OFFSET_V2, OLD_OFFSET, OLD_ROWS, PLACA, V2_AGORA, V2_ROWS, V3_OBJECTS, V4_OBJECTS, V4_SAIU, V5_OBJECTS } from './data/map.js';
+import { MAPA_HISTORIA } from './data/mapa-historia.js';
+import { START_HISTORIA } from './data/historia.js';
 import { MELHORIAS } from './data/vila.js';
+import { FERRAMENTAS, novaHistoria, validHistoria } from './historia.js';
 import { seedOf } from './systems.js';
 import { novoTempo, validTempo } from './tempo.js';
 import { LETTERS, WILD, createWorld, validWorld } from './world.js';
@@ -13,8 +16,26 @@ import { DEFAULT_LOOK, validLook } from './outfit.js';
 
 export const SAVE_VERSION = 3; // mude junto com o formato do state
 const KEY = `ilha-prototipo-v${SAVE_VERSION}`, KEY_V2 = 'ilha-prototipo-v2', KEY_V1 = 'ilha-prototipo-v1';
+/** As duas ilhas do jogador (contrato 1.0): cada uma com sua chave, uma nunca mexe na outra. */
+export const VAGAS = { vila: { chave: KEY, nome: 'A vila pronta' }, historia: { chave: 'ilha-historia-v1', nome: 'Ilha do Recomeço' } };
+const PONTEIRO = 'ilha-ativa';
+const isVaga = (v) => typeof v === 'string' && Object.hasOwn(VAGAS, v);
+/** Chaves da vaga, da mais nova para a mais antiga. */
+export const chavesDe = (vaga) => (vaga === 'vila' ? [KEY, KEY_V2, KEY_V1] : [VAGAS[vaga].chave]);
+export const mapaDe = (vaga) => (vaga === 'historia' ? MAPA_HISTORIA : MAP);
+/** Ilha que abre no jogo; sem escolha gravada, a vila. */
+export function vagaAtiva(store = storage()) {
+  try {
+    const v = store?.getItem(PONTEIRO);
+    return isVaga(v) ? v : 'vila';
+  } catch { return 'vila'; }
+}
+export function defineAtiva(vaga, store = storage()) {
+  if (!store || !isVaga(vaga)) return false;
+  try { store.setItem(PONTEIRO, vaga); return true; } catch { return false; }
+}
 const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod', 'hoe'];
-const SHOVEL = ['raise', 'lower', 'floor'];
+const SHOVEL = ['raise', 'lower', 'floor'], SHOVEL_HISTORIA = [...SHOVEL, 'land', 'beach'];
 const WAIT = 1000;      // salva 1 s depois da última mudança...
 const MAX_WAIT = 5000;  // ...mas nunca espera mais que isto
 
@@ -30,7 +51,14 @@ function seen(...lists) {
   return out;
 }
 
-export function newState() {
+export function newState(vaga = 'vila') {
+  const s = novoEstado();
+  if (vaga !== 'historia') return s;
+  const { minutes, coins, inv, tem } = START_HISTORIA, historia = novaHistoria();
+  for (const id of tem) historia.tem[id] = true;
+  return { ...s, minutes, coins, inv: { ...inv }, visto: seen(inv), mapa: MAPA_HISTORIA.versao, historia };
+}
+function novoEstado() {
   return {
     v: SAVE_VERSION, minutes: 480, day: 1, coins: START.coins, inv: { ...START.inv },
     tool: 'hand', shovel: 'raise', floor: 2, hold: null, friendship: {}, talkedDay: {}, goals: {}, stats: {},
@@ -52,15 +80,17 @@ function numbers(src, min, max, accept = () => true) {
 }
 
 /** Confere campo a campo; devolve um state completo ou null se não der para aproveitar. */
-export function validState(raw) {
-  if (!isObj(raw) || raw.v !== SAVE_VERSION || !validWorld(raw.world)) return null;
-  const s = newState();
+export function validState(raw, vaga = 'vila') {
+  const historia = vaga === 'historia';
+  if (!isObj(raw) || raw.v !== SAVE_VERSION || (historia && !isObj(raw.historia)) || !validWorld(raw.world, mapaDe(vaga).raiz)) return null;
+  const s = newState(vaga);
+  if (historia) s.historia = validHistoria(raw.historia);
   s.minutes = num(raw.minutes, 0, 1439.99, s.minutes);
   s.day = Math.trunc(num(raw.day, 1, 1e6, 1));
   s.coins = Math.trunc(num(raw.coins, 0, 1e9, s.coins));
   s.inv = numbers(raw.inv, 0, 9999, isItem);
-  s.tool = TOOLS.includes(raw.tool) ? raw.tool : 'hand';
-  s.shovel = SHOVEL.includes(raw.shovel) ? raw.shovel : 'raise';
+  s.tool = (historia ? FERRAMENTAS.filter((t) => s.historia.tem[t]) : TOOLS).includes(raw.tool) ? raw.tool : 'hand';
+  s.shovel = (historia ? SHOVEL_HISTORIA : SHOVEL).includes(raw.shovel) ? raw.shovel : 'raise';
   s.floor = KINDS[raw.floor] ? raw.floor : 2;
   s.hold = isItem(raw.hold) && s.inv[raw.hold] > 0 ? raw.hold : null;
   s.album = numbers(raw.album, 0, 1e6, isItem);
@@ -96,7 +126,8 @@ export function validState(raw) {
   s.world = raw.world;
   const before = copy(s);
   try {
-    complete(s);
+    if (historia) completeHistoria(s);
+    else complete(s);
   } catch (e) {
     console.warn('Não deu para completar a vila:', e); // sem o portal, mas com a ilha do jogador inteira
     Object.assign(s, before);
@@ -132,6 +163,15 @@ function around(cx, cz) {
 function nearest(w, o, cx, cz, at = -1) {
   const cell = around(cx, cz).find(([x, z]) => idx(x, z) !== at && w.canPlace(x, z));
   return cell ? w.add({ ...o, cx: cell[0], cz: cell[1] }) : null;
+}
+
+/** Na história a ilha é o que o jogador fez dela: só o que sobrou na bandeja volta, para perto da casa (ou da prefeitura). */
+function completeHistoria(s) {
+  const w = createWorld(MAPA_HISTORIA, s.world), { door } = w.house;
+  for (const { cx, cz, id, ...o } of s.bandeja) nearest(w, o, door.cx, door.cz, cellOf(s.pos));
+  s.bandeja = [];
+  s.mapa = MAPA_HISTORIA.versao;
+  s.world = w.serialize();
 }
 
 /** Põe no mundo de `s` o que o mapa ganhou depois dele, as melhorias da vila já feitas (`s.vila`) e o que sobrou na bandeja. */
@@ -300,7 +340,7 @@ export function migrateV2(raw) {
   return validState({ ...raw, v: SAVE_VERSION, mapa: MAP.versao, inv, world, pos: standing(moved, world) });
 }
 
-function storage() {
+export function storage() {
   try { return globalThis.localStorage ?? null; } catch { return null; } // pode ser bloqueado
 }
 
@@ -315,20 +355,24 @@ function read(store, key, convert) {
   }
 }
 
-export function loadState(store = storage()) {
+export function loadState(store = storage(), vaga = vagaAtiva(store)) {
+  if (vaga === 'historia') return read(store, VAGAS.historia.chave, (raw) => validState(raw, vaga));
   return read(store, KEY, validState) ?? read(store, KEY_V2, migrateV2) ?? read(store, KEY_V1, migrateV1);
 }
 
-export function clearSave(store = storage()) {
-  try { for (const key of [KEY, KEY_V2, KEY_V1]) store?.removeItem(key); } catch (e) { console.warn('Não deu para apagar o save:', e); }
+/** Apaga só esta ilha. */
+export function clearSave(store = storage(), vaga = vagaAtiva(store)) {
+  try { for (const key of chavesDe(vaga)) store?.removeItem(key); } catch (e) { console.warn('Não deu para apagar o save:', e); }
 }
 
 const CHANGES = ['terrain', 'object:add', 'object:remove', 'object:change', 'item', 'coins', 'sell', 'buy',
   'talk', 'water', 'plant', 'enter', 'exit', 'day', 'hour', 'goal', 'sleep', 'friend', 'look',
-  'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'mob', 'vila', 'object:move', 'estacao', 'clima'];
+  'catch', 'eat', 'gift', 'prize', 'buff', 'room', 'visit', 'mob', 'vila', 'object:move', 'estacao', 'clima',
+  'historia', 'ferramenta', 'fazer', 'obra', 'golpe', 'corte', 'encheu', 'colheita', 'barco', 'chegada', 'abriu', 'acordou'];
 
-/** Salvamento automático. `getPos()` devolve a posição do jogador do lado de fora. */
-export function createSave(ctx, getPos, store = storage()) {
+/** Salvamento automático. `getPos()` devolve a posição do jogador do lado de fora. A vaga é fixada aqui: trocar a ilha ativa depois não muda onde ele grava. */
+export function createSave(ctx, getPos, store = storage(), vaga = vagaAtiva(store)) {
+  const { chave } = VAGAS[vaga];
   let timer = null, firstMark = 0, off = false, warned = false;
 
   function saveNow() {
@@ -336,7 +380,7 @@ export function createSave(ctx, getPos, store = storage()) {
     timer = null;
     if (off || !store) return false;
     try {
-      store.setItem(KEY, JSON.stringify({ ...ctx.state, v: SAVE_VERSION, pos: getPos(), world: ctx.world.serialize() }));
+      store.setItem(chave, JSON.stringify({ ...ctx.state, v: SAVE_VERSION, pos: getPos(), world: ctx.world.serialize() }));
       return true;
     } catch (e) {
       console.warn('Não deu para salvar:', e);
@@ -364,8 +408,10 @@ export function createSave(ctx, getPos, store = storage()) {
     mark,
     saveNow,
     /** Para de salvar (usado quando o jogo quebra, para não gravar estado ruim). */
-    stop() { off = true; clearTimeout(timer); },
+    stop() { off = true; clearTimeout(timer); timer = null; },
+    /** Volta a salvar depois de um stop() (a troca de ilha não deu certo). */
+    retoma() { off = false; mark(); },
     /** Apaga tudo; quem chama recarrega a página. */
-    reset() { off = true; clearTimeout(timer); clearSave(store); },
+    reset() { off = true; clearTimeout(timer); clearSave(store, vaga); },
   };
 }

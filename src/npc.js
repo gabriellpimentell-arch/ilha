@@ -725,6 +725,7 @@ export function createNpcs(ctx) {
   }
 
   NPCS.forEach((data, k) => {
+    if (!ctx.historia.naIlha(data.id)) return; // história: quem não chegou não existe (falta: criar na chegada)
     const group = assets.make(assets.has(data.model) ? data.model : 'coelho');
     const rig = createRig(group);
     const n = {
