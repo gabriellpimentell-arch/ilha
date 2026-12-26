@@ -2,7 +2,7 @@
 // createCriador(ctx) → { abre(ondeAbriu) → Promise(visual), aberto, passo(dt) }. ondeAbriu: 'comeco' (ilha nova), 'guarda-roupa' ou 'opcoes'.
 // Tem câmera e desenho próprios: abre em qualquer lugar do jogo, sem mexer na cena. Teclas: setas andam pelas escolhas,
 // Page Up e Page Down trocam de aba, Q e E giram, Ctrl+Z desfaz, Esc termina.
-import { AmbientLight, CylinderGeometry, DirectionalLight, HemisphereLight, Mesh, MeshLambertMaterial, PCFSoftShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+import { AmbientLight, CylinderGeometry, DirectionalLight, HemisphereLight, Mesh, MeshLambertMaterial, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
 import { createRig } from './anim.js';
 import { createFace } from './face.js';
 import { CORES, DEFAULT_LOOK, ESPECIES, GUARDA, LOOK, MEDIDAS, PARTES, PELES, SUGESTAO, createOutfit, usaCor, usaGuarda, validLook } from './outfit.js';
@@ -101,7 +101,7 @@ export function createCriador(ctx) {
     const renderer = new WebGLRenderer({ canvas: tela, antialias: true, alpha: false });
     renderer.setClearColor(CEU);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = PCFSoftShadowMap;
+    renderer.shadowMap.type = PCFShadowMap;
     const cena = new Scene(), camera = new PerspectiveCamera(26, 1, 0.1, 30);
     cena.add(new HemisphereLight('#fff7e8', '#a9b98a', 1.7), new AmbientLight('#ffffff', 0.25));
     const sol = new DirectionalLight('#fff3dc', 2.1);
