@@ -34,7 +34,7 @@ const TOOLS = {
   pick: { actions: ['pick'], scale: 0.86, y: 0, maos: DUAS_MAOS.pick },
 };
 // Distância (m) do jogador ao meio da célula do alvo em que o golpe encosta: ao agir, ele dá um passinho até lá.
-const PARA = { axe: 0.8, pick: 0.93, water: 0.68, encher: 0.8, dig: 0.85, build: 0.85, hoe: 0.85, martelar: 0.9 }, PASSINHO = 0.32;
+const PARA = { axe: 0.82, pick: 0.95, water: 0.68, encher: 0.8, dig: 0.74, build: 0.8, hoe: 0.85, martelar: 0.9 }, PASSINHO = 0.32;
 // Regador, no espaço do jogador: [instante, quanto o bico desce (rad)]. JORRO: de quando a quando sai água.
 const TOMBA = {
   water: [[0, 0], [0.16, 0.05], [0.42, 0.92], [0.84, 0.96], [1.04, 0]],
@@ -637,8 +637,9 @@ export function createPlayer(ctx) {
         evict();
         const ox = pos.x, oz = pos.z;
         move(vx * dt, vz * dt, dt);
+        rig.passinho = Math.hypot(faltaX, faltaZ) * 14;
         if (faltaX || faltaZ) { // passinho até o golpe encostar
-          const k = 1 - Math.exp(-20 * dt);
+          const k = 1 - Math.exp(-14 * dt);
           move(faltaX * k, faltaZ * k, dt);
           faltaX *= 1 - k; faltaZ *= 1 - k;
           if (!player.busy || Math.hypot(faltaX, faltaZ) < 0.004) faltaX = faltaZ = 0;

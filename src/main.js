@@ -77,7 +77,7 @@ function showError(e) {
   if (e?.video) ctx?.save?.saveNow(); // a ilha está boa, só a imagem parou: guarda até aqui
   ctx?.save?.stop(); // não grava um estado possivelmente quebrado
   $('carregando').hidden = true;
-  $('erroTexto').textContent = e?.message || String(e);
+  $('erroTexto').textContent = e?.video || TEST ? e?.message || String(e) : 'O jogo tropeçou em alguma coisa. Tente abrir de novo.'; // o detalhe técnico fica no console
   $('erroApagar').hidden = !!e?.video; // apagar a ilha não conserta a placa de vídeo
   $('erro').hidden = false;
 }

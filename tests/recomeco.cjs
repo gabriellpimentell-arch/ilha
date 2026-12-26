@@ -417,14 +417,17 @@ function naPagina() {
         const c = __jogo, w = c.world, mar = w.mar(), o = w.building('porto'), g = [];
         const vale = (x, z) => w.h(x, z) === 1 && !!w.path(...c.player.cell(), x, z) && w.eraTerra(x, z) && w.canEdit('lower', x, z).ok, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
         const dist = (x, z) => Math.max(Math.max(o.obj.cx - x, x - o.obj.cx - 2, 0), Math.max(o.obj.cz - z, z - o.obj.cz - 2, 0));
-        for (let z = 1; z < 63; z++) for (let x = 1; x < 63; x++) if (vale(x, z) && dist(x, z) <= 3 && D.some(([a, b]) => mar[(z + b) * 64 + x + a])) { const s = [[x, z]]; for (let i = 0; i < s.length && s.length < 6; i++) for (const [a, b] of D) { const q = [s[i][0] + a, s[i][1] + b]; if (s.length < 6 && vale(...q) && !s.some((v) => v[0] === q[0] && v[1] === q[1])) s.push(q); } if (s.length === 6) g.push(s); }
+        // em linha reta, do mar para dentro: cava à frente e dá um passo para trás
+        for (let z = 1; z < 63; z++) for (let x = 1; x < 63; x++) for (const [a, b] of D) {
+          const r = Array.from({ length: 7 }, (_, i) => [x + a * i, z + b * i]);
+          if (mar[(z - b) * 64 + x - a] && r.slice(0, 6).every((q) => vale(...q)) && !w.blocked(...r[6]) && w.path(...c.player.cell(), ...r[6]) && r.slice(0, 6).some((q) => dist(...q) <= 3)) g.push({ r, a, b, d: w.path(...c.player.cell(), ...r[6]).length });
+        }
+        g.sort((p, q) => p.d - q.d);
         return g[0] ?? null;
       });
       if (!l) { erra('sem lugar para o canal'); return; }
       await js(() => { __jogo.state.shovel = 'lower'; });
-      while (l.length) { // cava primeiro o bloco que não deixa os outros sem chão ao lado
-        const i = Math.max(0, l.findIndex((c, k) => l.every((o, m) => m === k || [[0, 1], [1, 0], [0, -1], [-1, 0]].filter(([a, b]) => (o[0] + a !== c[0] || o[1] + b !== c[1]) && !l.some((q) => q !== o && q[0] === o[0] + a && q[1] === o[1] + b)).length > 1))), [c] = l.splice(i, 1);
-        if (!await junto({ type: 'canal', cx: c[0], cz: c[1] })) continue; await page.keyboard.press('Space'); await passo(1); }
+      for (let i = 0; i < 6; i++) { if (!await anda(...l.r[i + 1])) break; await js(([a, b]) => T.vira(-a, -b), [l.a, l.b]); await page.keyboard.press('Space'); await passo(1); if (i === 2) await foto('cavando'); }
       await passo(2.5); await foto('canal'); console.log('festa:', (await conversa()).join(' / ')); await passo(1.5);
       if (!await feita('porto')) { erra(`o porto não fechou: ${await missoes()} (${await avisos()})`); }
     },

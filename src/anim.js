@@ -703,6 +703,8 @@ export function createRig(group) {
   let lastSpeed = 0, accel = 0, pitch = 0, pitchV = 0, bank = 0, glance = 0;
   let landT = 9, wasAir = false, guardW = 0;
   const holdW = { L: 0, R: 0 }; // quanto cada mão está no cabo
+  const pisou = { L: null, R: null }, ergue = { L: 0, R: 0 };
+  let passaT = 0; // s do quadro
   let punhoR = 0; // mão direita fechada numa ferramenta de uma mão só
   let blinkIn = 1 + Math.random() * 3, blinkT = 9;
   let lookIn = 2, lookY = 0, lookX = 0, headY = 0, headX = 0;
@@ -798,7 +800,10 @@ export function createRig(group) {
     const f = feet[s], leg = 'leg' + s;
     P[C[leg + '.py']] -= P[C.crouch];
     const x = f.x * w + P[C['foot' + s]] - P[C[leg + '.pz']];
-    const y = hip + P[C[leg + '.py']] - lerp(sole, f.y, w);
+    const antes = pisou[s], anda = antes === null || !passaT ? 0 : Math.abs(P[C['foot' + s]] - antes) / passaT;
+    pisou[s] = P[C['foot' + s]];
+    ergue[s] = damp(ergue[s], clamp((anda + rig.passinho) * 0.035, 0, 0.02), 30, passaT); // pé que troca de lugar sai do chão
+    const y = hip + P[C[leg + '.py']] - lerp(sole, f.y, w) - ergue[s];
     const D = Math.min(Math.hypot(x, y), 2 * bone), half = Math.acos(D / (2 * bone)), a = Math.atan2(x, y);
     P[C[leg + '.rx']] -= a + half;
     P[C[leg + '.rz']] += Math.atan2(f.side * w, hip);
@@ -1054,6 +1059,7 @@ export function createRig(group) {
     still: false, // true: não fica olhando em volta (guarda-roupa)
     guard: 0, // 0..1: escudo erguido à frente
     hold: null, // fn(dt) => { L, R } ou null: pontos (espaço do tronco) que as duas mãos seguram (null = essa mão está solta); ver empunha.js
+    passinho: 0, // m/s: o corpo está sendo levado para perto do alvo (os pés se erguem um pouco)
     abre: 0, // rad: braço direito mais aberto (o que ele leva não encosta na perna)
     load: 0, // 0..1: quanto a mão direita está ocupada (balança menos ao andar)
     onStep: null, // fn(run): chamada em cada contato do pé
@@ -1114,6 +1120,7 @@ export function createRig(group) {
       punhoR = damp(punhoR, rig.load > 0 ? 1 : 0, 26, dt);
       if (!cur) P[C['armR.rz']] -= rig.abre;
       P[C['body.py']] -= P[C.crouch];
+      passaT = dt;
       solveLeg('L', stepW);
       solveLeg('R', stepW);
 

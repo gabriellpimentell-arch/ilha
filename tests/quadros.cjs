@@ -1,5 +1,5 @@
 // Gravador de quadros (agente Frames): cada ação do personagem, quadro a quadro, em 4 ângulos, com medidas.
-// Uso: node tests/quadros.cjs <pasta> [ações com vírgula | tudo | lista]   JOGO=outro.html grava outra versão; dist=0.78 muda a distância até o alvo.
+// Uso: node tests/quadros.cjs <pasta> [ações com vírgula | tudo | lista]   JOGO=outro.html grava outra versão; LOOK='{"top":"vestido"}' ou LOOK=cachorro veste antes; SUFIXO muda o nome dos arquivos; dist=0.78 muda a distância até o alvo.
 // Rode antes: node tools/build.mjs. Sai em <pasta>: <ação>_1.jpg... (colunas = quadros, linhas = ângulos), <ação>_impacto.jpg, <ação>.json e resumo.txt.
 // Medidas em cm, tiradas das malhas do quadro: mão = centro da mão até a superfície do cabo (dentro do punho fica até ~3); alvo = ferramenta (ou mão) até o alvo,
 // negativo = entrou nele; pés = sola até o chão, negativo = enterrada; desliza = quanto a sola apoiada andou desde o quadro anterior; corpo = quanto a ferramenta entrou nele.
@@ -36,6 +36,7 @@ const ACOES = {
   ganhar: { tool: 'axe', direto: 'mostra' },
   martelar: { tool: 'hand', direto: 'martelar', alvo: 'chao' },
   sentar: { tool: 'hand', obj: { type: 'bench' }, agir: true, quadros: 18 },
+  porta: { tool: 'hand', porta: true, quadros: 2 },
   dormir: { tool: 'hand', obj: { type: 'cama_folhas' }, agir: true, quadros: 27 },
   ...Object.fromEntries(TOOLS.flatMap((t) => [
     [`andar_${t}`, { tool: t, anda: 1, quadros: 18 }], [`correr_${t}`, { tool: t, anda: 2, quadros: 18 }]])),
@@ -65,15 +66,31 @@ function naPagina() {
     }
     return null;
   }
-  Q.monta = async (a, dist) => {
+  /** Vila pronta: parado na porta de casa, de frente para ela (que está aberta). Devolve o topo da cabeça e o vão, em cm. */
+  async function naPorta() {
+    const { door } = w.house, y0 = w.topY(door.cx, door.cz), topo = (o) => Math.max(...malhas(o).map((m) => { const P = pontos(m); let y = -9; for (let i = 1; i < P.length; i += 3) y = Math.max(y, P[i]); return y; }));
+    Q.at = [door.cx, door.cz]; Q.alvo = [door.cx, door.cz - 1]; Q.obj = null; Q.nome = 'hand'; Q.giroPorta = (w.house.rot ?? 0) * Math.PI / 2 + Math.PI;
+    c.state.tool = 'hand';
+    c.props.openDoor(true);
+    player.teleport(X(door.cx), X(door.cz), Q.giroPorta);
+    await window.__passo(1.2);
+    player.group.updateWorldMatrix(true, true);
+    const casa = c.assets.make('house');
+    casa.updateMatrixWorld(true);
+    return { at: Q.at, ferramenta: null, porta: { cabeca: cm(topo(rig.parts.head) - y0), vao: cm(topo(casa.userData.parts.door)) } };
+  }
+  Q.monta = async (a, dist, look) => {
+    if (look) player.setLook({ ...c.state.look, ...look });
     const h = c.state.historia;
     if (h) { h.abriu = true; h.m.acordar = 2; h.agua = a.agua ? 0 : 5; for (const t of ['shovel', 'can', 'net', 'rod', 'hoe', 'axe', 'pick']) c.historia.ganha(t); }
     c.state.minutes = 11 * 60;
     player.locked = false;
+    if (a.porta) return naPorta();
     const at = a.agua ? margem() : lugar(2, a.anda ? 8 : 3);
     if (!at) throw new Error('sem lugar para gravar');
     const [x, z] = at;
-    Q.at = at; Q.alvo = [x, z + 1];
+    Q.at = at;
+    Q.alvo = [x, z + 1];
     if (a.arada) w.edit('till', x, z + 1);
     Q.obj = a.obj ? w.add({ rot: 0, cx: x, cz: z + 1, ...a.obj, ...(a.obj.corte !== undefined ? { corte: c.state.day } : null) }) : null;
     if (a.hold) c.state.inv[a.hold] = 5;
@@ -248,7 +265,7 @@ function naPagina() {
     return renderer.domElement;
   }
   let folhas = [], maos = [], quadros = [], maior = null;
-  Q.comeca = (a) => { folhas = []; maos = []; quadros = []; maior = null; Q.giro = 0; Q.a = a; Q.zera(); };
+  Q.comeca = (a) => { folhas = []; maos = []; quadros = []; maior = null; Q.giro = a.porta ? Q.giroPorta : 0; Q.a = a; Q.zera(); };
   const tela = (l, h) => { const t = document.createElement('canvas'); t.width = l; t.height = h; const g = t.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, l, h); return [t, g]; };
   Q.quadro = async (S, COL, G, nomes) => {
     const n = quadros.length, r = await Q.mede(), j = n % COL;
@@ -282,15 +299,17 @@ const curto = (r) => [r.maoE !== undefined && `mãos E ${r.maoE} D ${r.maoD}`, r
   r.alvo !== undefined && `alvo ${r.alvo} em ${r.onde}`, r.alvoD !== undefined && `mão-alvo E ${r.alvoE} D ${r.alvoD}`, r.baixo && `baixo ${r.baixo.chao} (${r.baixo.x}, ${r.baixo.z})`,
   r.salto !== undefined && `ponta andou ${r.salto}`, `pés ${r.pes}`, r.desliza.some((d) => d > 1) && `desliza ${r.desliza}`, r.rosto].filter(Boolean).join(' | ');
 
-async function grava(browser, nome, pasta) {
-  const a = ACOES[nome], dist = +(process.env.dist ?? 1);
+async function grava(browser, acao, pasta) {
+  const a = ACOES[acao], dist = +(process.env.dist ?? 1), nome = acao + (process.env.SUFIXO ?? '');
+  let look = process.env.LOOK;
+  if (look) look = look[0] === '{' ? JSON.parse(look) : (await import(pathToFileURL(path.join(__dirname, '../src/outfit.js')))).ESPECIES[look].look;
   const page = await (await browser.newContext({ viewport: { width: 520, height: 520 } })).newPage();
   page.on('pageerror', (e) => console.error(`${nome}: ${e.message}`));
   await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
-  await page.goto(`${pathToFileURL(ARQUIVO)}?teste&ilha=historia`, { timeout: 90000 });
+  await page.goto(`${pathToFileURL(ARQUIVO)}?teste&ilha=${a.porta ? 'vila' : 'historia'}`, { timeout: 90000 });
   await page.waitForFunction(() => window.__jogo?.ui && document.getElementById('carregando').hidden, null, { timeout: 90000, polling: 200 });
   await page.evaluate(naPagina);
-  const inicio = await page.evaluate(([x, d]) => Q.monta(x, d), [a, dist]);
+  const inicio = await page.evaluate(([x, d, l]) => Q.monta(x, d, l), [a, dist, look]);
   await page.evaluate((x) => { Q.escuta(); Q.comeca(x); }, a);
   if (a.anda) {
     await page.keyboard.down('KeyS');
@@ -298,7 +317,8 @@ async function grava(browser, nome, pasta) {
     await page.evaluate(() => window.__passo(0.6));
     await page.evaluate(() => Q.zera());
   } else await page.evaluate(([S, C, G, n]) => Q.quadro(S, C, G, n), [LADO, COLUNAS, GRANDE, ANGULOS]); // q0: antes da ação
-  if (a.direto) await page.evaluate((n) => { window.__jogo.player.act(n); }, a.direto);
+  if (a.porta) console.log(nome, JSON.stringify(inicio.porta));
+  else if (a.direto) await page.evaluate((n) => { window.__jogo.player.act(n); }, a.direto);
   else if (a.agir) await page.evaluate(() => { window.__jogo.interact.act(); });
   else if (!a.anda) await page.evaluate(() => { window.__jogo.interact.useTool(); });
   const total = a.quadros ?? 45;
