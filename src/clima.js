@@ -2,7 +2,8 @@
 // Um desenho só: retângulos instanciados que o shader espalha numa caixa em volta do ponto olhado, sem conta por quadro na CPU.
 // Cada um acha o chão pelo mapa do terreno e termina nele. Fica na cena de fora: em sala e no deserto não cai nada.
 import * as THREE from 'three';
-import { N, LEVEL_H, WATER_Y } from './core.js';
+import { N, LEVEL_H, WATER_Y, cellX, cellZ } from './core.js';
+import { footprint, yawOf } from './data/buildings.js';
 import { curveUniform, focusUniform, tempoUniforms } from './material.js';
 
 const LADO = 27;  // m: lado da caixa
@@ -114,7 +115,62 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/**
+ * História: a fumacinha da chaleira do prefeito, que sai do telhado quebrado e passa das árvores; some quando a prefeitura fica pronta.
+ * Um desenho só, com todo o movimento no shader. Sem névoa: ela é o guia de quem acorda na praia.
+ */
+const TUFOS = 26, ALTURA = 11; // m
+function createFumaca(ctx) {
+  const semente = new Float32Array(TUFOS * 2);
+  for (let i = 0; i < TUFOS; i++) { semente[i * 2] = i / TUFOS; semente[i * 2 + 1] = Math.random(); }
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+  geo.setAttribute('semente', new THREE.InstancedBufferAttribute(semente, 2));
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  geo.instanceCount = TUFOS;
+  const uniforms = { uTempo: { value: 0 }, uPe: { value: new THREE.Vector3() }, uLuz: { value: new THREE.Color(1, 1, 1) }, uCurve: curveUniform, uFocus: focusUniform };
+  const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false,
+    vertexShader: `attribute vec2 semente; uniform float uTempo, uCurve, uFocus; uniform vec3 uPe; varying vec2 vUv; varying float vA; varying float vS;
+void main() {
+  vUv = position.xy * 2.0; vS = semente.y;
+  float a = fract(semente.x + uTempo / 11.0), w = uTempo * 0.5 + semente.y * 6.28;
+  vec3 p = uPe + vec3(a * a * 2.6 + 0.35 * a * sin(w + a * 5.0), a * ${ALTURA.toFixed(1)}, 0.3 * a * cos(w * 0.8 + a * 4.0));
+  float g = semente.y * 6.28 + uTempo * 0.15, tam = mix(0.35, 1.9, sqrt(a)) * (0.8 + 0.4 * semente.y);
+  vec2 q = mat2(cos(g), sin(g), -sin(g), cos(g)) * position.xy * tam;
+  vA = smoothstep(0.0, 0.05, a) * pow(1.0 - a, 0.8);
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  mv.xy += q;
+  { float d = max(0.0, -mv.z - uFocus); mv.y -= uCurve * d * d; }
+  gl_Position = projectionMatrix * mv;
+}`,
+    fragmentShader: `uniform vec3 uLuz; varying vec2 vUv; varying float vA; varying float vS;
+void main() {
+  float r = length(vUv + 0.12 * vec2(sin(vUv.y * 5.0 + vS * 9.0), cos(vUv.x * 5.0 + vS * 7.0)));
+  float a = (1.0 - smoothstep(0.35, 0.92, r)) * vA * 0.72;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(mix(vec3(0.80, 0.80, 0.84), vec3(1.0, 0.99, 0.96), 0.5 + 0.5 * vUv.y) * uLuz, a);
+  #include <colorspace_fragment>
+}`,
+  }));
+  mesh.name = 'fumaca';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 4;
+  ctx.scene.add(mesh);
+  return (dt) => {
+    const o = ctx.world.building('townhall')?.obj;
+    mesh.visible = !!o?.obra && !(ctx.cam?.emEdicao > 0.3);
+    if (!mesh.visible) return;
+    const { w, d } = footprint(o), yaw = yawOf(o), x = 1.9, z = -0.5; // o buraco do telhado, medido da frente
+    uniforms.uPe.value.set(cellX(o.cx) + (w - 1) / 2 + x * Math.cos(yaw) + z * Math.sin(yaw), ctx.world.topY(o.cx, o.cz) + 2.4, cellZ(o.cz) + (d - 1) / 2 - x * Math.sin(yaw) + z * Math.cos(yaw));
+    uniforms.uTempo.value += dt;
+    const noite = ctx.sky?.night ?? 0;
+    uniforms.uLuz.value.setRGB(1 - 0.5 * noite, 1 - 0.42 * noite, 1 - 0.2 * noite);
+  };
+}
+
 export function createClima(ctx) {
+  const fumaca = ctx.historia?.ativa ? createFumaca(ctx) : null;
   const total = VOA + CAI, semente = new Float32Array(total * 4);
   for (let i = 0; i < semente.length; i++) semente[i] = Math.random();
   const geo = new THREE.InstancedBufferGeometry();
@@ -140,6 +196,7 @@ export function createClima(ctx) {
   return {
     mesh,
     update(dt) {
+      fumaca?.(dt);
       const { tempo, camera } = ctx, [primavera, , outono] = tempoUniforms.uEstacao.value.toArray();
       const q = ctx.grass?.quality ?? 1, voa = primavera + outono > 0.02;
       // a troca entre chuva e neve espera o que cai rarear

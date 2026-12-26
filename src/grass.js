@@ -25,8 +25,12 @@ const LEVELS = { leve: { q: 0.5, perto: 0 }, medio: { q: 0.78, perto: 10 }, alto
 const CLEAR = {
   tree: 0.2, pine: 0.2, palm: 0.18, bush: 0.3, rock: 0.34, barrel: 0.32, crate: 0.4, flowerpot: 0.3,
   sellbox: 0.42, mailbox: 0.1, lamp: 0.14, sign: 0.08, shell: 0.2, parasol: 0.06,
+  // história
+  galho: 0.34, pedrinha: 0.24, vidrinho: 0.24, tronco: 0.38, entulho_a: 0.44, entulho_b: 0.44, entulho_c: 0.44, banco_quebrado: 0.42,
+  poste_torto: 0.14, vaso_quebrado: 0.42, coluna_caida: 0.44, bancada: 0.44, cama_folhas: 0.5,
 };
-const LOW = (type) => type.startsWith('flower_') || type === 'tree' || type === 'shell' || type === 'bench';
+const BAIXA = new Set(['galho', 'pedrinha', 'vidrinho', 'tronco', 'entulho_a', 'entulho_b', 'entulho_c', 'coluna_caida', 'cama_folhas']);
+const LOW = (type) => BAIXA.has(type) || type.startsWith('flower_') || type === 'tree' || type === 'shell' || type === 'bench';
 
 const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /** Ruído suave 0..1, para as manchas do gramado. */
@@ -219,7 +223,7 @@ export function createGrass(ctx) {
       if (!rule || waiting.has(cz * N + cx)) continue;
       const o = world.objectAt(cx, cz);
       if (o && isBuilding(o.type)) continue;
-      const clear = o ? CLEAR[o.type] ?? 0 : 0, y = world.topY(cx, cz);
+      const clear = !o ? 0 : o.corte !== undefined ? 0.4 : CLEAR[o.type] ?? 0, y = world.topY(cx, cz);
       const low = o && LOW(o.type) ? 0.66 : clover(cx, cz) && kind !== 6 && kind !== 4 ? 0.5 : 1;
       // vizinhos: 0 = grama igual, 1 = outro piso (rareia e invade), 2 = degrau (não passa da beira), 3 = parede (cresce no pé)
       const side = AROUND.map(([dx, dz]) => { const q = nivel(cx + dx, cz + dz); return q > h ? 3 : q < h ? 2 : isGrass(world.kind(cx + dx, cz + dz)) ? 0 : 1; });
@@ -391,7 +395,7 @@ export function createGrass(ctx) {
     touch(cx, cz);
   });
   events.on('estacao', () => { smallDirty = true; });
-  for (const e of ['object:add', 'object:remove', 'object:change']) events.on(e, ({ obj }) => touch(obj.cx, obj.cz, obj.type === 'lamp' ? 2 : 1));
+  for (const e of ['object:add', 'object:remove', 'object:change']) events.on(e, ({ obj }) => touch(obj.cx, obj.cz, obj.type === 'lamp' ? 2 : ctx.historia?.ativa && isBuilding(obj.type) ? 8 : 1)); // obra: a pegada inteira
 
   // ---------- quem pisa ----------
   const near = [];

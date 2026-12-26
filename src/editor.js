@@ -3,7 +3,8 @@
 // As regras (o que cabe onde) são de world.js: fits, settle, lift, sculpt, load. Aqui ficam o dedo, a prévia, os botões e o desfazer.
 import * as THREE from 'three';
 import { KINDS, LEVEL_H, N, WATER_Y, cellX, cellZ, clamp, hash, inMap, toCell } from './core.js';
-import { BUILDINGS, footprint, isBuilding, lotOf, stripOf, yawOf } from './data/buildings.js';
+import { BUILDINGS, cellsOf, isBuilding, pierOf, stripOf, yawOf } from './data/buildings.js';
+import { CORTE } from './data/receitas.js';
 import { isObra, obraCells } from './data/vila.js';
 import { WILD } from './world.js';
 import { icon, kindIcon } from './icons.js';
@@ -42,32 +43,49 @@ const BARRA = [
   ['ponte', 'ed_ponte', 'Ponte', 'Fazer ponte'],
   ['semPonte', 'ed_sem_ponte', 'Sem ponte', 'Tirar ponte'],
 ];
+/** Na história a plaquinha só move e gira: o chão é com a pá. */
+const SO_MOVE = new Set(['mover', 'vista']);
 const NOMES = {
   tree: 'Macieira', sapling: 'Mudinha', sprout: 'Broto', rock: 'Pedra', sellbox: 'Caixa de vendas', mailbox: 'Caixa de correio', lamp: 'Poste de luz',
   fence: 'Cerca', fence_white: 'Cerca branca', bench: 'Banco', bush: 'Arbusto', palm: 'Coqueiro', pine: 'Pinheiro', flowerpot: 'Vaso de flores',
   sign: 'Placa', parasol: 'Guarda-sol', barrel: 'Barril', crate: 'Caixote', shell: 'Concha', placa_ilha: 'Plaquinha da ilha', cocho: 'Cocho',
   feno: 'Feno', porteira: 'Porteira', vila_canteiro: 'Canteiro de cactos', vila_estatua: 'Estátua do Tatuzão', vila_varal: 'Varal de luzinhas',
   flower_red: 'Flor vermelha', flower_yellow: 'Flor amarela', flower_blue: 'Flor azul', flower_pink: 'Flor rosa', flower_white: 'Flor branca', flower_purple: 'Flor roxa',
+  galho: 'Galho', pedrinha: 'Pedrinha', vidrinho: 'Vidrinho do mar', tronco: 'Tronco', bancada: 'Bancada', cama_folhas: 'Cama de folhas',
+  entulho_a: 'Entulho', entulho_b: 'Entulho', entulho_c: 'Entulho', banco_quebrado: 'Banco quebrado', poste_torto: 'Poste torto',
+  vaso_quebrado: 'Vaso quebrado', coluna_caida: 'Coluna caída',
 };
+const RUINA = { townhall: 'townhall_ruina', fountain: 'fountain_ruina' };
 const FRUTEIRAS = { orange: 'Laranjeira', pear: 'Pereira', cherry: 'Cerejeira', peach: 'Pessegueiro', banana: 'Bananeira' };
-const nomeDe = (o) => BUILDINGS[o.type]?.nome ?? (o.type === 'tree' ? FRUTEIRAS[o.fruta] : null) ?? NOMES[o.type] ?? 'Peça';
+const nomeComum = (o) => BUILDINGS[o.type]?.nome ?? (o.corte !== undefined ? (o.type === 'rock' ? 'Pedra quebrada' : 'Toco') : null) ?? (o.type === 'tree' ? FRUTEIRAS[o.fruta] : null) ?? NOMES[o.type] ?? 'Peça';
 
 /** Modelo do objeto como props.js desenha (plantas mudam com o estágio). */
 function modeloDe(assets, o) {
+  if (o.corte !== undefined) return CORTE[o.type]?.sobra ?? o.type;
+  if (o.obra && RUINA[o.type]) return RUINA[o.type];
   if (o.type === 'tree') return ['sprout', 'sapling'][o.stage] ?? (assets.has(`tree_${o.fruta}`) ? `tree_${o.fruta}` : 'tree');
   if (o.type.startsWith('flower_') && o.stage === 0) return 'sprout';
   if (WILD.has(o.type) && (o.stage === 0 || o.stage === 1)) return ['sprout', 'sapling'][o.stage];
   return o.type;
 }
+const SOLTOS = new Set(['galho', 'pedrinha', 'vidrinho', 'tronco', 'vaso_quebrado']);
 /** Células que o objeto cobre em (cx, cz, rot). */
-const celulasDe = (o) => (isBuilding(o.type) ? lotOf(o) : isObra(o.type) ? obraCells(o) : [[o.cx, o.cz]]);
-const tamanhoDe = (o) => (isBuilding(o.type) ? footprint(o) : { w: 1, d: 1 });
+const celulasDe = (o) => (isObra(o.type) ? obraCells(o) : cellsOf(o));
+/** Tamanho em células (w x d) e quanto o canto noroeste fica de (cx, cz): só a cama de folhas virada foge de 0. */
+function tamanhoDe(o) {
+  if (isObra(o.type)) return { w: 1, d: 1, i: 0, j: 0 };
+  const c = cellsOf({ ...o, cx: 0, cz: 0, rot: o.rot ?? 0 }), xs = c.map((p) => p[0]), zs = c.map((p) => p[1]), i = Math.min(...xs), j = Math.min(...zs);
+  return { w: Math.max(...xs) - i + 1, d: Math.max(...zs) - j + 1, i, j };
+}
 const copia = (v) => JSON.parse(JSON.stringify(v));
 const plural = (n, um, muitos) => (n === 1 ? um : muitos.replace('#', n));
 
 export function createEditor(ctx) {
   const { world, state, events, assets } = ctx;
   const som = (nome, opts) => ctx.audio?.play(nome, opts);
+  const historia = !!ctx.historia?.ativa, barra = BARRA.filter(([id]) => !historia || SO_MOVE.has(id));
+  /** Terreno em obra diz o que vai ser: 'Obra: Casa do Zeca'. */
+  const nomeDe = (o) => (isBuilding(o.type) && historia ? `${o.obra ? 'Obra: ' : ''}${ctx.obra.nome(o)}` : nomeComum(o));
 
   let ativo = false;
   let ferramenta = 'mover', tamanho = 1, piso = 2;
@@ -195,6 +213,7 @@ export function createEditor(ctx) {
     const ray = mira(x, y);
     let melhor = null, perto = Infinity;
     for (const o of world.objects) {
+      if (o.type === 'horta') continue; // presa na terra arada
       const c = caixaDe(o);
       caixa.min.set(c.x - c.w / 2, c.y, c.z - c.d / 2);
       caixa.max.set(c.x + c.w / 2, c.y + c.h, c.z + c.d / 2);
@@ -206,7 +225,7 @@ export function createEditor(ctx) {
     if (!c) return null;
     for (const [i, j] of [[0, 1], [1, 0], [0, -1], [-1, 0], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
       const o = world.objectAt(c[0] + i, c[1] + j);
-      if (o) return o;
+      if (o && o.type !== 'horta') return o;
     }
     return null;
   }
@@ -268,8 +287,8 @@ export function createEditor(ctx) {
   // ---------- mover ----------
   /** Põe o objeto na mão. O original some da ilha só no desenho (props.js escuta os eventos); em world.js ele continua no lugar até confirmar. */
   function segura(obj, daBandeja = false) {
-    const { w, d } = tamanhoDe(obj);
-    let mx = obj.cx + (w - 1) / 2, mz = obj.cz + (d - 1) / 2;
+    const { w, d, i, j } = tamanhoDe(obj);
+    let mx = obj.cx + i + (w - 1) / 2, mz = obj.cz + j + (d - 1) / 2;
     if (daBandeja) {
       const c = celula(innerWidth / 2, innerHeight * 0.45) ?? [N / 2, N / 2];
       [mx, mz] = c;
@@ -294,13 +313,14 @@ export function createEditor(ctx) {
   const noLugar = () => pega && !pega.daBandeja && pega.cx === pega.obj.cx && pega.cz === pega.obj.cz && pega.rot === (pega.obj.rot ?? 0);
   /** Refaz a conta do lugar da peça na mão. */
   function preve() {
-    const { obj, rot, mx, mz } = pega, { w, d } = tamanhoDe({ ...obj, rot });
-    pega.cx = clamp(Math.floor(mx - (w - 1) / 2 + 0.5), 0, N - w);
-    pega.cz = clamp(Math.floor(mz - (d - 1) / 2 + 0.5), 0, N - d);
+    const { obj, rot, mx, mz } = pega, { w, d, i, j } = tamanhoDe({ ...obj, rot });
+    const x0 = clamp(Math.floor(mx - (w - 1) / 2 + 0.5), 0, N - w), z0 = clamp(Math.floor(mz - (d - 1) / 2 + 0.5), 0, N - d);
+    pega.cx = x0 - i;
+    pega.cz = z0 - j;
     pega.r = world.fits(obj, pega.cx, pega.cz, rot);
     const { no, cx, cz } = pega, novo = { ...obj, cx, cz, rot };
-    no.position.x = cellX(cx) + (w - 1) / 2;
-    no.position.z = cellZ(cz) + (d - 1) / 2;
+    no.position.x = cellX(x0) + (w - 1) / 2;
+    no.position.z = cellZ(z0) + (d - 1) / 2;
     // a construção aplaina o chão: fica na altura mais comum embaixo dela, como em world.js
     const conta = [0, 0, 0, 0];
     for (const [x, z] of celulasDe(novo)) conta[world.h(x, z)]++;
@@ -317,7 +337,7 @@ export function createEditor(ctx) {
     preve();
   }
   /** Plantas, pedras e conchas são iguais de todo lado: não há o que girar. */
-  const semLado = (o) => o.type === 'tree' || WILD.has(o.type) || o.type === 'rock' || o.type === 'shell' || o.type.startsWith('flower_');
+  const semLado = (o) => o.type === 'tree' || WILD.has(o.type) || o.type === 'rock' || o.type === 'shell' || o.type.startsWith('flower_') || o.type.startsWith('entulho_') || SOLTOS.has(o.type);
   function vaiPara(c, dx = 0, dz = 0) {
     if (!c || (pega.mx === c[0] + dx && pega.mz === c[1] + dz)) return;
     pega.mx = c[0] + dx;
@@ -403,6 +423,7 @@ export function createEditor(ctx) {
       const { obj, cx, cz, rot, r } = pega, novo = { ...obj, cx, cz, rot }, saem = new Set(r.saem);
       for (const [x, z] of celulasDe(novo)) marcaCelula(x, z, !r.ok ? COR.nao : saem.has(world.objectAt(x, z)) ? COR.sai : COR.sim);
       if (isBuilding(obj.type)) for (const [x, z] of stripOf(novo)) marcaCelula(x, z, !r.ok ? COR.nao : saem.has(world.objectAt(x, z)) ? COR.sai : COR.frente);
+      for (const [x, z] of pierOf(novo).slice(0, 2)) if (!world.h(x, z)) marcaCelula(x, z, r.ok ? COR.frente : COR.nao); // porto: água atrás, para o píer e o barco
       marcaObjeto(novo, r.ok ? COR.sim : COR.nao, pega.y);
       for (const o of saem) { marcaObjeto(o, COR.sai); marcaSeta(o); }
     } else if (PINCEIS[ferramenta] && cursor) {
@@ -460,7 +481,7 @@ export function createEditor(ctx) {
           <div class="ed-pisos" role="group" aria-label="Pisos">${KINDS.map((k, i) => (k.oculto ? '' : `<button type="button" data-piso="${i}" title="${k.nome}" aria-label="${k.nome}">${kindIcon(i)}</button>`)).join('')}</div>
         </div>
         <div class="ed-ferramentas" role="toolbar" aria-label="Ferramentas">
-          ${BARRA.map(([id, arte, texto, nome]) => botao(`usa:${id}`, arte, texto, nome)).join('')}
+          ${barra.map(([id, arte, texto, nome]) => botao(`usa:${id}`, arte, texto, nome)).join('')}
         </div>
       </div>
       <div class="ed-pergunta" role="dialog" aria-modal="true" hidden><div><p></p><div><button type="button" data-resposta="0"></button><button type="button" data-resposta="1" class="ed-sim"></button></div></div></div>`;
@@ -787,7 +808,7 @@ export function createEditor(ctx) {
     try { await ctx.ui.fade(fn); } finally { ctx.switching = false; }
   }
   async function entra() {
-    if (ativo || ctx.switching || ctx.mode !== 'fora') return;
+    if (ativo || ctx.switching || ctx.mode !== 'fora' || (historia && !ctx.historia.abriu('placa'))) return;
     if (!raiz) monta();
     som('ui_open');
     await comVeu(() => {
@@ -807,7 +828,7 @@ export function createEditor(ctx) {
       falta = 0.01;
     });
     state.stats.edicoes = (state.stats.edicoes ?? 0) + 1;
-    if (state.stats.edicoes === 1) await pergunta(`Aqui você arruma a ilha toda! Toque em algo para pegar e leve para onde quiser. Os pincéis mudam o chão. ${
+    if (state.stats.edicoes === 1) await pergunta(`Aqui você arruma a ilha toda! Toque em algo para pegar e leve para onde quiser. ${historia ? 'O chão é com a pá.' : 'Os pincéis mudam o chão.'} ${
       ctx.device.toque ? 'Dois dedos movem e aproximam a vista.' : 'O botão direito arrasta a vista, e a roda aproxima.'}`, 'Vamos lá!');
     recado('Toque em algo para pegar.');
   }

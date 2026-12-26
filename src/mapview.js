@@ -2,7 +2,7 @@
 // O desenho de base (mar, chão, relevo, plantas, construções, papel) é feito uma vez e só refeito quando a ilha, a estação ou o
 // tamanho muda; faixas com nome, vizinhos, bichos e o jogador vão por cima a cada draw(). As peças estão em src/mapa/.
 import { N, KINDS, cellX, cellZ, clamp, hash } from './core.js';
-import { BUILDINGS, doorOf, footprint, isBuilding } from './data/buildings.js';
+import { BUILDINGS, cellsOf, doorOf, footprint, isBuilding } from './data/buildings.js';
 import { FONTE, TAU, TINTA, aneis, bola, escura, pinceis, poli, traco } from './mapa/pincel.js';
 import { cores, degrau, distancia, ehTerra, madeiras, mar, pisos } from './mapa/chao.js';
 import { natureza, sombraDe } from './mapa/natureza.js';
@@ -15,7 +15,7 @@ const PONTOS = 3.4e6;  // teto de pontos da tela do mapa (celular de tela muito 
 const RECADO = 6000;   // ms que o balão de um toque fica aberto
 const CASAL = new Set(['fence', 'fence_white', 'porteira']);
 const ESTACAS = { placa_ilha: ['Plaquinha da ilha', 'Use para mudar a ilha do seu jeito'] };
-const SOBRE = { portal: 'Leva ao Deserto Dourado', house: 'Você mora aqui', celeiro: 'Casa dos bichos da fazendinha' };
+const SOBRE = { portal: 'Leva ao Deserto Dourado', house: 'Você mora aqui', celeiro: 'Casa dos bichos da fazendinha', porto: 'Aqui chegam os barquinhos' };
 
 export function createMapView(ctx) {
   const canvas = document.createElement('canvas');
@@ -29,6 +29,15 @@ export function createMapView(ctx) {
   for (const nome of ['terrain', 'object:add', 'object:remove', 'object:change', 'object:move', 'estacao']) ctx.events?.on(nome, () => { sujo = true; });
 
   const px = (x) => (x - v.x) * v.u, py = (z, h = 0) => (z * v.K - h - v.y) * v.u;
+
+  /** Na história: 'Obra: Casa do Zeca', e a casa pronta leva o nome do dono. Na vila, o nome de sempre. */
+  const nomeDe = (o) => (ctx.historia?.ativa ? `${o.obra ? 'Obra: ' : ''}${ctx.obra.nome(o)}` : BUILDINGS[o.type].nome);
+  const placaFechada = (o) => o.type === 'placa_ilha' && ctx.historia?.ativa && !ctx.historia.abriu('placa');
+  /** O que falta numa obra, para o balão do toque. */
+  function daObra(o) {
+    const l = ctx.obra.falta(o), tem = l.reduce((s, m) => s + m.tem, 0), pede = l.reduce((s, m) => s + m.precisa, 0);
+    return tem ? `Já tem ${tem} de ${pede} materiais` : `Pede ${pede} materiais`;
+  }
 
   // ---------------------------------------------------------------- base
   /** Enquadra a terra: usa a tela toda, com a ilha o maior possível. A inclinação do chão (K) se ajusta à forma da tela. */
@@ -72,14 +81,14 @@ export function createMapView(ctx) {
     const nat = natureza(b, est), casas = predios(b, est, K), fila = [], cercas = new Map(), ocupado = new Uint8Array(N * N);
     for (const o of w.objects) {
       if (CASAL.has(o.type)) cercas.set(o.cz * N + o.cx, o);
-      if (isBuilding(o.type)) { const f = footprint(o); for (let z = 0; z < f.d; z++) for (let x = 0; x < f.w; x++) ocupado[(o.cz + z) * N + o.cx + x] = 1; } else ocupado[o.cz * N + o.cx] = 1;
+      if (isBuilding(o.type)) { const f = footprint(o); for (let z = 0; z < f.d; z++) for (let x = 0; x < f.w; x++) ocupado[(o.cz + z) * N + o.cx + x] = 1; } else for (const [x, z] of cellsOf(o)) ocupado[z * N + x] = 1;
     }
     for (const o of w.objects) {
-      const x = o.cx + 0.5, z = o.cz + 0.74;
+      const cel = cellsOf(o), x = cel.length === 2 ? (cel[0][0] + cel[1][0] + 1) / 2 : o.cx + 0.5, z = cel.length === 2 ? (cel[0][1] + cel[1][1]) / 2 + 0.74 : o.cz + 0.74;
       if (isBuilding(o.type)) { const f = footprint(o); fila.push({ o, x: o.cx + f.w / 2, z: o.cz + f.d - 0.12, f, h: nivel(o.cx, o.cz + f.d - 1) }); continue; }
       const liga = CASAL.has(o.type) ? [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([a, d]) => cercas.has((o.cz + d) * N + o.cx + a)) : null;
       fila.push({ o, x, z, h: nivel(o.cx, o.cz), liga });
-      if (o.type !== 'pine' || (o.stage ?? 2) < 2) continue; // o bosque: cada pinheiro traz companhia, e juntos viram uma massa de copas
+      if (o.type !== 'pine' || (o.stage ?? 2) < 2 || o.corte !== undefined) continue; // o bosque: cada pinheiro traz companhia, e juntos viram uma massa de copas
       let n = 0;
       for (const [a, d] of [[1, 0], [-1, -1], [0, 1], [-1, 1], [1, 1], [0, -1]]) {
         const q = o.cx + a, r = o.cz + d, k = KINDS[w.kind(q, r)]?.id;
@@ -92,6 +101,7 @@ export function createMapView(ctx) {
     const sombras = new Path2D();
     for (const { o, x, z, f, h, mata } of fila) {
       const y = z * K - h;
+      if (f && o.obra && o.type !== 'townhall') continue; // terreno: rente ao chão
       if (f) { const a = (f.w / 2) * E, s = o.type.startsWith('stall') || o.type === 'fountain' || o.type === 'portal' ? 0.45 : 0.95, t = f.d * K; sombras.moveTo(x - a + 0.3, y + 0.1); for (const [i, j] of [[a, 0.1], [a + s, 0.42], [a + s, 0.42 - t], [a, -t]]) sombras.lineTo(x + i, y + j); sombras.closePath(); continue; }
       const r = mata ? 0.66 : sombraDe(o);
       if (r) bola(x + r * 0.42, y + 0.02, r, r * 0.42, 0.12, sombras);
@@ -103,13 +113,13 @@ export function createMapView(ctx) {
       const y = i.z * K - i.h;
       if (i.f) {
         const { o, f } = i;
-        bg.setTransform(u * E, 0, 0, u * E, px(i.x), (y - v.y) * u); casas.predio(o);
+        bg.setTransform(u * E, 0, 0, u * E, px(i.x), (y - v.y) * u); casas.predio(o, o.obra ? ctx.obra?.progresso(o) : 0);
         const d = doorOf(o), rot = o.rot ?? 0, porta = rot === 0 ? [d.cx + 0.5, y + (o.type.startsWith('stall') ? 0.3 : 0.2)] : rot === 2 ? [d.cx + 0.5, y - f.d * K * 0.2] : [i.x + (rot === 1 ? 1 : -1) * (f.w / 2 + 0.5) * E, (d.cz + 0.6) * K - i.h];
-        const pt = BUILDINGS[o.type].acao === 'loja' || BUILDINGS[o.type].acao === 'prefeitura';
-        const sobra = o.type === 'fountain' ? 0.8 : o.type === 'portal' ? 1.5 : o.type === 'townhall' ? 4.4 : o.type.startsWith('stall') ? 1 : 2.4;
-        marcos.push({ o, nome: BUILDINGS[o.type].nome, loja: pt, porta: [(porta[0] - v.x) * u, (porta[1] - v.y) * u], cx: px(i.x), caixa: [px(i.x) - (f.w * E * u) / 2, (y - v.y - f.d * K * E - sobra) * u, f.w * E * u, (f.d * K * E + sobra) * u] });
+        const pt = !o.obra && BUILDINGS[o.type].acao === 'loja' || o.type === 'townhall';
+        const sobra = o.type === 'fountain' ? 0.8 : o.type === 'portal' ? 1.5 : o.type === 'townhall' ? 4.4 : o.type.startsWith('stall') ? 1 : o.obra ? 1.2 : 2.4;
+        marcos.push({ o, nome: nomeDe(o), loja: pt, porta: [(porta[0] - v.x) * u, (porta[1] - v.y) * u], cx: px(i.x), caixa: [px(i.x) - (f.w * E * u) / 2, (y - v.y - f.d * K * E - sobra) * u, f.w * E * u, (f.d * K * E + sobra) * u] });
       } else if (i.mata) { pe(0, 0); nat.pinheiro(i.x, y, i.s, 0.72 + i.s * 0.22); }
-      else { pe(0, 0); nat.objeto(i.o, i.x, y, K, i.liga); if (ESTACAS[i.o.type]) { const q = [px(i.x) - u, (y - v.y - 1.8) * u, u * 2, u * 2]; marcos.push({ o: i.o, nome: ESTACAS[i.o.type][0], sobre: ESTACAS[i.o.type][1], porta: [q[0] + u, q[1] + u * 2], cx: q[0] + u, caixa: q, miudo: true }); } }
+      else { pe(0, 0); nat.objeto(i.o, i.x, y, K, i.liga); if (ESTACAS[i.o.type]) { const q = [px(i.x) - u, (y - v.y - 1.8) * u, u * 2, u * 2]; marcos.push({ o: i.o, nome: ESTACAS[i.o.type][0], sobre: placaFechada(i.o) ? 'Trancada por enquanto' : ESTACAS[i.o.type][1], porta: [q[0] + u, q[1] + u * 2], cx: q[0] + u, caixa: q, miudo: true }); } }
     }
     acaba(b, W, H, est);
     cena = { ...cena, marcos, b };
@@ -225,7 +235,7 @@ export function createMapView(ctx) {
     const lugares = [];
     for (const m of cena.marcos) {
       if (m.miudo) continue;
-      const d = BUILDINGS[m.o.type], c = { ...m, n: 1, peso: d.acao === 'bater' ? 3 : m.o.type === 'house' ? 0 : d.acao ? 1 : 2, x0: m.caixa[0], y0: m.caixa[1], x1: m.caixa[0] + m.caixa[2], y1: m.caixa[1] + m.caixa[3] };
+      const d = BUILDINGS[m.o.type], c = { ...m, n: 1, peso: m.o.obra && m.o.type !== 'townhall' ? 1 : d.acao === 'bater' ? 3 : m.o.type === 'house' ? 0 : d.acao ? 1 : 2, x0: m.caixa[0], y0: m.caixa[1], x1: m.caixa[0] + m.caixa[2], y1: m.caixa[1] + m.caixa[3] };
       const igual = c.peso === 3 && lugares.find((l) => l.nome === c.nome && c.x0 - l.x1 < u * 7 && l.x0 - c.x1 < u * 7 && c.y0 - l.y1 < u * 2 && l.y0 - c.y1 < u * 2 && Math.abs(c.y1 - l.y1) < u * 4);
       if (igual) { igual.n++; igual.x0 = Math.min(igual.x0, c.x0); igual.x1 = Math.max(igual.x1, c.x1); igual.y0 = Math.min(igual.y0, c.y0); igual.y1 = Math.max(igual.y1, c.y1); } else lugares.push(c);
     }
@@ -272,6 +282,11 @@ export function createMapView(ctx) {
     let c = caras.get(id);
     if (!c) { c = document.createElement('canvas'); c.width = Math.ceil(r * 3); c.height = Math.ceil(r * 3.7); const q = c.getContext('2d'), b = pinceis(q); b.linha = Math.max(0.11, (0.9 * dpr) / r); q.lineCap = q.lineJoin = 'round'; q.setTransform(r, 0, 0, r, c.width / 2, r * 2.25); rostos(b).rosto(id); caras.set(id, c); }
     return c;
+  }
+  /** '!' no cantinho do rosto: esta pessoa quer falar com você. */
+  function chama(x, y, r) {
+    g.beginPath(); g.arc(x, y, r * 0.72, 0, TAU); g.fillStyle = '#ffcf3f'; g.fill(); g.lineWidth = Math.max(1, dpr * 1.2); g.strokeStyle = '#8a5320'; g.stroke();
+    g.font = `800 ${r * 1.15}px ${FONTE}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#6b3a14'; g.fillText('!', x, y + r * 0.06);
   }
   const naPorta = (sala) => cena.marcos.find((m) => m.o === ctx.world.building?.(sala)?.obj) ?? null;
   /** Quem atende numa barraca (`posto` em data/npcs.js) e está nela aparece no balcão. */
@@ -364,11 +379,11 @@ export function createMapView(ctx) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     for (const p of plaquinhas) faixa(p);
     const gente = vizinhos(r);
-    for (const { n, x, y } of gente) { const c = cara(n.data?.model ?? n.id, r); g.drawImage(c, Math.round(x - c.width / 2), Math.round(y - r * 2.25)); }
+    for (const { n, x, y } of gente) { const c = cara(n.data?.model ?? n.id, r); g.drawImage(c, Math.round(x - c.width / 2), Math.round(y - r * 2.25)); if (n.marca) chama(x + r * 0.95, y - r * 1.35, r); }
     if (eu) { g.setTransform(r, 0, 0, r, eu.x, eu.y); b.linha = Math.max(0.09, (0.8 * dpr) / r); quem.alfinete(ctx.state?.look, eu.ang); g.setTransform(1, 0, 0, 1, 0, 0); }
     clicaveis = [
       ...gente.slice().reverse().map(({ n, x, y }) => ({ id: `n:${n.id ?? n.data?.id}`, x, q: [x - r * 1.2, y - r * 1.3, r * 2.4, r * 2.5], texto: [n.data?.nome ?? '', n.data?.ocupacao ?? ''] })),
-      ...cena.marcos.slice().reverse().map((m) => { const aqui = gente.filter((q) => q.m === m).map((q) => q.n); return { id: `o:${m.o.id}`, x: m.cx, q: m.caixa, texto: [m.nome, m.sobre ?? (aqui.length ? aqui.map((n) => n.data?.nome).join(' e ') + (aqui.length > 1 ? ' estão aqui' : ' está aqui') : SOBRE[m.o.type] ?? '')] }; }),
+      ...cena.marcos.slice().reverse().map((m) => { const aqui = gente.filter((q) => q.m === m).map((q) => q.n); return { id: `o:${m.o.id}`, x: m.cx, q: m.caixa, texto: [m.nome, m.sobre ?? (m.o.obra && !aqui.length ? daObra(m.o) : null) ?? (aqui.length ? aqui.map((n) => n.data?.nome).join(' e ') + (aqui.length > 1 ? ' estão aqui' : ' está aqui') : SOBRE[m.o.type] ?? '')] }; }),
     ];
     balao();
   }

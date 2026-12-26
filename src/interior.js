@@ -766,7 +766,7 @@ export function roomLight(ctx, scene, x, z) {
 }
 
 /** Rascunho de malha: junta polígonos planos com cor por vértice (alpha só nos véus de luz e sombra). */
-class Draft {
+export class Draft {
   constructor(size) { this.size = size; this.p = []; this.n = []; this.c = []; this.i = []; }
 
   /** Polígono convexo, pontos em ordem anti-horária vista de fora. color: cor, ou uma por ponto; k clareia ou escurece. */
@@ -801,9 +801,9 @@ class Draft {
 
 const tint = (hex) => new THREE.Color(hex);
 const mix = (a, b, k) => tint(a).lerp(tint(b), k);
-const veil = (hex, a) => Object.assign(tint(hex), { a });
+export const veil = (hex, a) => Object.assign(tint(hex), { a });
 /** Material dos véus (luz e sombra leve por cima do que já está desenhado). */
-const veilMaterial = (light) => new THREE.MeshBasicMaterial({
+export const veilMaterial = (light) => new THREE.MeshBasicMaterial({
   vertexColors: true, transparent: true, depthWrite: false, blending: light ? THREE.AdditiveBlending : THREE.NormalBlending,
 });
 const SHADE_VEIL = veilMaterial(false);
@@ -901,7 +901,7 @@ function sunRays(glass) {
 }
 
 /** Pinta uma geometria inteira de uma cor (cor por vértice) e tira o que não é usado. */
-function paint(g, hex, size) {
+export function paint(g, hex, size) {
   const c = new THREE.Color(hex);
   const n = g.attributes.position.count;
   const a = new Float32Array(n * size).fill(1);
@@ -917,6 +917,13 @@ const HOUSE_LOOK = {
   paper: { motif: 'raminho', colors: ['#ec9a86', '#8fb77c'], stripe: '#f8e3bf' }, wainscot: 'lambri',
 };
 
+/** Cada parede (norte, oeste, leste): metade do comprimento, um mapa (u ao longo, y, quanto avança para dentro da sala) e a ponta que fica à vista. */
+export const wallMaps = (X, Z) => [
+  [X, (u, y, o) => [u, y, -Z + o]],
+  [Z, (u, y, o) => [-X + o, y, -u], -1],
+  [Z, (u, y, o) => [X - o, y, u], 1],
+];
+
 /** Piso, papel de parede, lambri, rodapé, molduras e arandelas. look: ver ROOMS em data/rooms.js. */
 export function buildRoom(scene, colorSize, X, Z, look = HOUSE_LOOK) {
   const d = new Draft(colorSize), list = [];
@@ -927,12 +934,7 @@ export function buildRoom(scene, colorSize, X, Z, look = HOUSE_LOOK) {
   const T = 0.15, C = colors(look);
   box(look.wall, X * 2 + T * 2, WALL_H, T, 0, WALL_H / 2, -Z - T / 2);
   for (const s of [-1, 1]) box(look.wall, T, WALL_H, Z * 2, s * (X + T / 2), WALL_H / 2, 0);
-  // cada parede: metade do comprimento e um mapa (u ao longo, y, quanto avança para dentro da sala)
-  const walls = [
-    [X, (u, y, o) => [u, y, -Z + o]],
-    [Z, (u, y, o) => [-X + o, y, -u], -1],
-    [Z, (u, y, o) => [X - o, y, u], 1],
-  ];
+  const walls = wallMaps(X, Z);
   walls.forEach(([L, at, south], w) => {
     paperWall(d, L, at, look, C, w);
     wainscot(d, L, at, look, C, w);
@@ -950,8 +952,10 @@ export function buildRoom(scene, colorSize, X, Z, look = HOUSE_LOOK) {
     }
     d.poly(q.map(([x, z]) => [x, y + h, z]), C.skirt, 1.05);
   };
-  cap(-X - T - 0.02, X + T + 0.02, -Z - T - 0.02, -Z + 0.045);
-  for (const s of [-1, 1]) cap(Math.min(s * (X - 0.045), s * (X + T + 0.02)), Math.max(s * (X - 0.045), s * (X + T + 0.02)), -Z, Z + 0.02);
+  // look.falhas: { parede: [[de, até], ...] } trechos em que o friso caiu
+  const trechos = (a, b, falhas = []) => [...falhas, [b, b]].map(([de, ate]) => { const t = [a, de]; a = ate; return t; });
+  for (const [a, b] of trechos(-X - T - 0.02, X + T + 0.02, look.falhas?.n)) cap(a, b, -Z - T - 0.02, -Z + 0.045);
+  for (const s of [-1, 1]) for (const [a, b] of trechos(-Z, Z + 0.02, look.falhas?.[s < 0 ? 'o' : 'l'])) cap(Math.min(s * (X - 0.045), s * (X + T + 0.02)), Math.max(s * (X - 0.045), s * (X + T + 0.02)), a, b);
 
   if (look.lamps) scene.userData.lamps = sconces(scene, list, look.lamps, walls, colorSize);
   list.push(d.geometry());
@@ -1014,7 +1018,7 @@ function paperWall(d, L, at, look, C, w) {
   }
 }
 
-const petal = (d, put, cx, cy, a, len, wide, color) => {
+export const petal = (d, put, cx, cy, a, len, wide, color) => {
   const c = Math.cos(a), s = Math.sin(a), q = (x, y) => put(cx + c * x - s * y, cy + s * x + c * y);
   d.poly([q(0, 0), q(len * 0.45, -wide), q(len * 0.85, -wide * 0.7), q(len, 0), q(len * 0.85, wide * 0.7), q(len * 0.45, wide)], color);
 };
@@ -1104,8 +1108,16 @@ function plankFloor(d, X, Z, look) {
   for (let r = 0; r < rows; r++) {
     let x = -X, len = 0.9 + hash(r, 7) * 1.3;
     const z0 = -Z + depth * r, z1 = z0 + depth;
+    // look.buracos: [x, z, raio] onde o assoalho quebrou; a tábua acaba ali e recomeça do outro lado
+    const falta = (look.buracos ?? []).map(([hx, hz, hr], q) => {
+      const dz = Math.abs(z0 + depth / 2 - hz), m = hr * hr - dz * dz;
+      return m > 0 ? [hx - Math.sqrt(m) - hash(r, q, 71) * 0.14, hx + Math.sqrt(m) + hash(r, q, 72) * 0.14] : null;
+    }).filter(Boolean).sort((a, b) => a[0] - b[0]);
     for (let k = 0; x < X - 0.01; k++) {
+      const buraco = falta.find((f) => f[1] > x + 0.01);
+      if (buraco && x > buraco[0] - 0.06) { x = buraco[1]; continue; }
       if (X - x - len < 0.5) len = X - x;
+      if (buraco && x + len > buraco[0]) len = buraco[0] - x;
       const c = tint(list[Math.floor(hash(r, k, 3) * list.length)]).multiplyScalar(0.96 + hash(r, k, 11) * 0.08);
       const a = x + 0.002, b = x + len - 0.002, warm = c.clone().multiplyScalar(0.95);
       flat([[a + e, z1 - e], [b - e, z1 - e], [b - e, z0 + e], [a + e, z0 + e]], [c, warm, warm, c]);

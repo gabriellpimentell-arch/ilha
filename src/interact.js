@@ -1,10 +1,14 @@
 // Interação: Agir (E) usa o alvo mais próximo (gente, portas, objetos, móveis);
 // Usar (Espaço) usa a ferramenta ou o item na mão, na célula à frente, marcada com um contorno.
-import { Group, Mesh, MeshBasicMaterial, RingGeometry } from 'three';
-import { ARADA, cellX, cellZ, pick, toCell, WATER_Y } from './core.js';
+import { Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PlaneGeometry, RingGeometry } from 'three';
+import { ARADA, N, cellX, cellZ, clamp, pick, toCell, WATER_Y } from './core.js';
 import { curve } from './material.js';
 import { GIRAM, ITEMS } from './data/items.js';
-import { frontOf, isBuilding } from './data/buildings.js';
+import { BUILDINGS, footprint, frontOf, isBuilding, lotAhead, lotOf, stripOf } from './data/buildings.js';
+import { CATA, CORTE, LOTES } from './data/receitas.js';
+import { MISSOES } from './data/historia.js';
+import { AVISOS, ESPERA, FALAS, PENSA } from './data/falas-historia.js';
+import { NPCS } from './data/npcs.js';
 import { canShake, isCrop, plantName } from './systems.js';
 import { getDialogue } from './data/dialogues.js';
 
@@ -18,13 +22,21 @@ const SHAKE = 0.2;         // s de tremida do contorno quando não pode
 const GIFT_REACH = 1.7;    // m até o vizinho que recebe o presente (igual em ui.js)
 const NET_FRONT = 0.9, NET_R = 1.1; // centro e raio do golpe da rede
 const VISIT_R = 4;         // m: chegou à vila
-const REPEATS = ['shovel', 'can', 'hoe']; // segurar Usar repete só estas
-const ANIM = { raise: 'build', lower: 'dig', floor: 'build' };
-const SHOVEL_LABEL = { raise: 'Subir', lower: 'Abaixar', floor: 'Trocar piso' };
+const REPEATS = ['shovel', 'can', 'hoe', 'axe', 'pick']; // segurar Usar repete só estas (o Morro da pá, na história, não)
+const ANIM = { raise: 'build', lower: 'dig', floor: 'build', land: 'build', beach: 'build' };
+const SHOVEL_LABEL = { raise: 'Subir', lower: 'Abaixar', floor: 'Trocar piso', land: 'Pôr terra', beach: 'Fazer praia' };
 const UPROOT = ['bush', 'rock', 'palm', 'pine'];
 const LAST = 0.8;          // m a mais na conta do E: sacudir sem fruta e girar enfeite perdem para gente, bicho, porta e frutas
 // Enfeites que o E gira (o banco serve para sentar, a placa da ilha para editar: esses giram só pelo comando Girar).
 const TURN = { fence: 'cerca', fence_white: 'cerca', parasol: 'guarda-sol', sign: 'placa', porteira: 'porteira', cocho: 'cocho', feno: 'feno', crate: 'caixote' };
+
+// ---------- Ilha do Recomeço (contrato 1.0) ----------
+const OBRA_REACH = 0.95;   // m da borda da obra
+const CAMA = { y: 0.19, pes: 0.4 }; // deitar na cama de folhas: altura e quanto o corpo desce do meio dela para os pés
+const CATAR = {
+  galho: 'Pegar galho', pedrinha: 'Pegar pedrinha', vidrinho: 'Pegar vidrinho', tronco: 'Pegar tronco', entulho_a: 'Limpar entulho', entulho_b: 'Limpar entulho', entulho_c: 'Limpar entulho',
+};
+const PREFEITO = 'capivara';
 
 // Saudação de quem oferece algo antes da conversa.
 const HELLO = {
@@ -46,10 +58,11 @@ const COLOR_OK = '#fff6d8', COLOR_NO = '#e2503f';
 
 const isFlower = (o) => o.type.startsWith('flower_');
 const isPlant = (o) => o.type === 'tree' || isFlower(o);
-const isDecor = (o) => !!ITEMS[o.type]?.coloca;
 
 export function createInteract(ctx) {
-  const { world, state, player, ui } = ctx;
+  const { world, state, player, ui, historia, horta, oficina, obra } = ctx;
+  const nova = historia?.ativa === true;
+  const isDecor = (o) => !!(ITEMS[o.type]?.coloca || (nova && ITEMS[o.type]?.colocaHistoria));
   let target = null;       // { label, run }
   let talking = false;
   let seatFrom = null;     // lugar para onde volta ao levantar do banco
@@ -58,8 +71,13 @@ export function createInteract(ctx) {
   let rot = 0;             // lado (0..3) do enfeite que está na mão: vale para os próximos também
   let hoeing = null;       // 'till' | 'untill': o que a enxada começou a fazer. Segurar só repete a mesma coisa, senão desfaria o que acabou de arar
 
-  const outline = makeOutline(), ghost = makeGhost(ctx);
+  let solta = false;       // caiu no último golpe: é preciso soltar Usar para bater de novo (senão o toco sairia junto)
+  let rotLote = 0, loteNaMao = null; // giro do terreno que está na mão
+
+  const outline = makeOutline(), ghost = makeGhost(ctx), pegada = nova ? makePegada() : null;
   ctx.scene.add(outline, ghost.group);
+  if (pegada) ctx.scene.add(pegada.mesh);
+  const some = () => { outline.visible = false; ghost.hide(); pegada?.hide(); };
 
   const seated = () => player.rig.playing === 'sit';
   const fishing = () => !!ctx.fishing?.active;
@@ -91,11 +109,12 @@ export function createInteract(ctx) {
     if (score < best) { best = score; target = { label, run, late }; }
   }
 
-  function considerObject(o) {
+  function considerObject(o, cx, cz) {
     if (!o || isBuilding(o.type)) return;
-    const x = cellX(o.cx), z = cellZ(o.cz);
-    if (Math.abs(world.topY(o.cx, o.cz) - player.pos.y) > 0.8) return;
+    const x = cellX(cx), z = cellZ(cz);
+    if (Math.abs(world.topY(cx, cz) - player.pos.y) > 0.8) return;
     const add = (label, run, late) => consider(x, z, OBJ_REACH, label, run, late);
+    if (nova && considerNovo(o, add)) return;
     if (isFlower(o)) { if (o.stage !== 0) add('Colher', () => collect(o)); } // sacudir a flor é com as mãos livres, em Usar
     else if (canShake(o)) add(`Sacudir ${plantName(o)}`, () => shakePlant(o), o.fruit > 0 ? 0 : LAST);
     else if (o.type === 'shell') add('Pegar concha', () => collect(o));
@@ -104,6 +123,17 @@ export function createInteract(ctx) {
     else if (o.type === 'bench') add('Sentar', () => sitOn(o));
     else if (o.type === 'sellbox') add('Abrir a lojinha', () => ctx.shop.open());
     else if (o.type === 'mailbox') add('Ver objetivos', () => ui.goals());
+  }
+
+  /** O que só existe na Ilha do Recomeço. true = já tratado. */
+  function considerNovo(o, add) {
+    if (o.type === 'bancada') add('Usar a bancada', () => ui.fazer?.(o));
+    else if (o.type === 'cama_folhas') add('Dormir', () => dormeFora(o));
+    else if (o.type === 'horta') { if (horta.madura(o)) add(`Colher ${ITEMS[`semente_${o.planta}`].nasce}`, () => colhe(o)); }
+    else if (CATA[o.type]) add(CATAR[o.type] ?? 'Recolher', () => cata(o), o.type.startsWith('entulho') || world.blocked(o.cx, o.cz) ? 0 : -0.1);
+    else if (o.type === 'placa_ilha' && !historia.abriu('placa')) add('Ler a plaquinha', placaTrancada, LAST);
+    else return false;
+    return true;
   }
 
   function findTarget() {
@@ -115,7 +145,7 @@ export function createInteract(ctx) {
     for (const n of ctx.npcs.list) if (!n.sala) consider(n.pos.x, n.pos.z, NPC_REACH, `Conversar com ${n.data.nome}`, () => talkTo(n));
     for (const b of world.buildings) considerBuilding(b);
     const [cx, cz] = player.cell();
-    for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) considerObject(world.objectAt(x, z));
+    for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) considerObject(world.objectAt(x, z), x, z);
     considerFarm();
     if ((!target || target.late) && state.tool === 'rod' && waterAhead()) target = { label: 'Pescar', run: () => ctx.fishing.use() };
   }
@@ -140,6 +170,10 @@ export function createInteract(ctx) {
   }
 
   function considerBuilding({ obj, def, door }) {
+    if (nova && obj.obra) {
+      considerObra(obj);
+      if (obj.type !== 'townhall') return; // só na prefeitura em ruínas se entra
+    }
     if (!def.acao || !door) return;
     const { type } = obj, [fx, fz] = frontOf(obj);
     const x = cellX(door.cx) - fx * 0.5, z = cellZ(door.cz) - fz * 0.5; // a soleira, entre a calçada e a parede
@@ -158,6 +192,18 @@ export function createInteract(ctx) {
         ui.toast('Toc, toc! Ninguém atendeu. Deve estar passeando.');
       });
     }
+  }
+
+  /** Missão que pede esta construção (pelo terreno ou pela obra). */
+  const missaoDaObra = (o) => MISSOES.find((m) => m.metas?.some((t) => t.constroi === o.type && (!t.dono || t.dono === o.dono)));
+  /** Obra: Agir de qualquer lado, até OBRA_REACH da borda. Na prefeitura, a porta tem preferência. Antes do pedido, é só ruína. */
+  function considerObra(o) {
+    const m = missaoDaObra(o);
+    if (historia.parado || (m && !historia.aberta(m.id) && !historia.feita(m.id))) return;
+    const { w, d } = footprint(o), x0 = o.cx - N / 2, z0 = o.cz - N / 2, { x, z } = player.pos;
+    const bx = clamp(x, x0, x0 + w), bz = clamp(z, z0, z0 + d);
+    if (Math.abs(world.topY(o.cx, o.cz) - player.pos.y) > 0.8) return;
+    consider(bx, bz, OBRA_REACH, `Ver a obra: ${obra.nome(o)}`, () => { player.lookAt(bx, bz); return ui.obra?.(o); }, o.type === 'townhall' ? 0.6 : 0);
   }
 
   /** Dentro de casa não exige estar de frente: os pontos já são pequenos. */
@@ -188,6 +234,45 @@ export function createInteract(ctx) {
     });
   }
 
+  // ---------- ações da Ilha do Recomeço ----------
+  /** Uma ação com o corpo virado para o objeto; `faz` só roda se ele ainda estiver lá. */
+  function mexe(o, anim, faz) {
+    player.lookAt(cellX(o.cx), cellZ(o.cz));
+    return player.act(anim, { onHit() { if (world.find(o.id)) faz(o); } });
+  }
+  const cata = (o) => mexe(o, 'pickup', (x) => oficina.cata(x));
+  const colhe = (o) => mexe(o, 'pickup', (x) => horta.colher(x));
+
+  /** A plaquinha com cadeado: depois do porto, conta quantas construções faltam. */
+  function placaTrancada() {
+    ctx.audio.play('cadeado');
+    if (!historia.feita('porto')) { ui.toast(AVISOS.placa_trancada); return; }
+    const { n, total } = historia.placa();
+    ui.toast(AVISOS.placa_conta.replace('{n}', n).replace('{total}', total));
+  }
+
+  /** Dorme na cama de folhas, ao ar livre, e acorda onde estava. */
+  async function dormeFora(o) {
+    if (historia.parado) { ui.toast('Você acabou de acordar! Melhor falar com o prefeito.'); return; }
+    const volta = { x: player.pos.x, z: player.pos.z, rot: player.rot }, [fx, fz] = frontOf(o);
+    talking = player.locked = true;
+    try {
+      player.teleport(cellX(o.cx) + fx * (0.5 + CAMA.pes), cellZ(o.cz) + fz * (0.5 + CAMA.pes), o.rot * Math.PI / 2);
+      player.pos.y = world.topY(o.cx, o.cz) + CAMA.y;
+      player.rig.play('sleep');
+      await new Promise((ok) => setTimeout(ok, 900));
+      await ui.fade(() => {
+        ctx.systems.sleep();
+        player.teleport(volta.x, volta.z, volta.rot);
+        ctx.cam.snap();
+      });
+      ui.toast('Bom dia! Você acordou com uma folha no cabelo.');
+    } finally {
+      if (player.rig.playing === 'sleep') player.teleport(volta.x, volta.z, volta.rot);
+      player.locked = talking = false;
+    }
+  }
+
   /** Dá um quarto de volta no enfeite do chão. */
   function turn(o) {
     if (!ctx.systems.girar(o)) return false;
@@ -199,8 +284,7 @@ export function createInteract(ctx) {
   function editIsland() {
     target = null;
     ui.prompt(null);
-    outline.visible = false;
-    ghost.hide();
+    some();
     ctx.events.emit('visit', { ponto: 'placa' });
     return ctx.editor?.entra();
   }
@@ -261,6 +345,7 @@ export function createInteract(ctx) {
       ctx.cam.focus((player.pos.x + npc.pos.x) / 2, (player.pos.y + npc.pos.y) / 2 + 0.7, (player.pos.z + npc.pos.z) / 2);
 
       const who = { name: npc.data.nome, voz: npc.data.voz };
+      if (nova) { after = await conversaNova(npc, who); return; }
 
       // Lojista e prefeito perguntam antes o que você quer.
       const { loja } = npc.data;
@@ -278,23 +363,7 @@ export function createInteract(ctx) {
         }
       }
 
-      // Valores de ANTES desta conversa.
-      const last = state.talkedDay[npc.id];
-      const day = state.day; // a conversa pode atravessar a meia-noite
-      const talkedToday = last === day;
-      const talk = getDialogue(npc.id, {
-        hour: ctx.systems.hour(), night: ctx.systems.isNight(), friendship: state.friendship[npc.id] ?? 0,
-        firstEver: last === undefined, talkedToday, day: state.day, stats: state.stats,
-        goal: ui.touchGoal(ctx.progress.atual()?.goal),
-      });
-      const i = await ui.say({ ...who, lines: talk.lines, choices: talk.choices });
-      const choice = i === null ? null : talk.choices?.[i];
-      if (choice) await ui.say({ ...who, lines: choice.resposta });
-
-      state.talkedDay[npc.id] = day;
-      // Só a primeira conversa do dia conta: repetir não enche a barra de amizade.
-      if (!talkedToday) ctx.systems.addFriend(npc.id, FIRST_TALK + (choice?.amizade ?? 0));
-      ctx.events.emit('talk', { npc });
+      await papo(npc, who);
     } catch (e) {
       console.error(e);
       ui.toast('A conversa travou, mas está tudo bem.');
@@ -305,6 +374,139 @@ export function createInteract(ctx) {
       ctx.npcs.endTalk(npc);
       after?.();
     }
+  }
+
+  /** A conversa de sempre. lines: fala pronta, no lugar da sorteada. */
+  async function papo(npc, who, lines = null) {
+    // Valores de ANTES desta conversa.
+    const last = state.talkedDay[npc.id];
+    const day = state.day; // a conversa pode atravessar a meia-noite
+    const talkedToday = last === day;
+    const talk = lines ? { lines } : getDialogue(npc.id, {
+      hour: ctx.systems.hour(), night: ctx.systems.isNight(), friendship: state.friendship[npc.id] ?? 0,
+      firstEver: last === undefined, talkedToday, day: state.day, stats: state.stats,
+      goal: ui.touchGoal(ctx.progress.atual()?.goal),
+      ...(nova ? { vale } : null),
+    });
+    const i = await ui.say({ ...who, lines: talk.lines, choices: talk.choices });
+    const choice = i === null ? null : talk.choices?.[i];
+    if (choice) await ui.say({ ...who, lines: choice.resposta });
+    conversou(npc, day, choice?.amizade);
+  }
+  /** Só a primeira conversa do dia conta: repetir não enche a barra de amizade. */
+  function conversou(npc, day = state.day, mais = 0) {
+    const first = state.talkedDay[npc.id] !== day;
+    state.talkedDay[npc.id] = day;
+    if (first) ctx.systems.addFriend(npc.id, FIRST_TALK + mais);
+    ctx.events.emit('talk', { npc });
+  }
+
+  // ---------- conversa na Ilha do Recomeço ----------
+  /** O que uma fala cita já existe? Vizinho, construção, ou 'vila' (só na vila pronta). */
+  const vale = (id) => (id === 'vila' ? false : NPCS.some((n) => n.id === id) ? historia.naIlha(id) : BUILDINGS[id] ? historia.pronta(id) : true);
+  const vezes = new Map(); // conversas por vizinho nesta partida: reveza lembrete e papo
+  const adiou = new Set();   // pedidos que ouviram "Agora não" nesta partida: viram uma opção da conversa
+
+  /** O pedido de uma missão, com as duas respostas. true aceitou, false recusou, null fechou no meio (e recomeça da próxima vez). */
+  async function pede(id, who) {
+    const f = FALAS[id], choices = [{ texto: f.sim[0] }, { texto: f.outra[0] }];
+    let i = await ui.say({ ...who, lines: f.pedir, choices });
+    for (;;) {
+      if (i === null || i === undefined) return null;
+      await ui.say({ ...who, lines: [(i === 0 ? f.sim : f.outra)[1]] });
+      if (i === 0) return true;
+      if (id !== 'acordar') return false;
+      i = await ui.say({ ...who, lines: [f.pedir.at(-1)], choices }); // "como eu vim parar aqui?" responde e volta à pergunta
+    }
+  }
+  /** Abre a missão e põe na mão o que ela dá: a ferramenta, com a pose de presente, ou o terreno. Devolve o que fazer ao soltar o jogador. */
+  function abre(m) {
+    if (!historia.abrir(m.id)) return null;
+    const ferramenta = m.daFerramentas?.at(-1), lote = Object.keys(m.da ?? {}).find((id) => LOTES[id]);
+    if (ferramenta && historia.temFerramenta(ferramenta)) {
+      state.tool = ferramenta;
+      state.hold = null;
+      return () => {
+        const c = ctx.camera.position;
+        if (ctx.mode === 'fora' || !ctx.interior?.aberto) player.lookAt(player.pos.x + (c.x - player.pos.x) * 0.1, player.pos.z + (c.z - player.pos.z) * 0.1);
+        player.act('mostra');
+      };
+    }
+    if (lote && state.inv[lote] > 0) segura(lote);
+    return null;
+  }
+  function segura(id) {
+    state.tool = 'hand';
+    state.hold = id;
+    ctx.save?.mark();
+  }
+
+  /** Conversa com missão, entrega e loja. Devolve a janela que abre depois de soltar o jogador, ou null. */
+  async function conversaNova(npc, who) {
+    const { id } = npc, prefeito = id === PREFEITO;
+    let mi = historia.missaoDe(id);
+    if (mi?.m.id === 'acordar') { // o encontro na ruína; logo depois vem o machadinho
+      if (!await pede('acordar', who) || !historia.abrir('acordar')) return null;
+      mi = historia.missaoDe(id);
+    }
+    let pedido = mi?.nova && FALAS[mi.m.id] ? mi.m : null;
+    /** Faz o pedido: { feito, depois }; feito = a conversa acaba aqui. */
+    const proposta = async (m) => {
+      const sim = await pede(m.id, who);
+      if (sim === null) return { feito: true, depois: null };
+      if (!sim && m.id !== 'bancada') { adiou.add(m.id); return { feito: false }; } // o machadinho ele dá de qualquer jeito
+      const depois = abre(m);
+      conversou(npc);
+      return { feito: true, depois };
+    };
+    if (pedido && !adiou.has(pedido.id)) {
+      const r = await proposta(pedido);
+      if (r.feito) return r.depois;
+      pedido = null; // "Agora não": segue para o resto da conversa, sem insistir
+      conversou(npc);
+    }
+    const recusou = mi?.nova && !pedido;
+    if (mi?.nova) mi = null;
+
+    const n = vezes.get(id) ?? 0, lembrar = mi && FALAS[mi.m.id]?.lembrar;
+    vezes.set(id, n + 1);
+    const loja = npc.data.loja && historia.pronta(npc.data.posto) ? npc.data.loja : null, sede = prefeito && historia.pronta('townhall');
+    const opcoes = [];
+    if (pedido) opcoes.push(['Sobre o seu pedido', async () => (await proposta(pedido)).depois ?? null]);
+    if (mi && faltaLevar(mi.m)) opcoes.push(['Entregar', () => entrega(npc, who, mi.m)]);
+    if (loja) opcoes.push(['Ver a loja', () => () => ctx.shop.open(loja)]);
+    if (sede && historia.abriu('cartola')) opcoes.push(['Ver a cartola', () => () => ctx.shop.open('cartola')]);
+    if (sede && historia.abriu('colecao')) opcoes.push(['Ver coleção', () => () => ui.collection()]);
+    if (prefeito && historia.socorro()) opcoes.push(['Pedir sementes', () => { ui.toast(historia.daSocorro() ? AVISOS.sementes_hoje : AVISOS.sementes_amanha); return null; }]);
+    const semLugar = historia.fase(id) === 'espera' || (prefeito && !sede);
+    const conversa = async () => {
+      const lista = semLugar ? ESPERA[id] : null;
+      const fala = lembrar && n % 2 === 0 ? [lembrar[(n >> 1) % lembrar.length]] : lista ? lista[(state.day + n) % lista.length] : null;
+      await papo(npc, who, fala);
+      return null;
+    };
+    if (!opcoes.length) return recusou ? null : conversa();
+    if (recusou && !loja && !sede) return null;
+    opcoes.push(['Conversar', conversa]);
+    const ola = lembrar && !loja && !sede ? lembrar[n % lembrar.length] : HELLO[id] ?? 'Olá! Como posso ajudar?';
+    const i = await ui.say({ ...who, lines: [ola], choices: opcoes.map(([texto]) => ({ texto })) });
+    if (i === null || !opcoes[i]) return null;
+    const depois = await opcoes[i][1]();
+    if (opcoes[i][1] !== conversa && state.talkedDay[id] !== state.day) conversou(npc);
+    return depois;
+  }
+  /** A linha do que ainda falta levar a este vizinho ({ texto, tem, precisa }), ou null. */
+  function faltaLevar(m) {
+    const textos = m.metas.filter((t) => t.leva).map((t) => t.texto);
+    return historia.missoes().find((o) => o.id === m.id)?.metas.find((l) => textos.includes(l.texto) && l.tem < l.precisa) ?? null;
+  }
+  /** Leva para o vizinho o que ele pediu, aos poucos. */
+  async function entrega(npc, who, m) {
+    const r = historia.leva(npc.id);
+    if (r.pronta) return null; // o cartão de missão pronta já traz a fala
+    const l = faltaLevar(m);
+    await ui.say({ ...who, lines: [r.ok ? 'Oba, chegou! Já anotei aqui.' : FALAS[m.id].lembrar[0], l && `${l.texto}: ${l.tem} de ${l.precisa}.`] });
+    return null;
   }
 
   // ---------- usar itens da mochila ----------
@@ -335,7 +537,7 @@ export function createInteract(ctx) {
 
     const r = ctx.systems.useItem(id);
     if (!r.ok) return no(r.reason);
-    if (r.hold) ui.toast(`${item.nome} na mão. Escolha um lugar e toque em Usar.`);
+    if (r.hold) ui.toast(LOTES[id] ? `${item.nome}: escolha o lugar. Girar vira, Usar finca as estacas.` : `${item.nome} na mão. Escolha um lugar e toque em Usar.`);
     else if (!player.locked && !player.rig.playing) { // sentado ou dormindo, só vale o efeito
       if (item.efeito) player.act('eat');
       else if (id === 'med_adubo') player.act('plant');
@@ -386,17 +588,19 @@ export function createInteract(ctx) {
   function turnable() {
     if (ctx.mode === 'dentro' || ctx.combate?.armado || seated()) return null;
     const id = held();
-    if (id) return GIRAM.has(id) ? 'mao' : null;
+    if (id) return viraNaMao(id) ? 'mao' : null;
     const o = world.objectAt(...player.frontCell());
-    return o && GIRAM.has(o.type) ? o : null;
+    return o && (GIRAM.has(o.type) || (nova && o.type === 'bancada')) ? o : null;
   }
+  const viraNaMao = (id) => GIRAM.has(id) || (nova && (!!LOTES[id] || id === 'bancada' || id === 'cama_folhas'));
   /** Comando Girar (tecla R e botão na tela): um quarto de volta no enfeite da mão ou no que está à frente. false = nada para girar. */
   function gira() {
     if (blocked()) return false;
     const what = turnable();
     if (!what) return false;
     if (what !== 'mao') return turn(what);
-    rot = (rot + 1) % 4;
+    if (LOTES[held()]) rotLote = (rotLote + 1) % 4;
+    else rot = (rot + 1) % 4;
     ctx.audio.play('girar');
     return true;
   }
@@ -409,14 +613,16 @@ export function createInteract(ctx) {
 
     if (tool === 'shovel') {
       const op = state.shovel, kind = state.floor;
-      const { ok, reason } = world.canEdit(op, cx, cz, occupied(), kind);
-      return { cx, cz, ok, reason, anim: ANIM[op], hit: () => world.edit(op, cx, cz, occupied(), kind) };
+      const { ok, reason } = ctx.systems.canTerreno(op, cx, cz, occupied(), kind);
+      return { cx, cz, ok, reason, anim: ANIM[op], hit: () => ctx.systems.terreno(op, cx, cz, occupied(), kind), umaVez: nova && op === 'raise' };
     }
     if (tool === 'hoe') {
       const op = world.kind(cx, cz) === ARADA && world.h(cx, cz) > 0 ? 'untill' : 'till';
-      const { ok, reason } = world.canEdit(op, cx, cz, occupied());
-      return { cx, cz, ok, reason, op, anim: 'hoe', label: op === 'till' ? 'Arar a terra' : 'Desfazer a terra', hit: () => world.edit(op, cx, cz, occupied()) };
+      const { ok, reason } = ctx.systems.canTerreno(op, cx, cz, occupied());
+      return { cx, cz, ok, reason, op, anim: 'hoe', label: op === 'till' ? 'Arar a terra' : 'Desfazer a terra', hit: () => ctx.systems.terreno(op, cx, cz, occupied()) };
     }
+    if (nova && tool === 'can') return planoRegador(cx, cz);
+    if (nova && (tool === 'axe' || tool === 'pick')) return planoGolpe(tool, cx, cz);
     if (tool === 'can') {
       const o = plantAt(front) ?? plantAt(player.cell());
       const reason = !o ? 'Nenhuma planta aqui.' : o.watered ? 'Já está regada.' : '';
@@ -428,11 +634,13 @@ export function createInteract(ctx) {
     if (tool !== 'hand') return null;
     const id = held();
     if (id) {
-      const { ok, reason } = ctx.systems.canPlant(id, cx, cz), side = GIRAM.has(id) ? rot : 0;
+      if (nova && LOTES[id]) return planoLote(id, front);
+      const side = viraNaMao(id) ? rot : 0, { ok, reason } = ctx.systems.canPlant(id, cx, cz, side);
       return { cx, cz, ok, reason, anim: 'plant', ghost: ITEMS[id].coloca ? id : null, rot: side, hit: () => ctx.systems.plant(id, cx, cz, side) };
     }
     // Mão vazia: guarda enfeites; sacode flor aberta (colher é o E); arranca planta, arbusto e pedra; muda volta para a mochila.
     const o = world.objectAt(cx, cz);
+    if (nova) { const p = planoMao(o, cx, cz); if (p) return p; }
     if (!o) return null;
     if (isDecor(o)) return { cx, cz, ok: true, reason: '', anim: 'pickup', label: 'Guardar', hit() { ctx.systems.collect(o); } };
     if (isFlower(o) && canShake(o)) return { cx, cz, ok: true, reason: '', anim: 'shake', label: 'Sacudir', hit() { ctx.props.shake(o.id); ctx.systems.shake(o); } };
@@ -440,6 +648,85 @@ export function createInteract(ctx) {
       return { cx, cz, ok: true, reason: '', anim: 'pickup', label: o.stage === 1 && (o.muda || (isCrop(o) && !isPlant(o))) ? 'Guardar muda' : 'Arrancar', hit() { ctx.systems.uproot(o); } };
     }
     return null;
+  }
+
+  /** Um dos 4 lados para onde o jogador olha: [dx, dz]. */
+  function rumo() {
+    const dx = Math.sin(player.facing ?? player.rot), dz = Math.cos(player.facing ?? player.rot);
+    return Math.abs(dx) > Math.abs(dz) ? [Math.sign(dx), 0] : [0, Math.sign(dz) || 1];
+  }
+  /** Regador: rega o que tiver sede à frente (o regadorzão, 3 em fila) ou enche na água. */
+  function planoRegador(cx, cz) {
+    const bebe = (x, z) => { const o = world.objectAt(x, z); return o && (o.type === 'horta' || isCrop(o)) ? o : null; };
+    const [dx, dz] = rumo(), fila = [];
+    for (let i = 0; i < horta.alcance; i++) fila.push(bebe(cx + dx * i, cz + dz * i));
+    const aqui = fila[0] ?? bebe(...player.cell()), alvos = [...new Set([...fila, aqui])].filter((o) => o && !horta.sede(o));
+    if (alvos.length) {
+      const [o] = alvos;
+      return { cx: o.cx, cz: o.cz, ok: true, reason: '', anim: 'water', label: 'Regar', hit() { for (const a of alvos) if (horta.agua > 0) ctx.systems.water(a); } };
+    }
+    const seco = world.objectAt(cx, cz);
+    if (seco?.type === 'fountain' && seco.obra) return { cx, cz, ok: false, reason: AVISOS.chafariz_seco, anim: 'water', label: 'Encher' };
+    if (horta.temAgua(cx, cz)) {
+      const cheio = horta.agua >= horta.cabe;
+      return { cx, cz, ok: !cheio, reason: cheio ? AVISOS.regador_cheio : '', anim: 'water', label: 'Encher', hit() { horta.encher(); } };
+    }
+    return { cx: aqui?.cx ?? cx, cz: aqui?.cz ?? cz, ok: false, reason: horta.sede(aqui), anim: 'water', label: 'Regar' };
+  }
+  /** Machadinho e picareta: a árvore, o toco ou a pedra à frente. */
+  function planoGolpe(tool, cx, cz) {
+    const o = world.objectAt(cx, cz), c = oficina.corta(o), pedra = tool === 'pick';
+    const plano = { cx, cz, ok: false, anim: tool, label: pedra ? 'Quebrar' : 'Cortar' };
+    if (c?.ferramenta === tool) {
+      if (c.resto) plano.label = pedra ? 'Tirar a pedrinha' : 'Tirar o toco';
+      return { ...plano, ok: true, reason: '', hit() { const r = oficina.bate(o); if (r.caiu) caiu(c); return r; } };
+    }
+    const reason = c ? (pedra ? 'Isso é trabalho para o machadinho.' : historia.temFerramenta('pick') ? 'Isso é trabalho para a picareta.' : AVISOS.pedra_sem_picareta)
+      : o?.corte !== undefined ? AVISOS.toco_broto : o && CORTE[o.type] ? 'Ainda está crescendo.' : pedra ? 'Fique de frente para uma pedra grande.' : 'Fique de frente para uma árvore.';
+    return { ...plano, reason };
+  }
+  function caiu(c) {
+    solta = true;
+    if (!c.resto && c.ferramenta === 'axe' && state.stats.arvores === 1) ui.pensa?.(PENSA.primeira_arvore);
+  }
+  /** Terreno na mão: o lote inteiro começa na célula à frente. O porto já vem de costas para onde se olha. */
+  function planoLote(id, front) {
+    if (loteNaMao !== id) { loteNaMao = id; rotLote = 0; }
+    const { type } = LOTES[id], dir = rumo();
+    const base = type === 'porto' ? [0, 1, 2, 3].find((r) => { const [fx, fz] = frontOf({ rot: r }); return fx === -dir[0] && fz === -dir[1]; }) : 0;
+    const lado = (base + rotLote) % 4, at = lotAhead(type, front, dir, lado), gente = occupied();
+    const { ok, reason, saem } = obra.canPor(id, at, lado, gente);
+    return {
+      cx: front[0], cz: front[1], ok, reason, saem, anim: 'martelar', label: 'Fincar as estacas', lote: { type, ...at, rot: lado }, gente,
+      hit() { const r = obra.por(id, at, lado, occupied()); if (r.ok) { loteNaMao = null; ctx.save?.mark(); } return r; },
+    };
+  }
+  /** Mão vazia na Ilha do Recomeço: catar, colher, tirar o toco, recolher ponte e terreno. null = segue como na vila. */
+  function planoMao(o, cx, cz) {
+    const faz = (label, hit, anim = 'pickup') => ({ cx, cz, ok: true, reason: '', anim, label, hit });
+    if (!o) return world.isBridge(cx, cz) && !world.isPier(cx, cz) ? faz('Guardar a ponte', () => { ctx.systems.tiraPonte(cx, cz); }) : null;
+    if (CATA[o.type]) return faz(CATAR[o.type] ?? 'Recolher', () => { oficina.cata(o); });
+    if (o.type === 'horta') return faz(horta.madura(o) ? 'Colher' : 'Tirar a planta', () => { horta.arrancar(o); });
+    if (o.obra && isBuilding(o.type)) {
+      if (o.type === 'townhall' || !missaoAndou(o)) return null;
+      return obra.progresso(o) > 0 ? { ...faz('Recolher o terreno'), ok: false, reason: AVISOS.terreno_comecou } : faz('Recolher o terreno', () => recolhe(o));
+    }
+    if (o.corte !== undefined) {
+      const c = oficina.corta(o);
+      return c ? faz(o.type === 'rock' ? 'Tirar a pedrinha' : 'Arrancar o toco', () => { oficina.tira(o); }) : { ...faz('Arrancar o toco'), ok: false, reason: AVISOS.toco_broto };
+    }
+    const reason = ctx.systems.semMao(o);
+    if (!reason) return null;
+    const pensa = o.type !== 'rock' && !historia.temFerramenta('axe') ? PENSA.sem_machado : '';
+    return { ...faz(''), ok: false, reason, pensa };
+  }
+  const missaoAndou = (o) => { const m = missaoDaObra(o); return !m || historia.aberta(m.id) || historia.feita(m.id); };
+  function recolhe(o) {
+    const antes = { ...state.inv };
+    if (!obra.recolher(o)) { fail(AVISOS.terreno_comecou); return; }
+    const id = Object.keys(LOTES).find((l) => (state.inv[l] ?? 0) > (antes[l] ?? 0));
+    if (id) segura(id);
+    ui.toast(AVISOS.terreno_voltou);
   }
 
   /** Golpe da rede: pega o bichinho mais perto do centro do golpe. */
@@ -465,12 +752,14 @@ export function createInteract(ctx) {
     if (state.tool === 'net') { swingNet(); return; }
     const p = plan();
     if (!p) { ui.toast('Mãos livres! Escolha uma ferramenta ou um item da mochila.'); return; }
+    if (p.pensa) { (ui.pensa ?? ui.toast)(p.pensa); return; }
     if (!p.ok) { fail(p.reason); return; }
     start(p);
   }
 
   function start(p) {
     hoeing = p.op ?? null;
+    if (nova) player.lookAt(cellX(p.cx), cellZ(p.cz));
     player.act(p.anim, {
       onHit() {
         const r = p.hit(); // reavalia tudo no impacto: alguém pode ter entrado na célula
@@ -484,12 +773,14 @@ export function createInteract(ctx) {
     if (fishing()) return 'Puxar';
     if (ctx.combate?.armado) return 'Bater';
     if (ctx.mode === 'dentro' || seated()) return '';
-    if (state.tool === 'shovel') return SHOVEL_LABEL[state.shovel] ?? 'Usar';
-    if (state.tool === 'can') return 'Regar';
+    if (state.tool === 'shovel') return nova && state.shovel === 'raise' ? 'Fazer morro' : SHOVEL_LABEL[state.shovel] ?? 'Usar';
+    if (state.tool === 'can') return nova ? plan().label : 'Regar';
+    if (state.tool === 'axe' || state.tool === 'pick') return plan()?.label ?? '';
     if (state.tool === 'net') return 'Capturar';
     if (state.tool === 'hoe') return plan().label;
     if (state.tool === 'rod') return 'Pescar';
     const id = held();
+    if (id && LOTES[id]) return 'Fincar as estacas';
     if (id) return ITEMS[id].planta ? `Plantar ${ITEMS[id].nasce}` : `Colocar ${ITEMS[id].nome.toLowerCase()}`;
     return plan()?.label ?? '';
   }
@@ -497,7 +788,7 @@ export function createInteract(ctx) {
   /** Avisa quando o jogador chega à vila (rearma ao se afastar um pouco mais). */
   function checkVisit() {
     const p = world.points?.vila;
-    if (!p || ctx.mode !== 'fora') return;
+    if (nova || !p || ctx.mode !== 'fora') return;
     const d = Math.hypot(player.pos.x - cellX(p.cx), player.pos.z - cellZ(p.cz));
     if (!inVila && d <= VISIT_R) {
       inVila = true;
@@ -516,6 +807,7 @@ export function createInteract(ctx) {
       if (a.k === 1) { aside = null; a.done(); }
     }
     shakeT = Math.max(0, shakeT - dt);
+    if (!ctx.input.use) solta = false;
     checkVisit();
     const busy = blocked();
     if (busy) target = null;
@@ -523,21 +815,31 @@ export function createInteract(ctx) {
     ui.prompt(target?.label ?? null);
 
     const canUse = ctx.mode === 'fora' && !ui.isOpen && !talking && !ctx.switching && !seated() && !fishing() && !ctx.editor?.ativo;
-    if (!canUse) { outline.visible = false; ghost.hide(); return; }
+    if (!canUse) { some(); return; }
     if (player.busy && shakeT === 0) return; // durante o golpe o contorno fica onde está
     const p = plan();
-    outline.visible = !!p;
-    if (!p?.ghost) ghost.hide();
+    outline.visible = !!p && !p.lote;
+    if (!p?.ghost && !p?.lote) ghost.hide();
+    if (!p?.lote) pegada?.hide();
     if (!p) return;
 
     // Segurar Espaço repete, só enquanto der certo (sem encher a tela de avisos).
-    if (ctx.input.use && !busy && p.ok && REPEATS.includes(state.tool) && (!p.op || !hoeing || p.op === hoeing)) start(p);
+    if (ctx.input.use && !busy && p.ok && !solta && !p.umaVez && REPEATS.includes(state.tool) && (!p.op || !hoeing || p.op === hoeing)) start(p);
     else if (!ctx.input.use) hoeing = null;
 
     const wobble = shakeT > 0 ? Math.sin(shakeT * 70) * 0.06 : 0;
+    if (p.lote) {
+      const { type, cx, cz, rot: lado } = p.lote, { w, d } = footprint(p.lote);
+      pegada.show(world, p, wobble);
+      ghost.show(type, { x: cx - N / 2 + w / 2 + wobble, z: cz - N / 2 + d / 2 }, world.topY(clamp(cx + (w >> 1), 0, N - 1), clamp(cz + (d >> 1), 0, N - 1)), lado * Math.PI / 2, p.ok, 0.4);
+      return;
+    }
     outline.position.set(cellX(p.cx) + wobble, Math.max(world.topY(p.cx, p.cz), WATER_Y + 0.03) + 0.04, cellZ(p.cz));
     outline.material.color.set(p.ok && shakeT === 0 ? COLOR_OK : COLOR_NO);
-    if (p.ghost) ghost.show(p.ghost, outline.position, world.topY(p.cx, p.cz), p.rot * Math.PI / 2, p.ok);
+    if (!p.ghost) return;
+    const [mx, mz] = p.ghost === 'cama_folhas' ? frontOf(p).map((v) => v / 2) : [0, 0]; // 1x2: o desenho fica no meio das duas células
+    const chao = p.ghost === 'ponte' ? Math.max(0.5, world.topY(p.cx, p.cz)) : world.topY(p.cx, p.cz);
+    ghost.show(p.ghost, { x: outline.position.x + mx, z: outline.position.z + mz }, chao, p.rot * Math.PI / 2, p.ok);
   }
 
   function act() {
@@ -552,7 +854,7 @@ export function createInteract(ctx) {
     /** Girar enfeite: `gira()` devolve se girou; `podeGirar` diz se o botão deve aparecer; `rotAtual` = lado (0..3) de quem seria girado. */
     gira,
     get podeGirar() { return !talking && !!turnable(); },
-    get rotAtual() { const what = turnable(); return what && what !== 'mao' ? what.rot ?? 0 : rot; },
+    get rotAtual() { const what = turnable(); return what && what !== 'mao' ? what.rot ?? 0 : LOTES[held()] ? rotLote : rot; },
   };
 }
 
@@ -565,7 +867,7 @@ function makeGhost(ctx) {
   return {
     group,
     hide() { group.visible = false; },
-    show(type, at, y, yaw, ok) {
+    show(type, at, y, yaw, ok, opacity = 0.75) {
       if (shown !== type) {
         shown = type;
         if (!cache.has(type)) {
@@ -580,6 +882,45 @@ function makeGhost(ctx) {
       group.position.set(at.x, y, at.z);
       group.rotation.y = yaw;
       mat.color.set(ok ? '#ffffff' : COLOR_NO);
+      mat.opacity = opacity;
+    },
+  };
+}
+
+/**
+ * Pegada do terreno, bloco a bloco: verde, bom; azul, falta terra; amarelo, frente da porta; laranja, volta para a mochila;
+ * vermelho, não pode.
+ */
+const TOM = { bom: new Color('#7fd06a'), agua: new Color('#4fb4e8'), porta: new Color('#ffd95e'), volta: new Color('#ff9c45'), nao: new Color('#e2503f') };
+function makePegada() {
+  const mat = curve(new MeshBasicMaterial({ transparent: true, opacity: 0.62, depthWrite: false }));
+  const mesh = new InstancedMesh(new PlaneGeometry(0.92, 0.92).rotateX(-Math.PI / 2), mat, 48), m = new Matrix4();
+  mesh.setColorAt(0, TOM.bom); // cria as cores antes do primeiro desenho
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  mesh.visible = false;
+  return {
+    mesh,
+    hide() { mesh.visible = false; },
+    show(world, { lote, ok, saem = [], gente = [] }, treme = 0) {
+      const lot = lotOf(lote), strip = stripOf(lote);
+      const cor = ([x, z], porta) => {
+        const o = world.objectAt(x, z);
+        if (x < 1 || z < 1 || x >= N - 1 || z >= N - 1 || world.isBridge(x, z)) return TOM.nao;
+        if (world.h(x, z) === 0) return TOM.agua;
+        if (saem.includes(o)) return TOM.volta;
+        if ((o && !ok) || (!porta && gente.some((c) => c[0] === x && c[1] === z))) return TOM.nao;
+        return porta ? TOM.porta : TOM.bom;
+      };
+      const cells = [...lot.map((c) => [c, cor(c, false)]), ...strip.map((c) => [c, cor(c, true)])];
+      const culpado = ok || cells.some(([, t]) => t === TOM.nao || t === TOM.agua); // senão o problema é do lugar todo (degrau, porta de outra casa, mar)
+      cells.forEach(([[x, z], t], i) => {
+        mesh.setMatrixAt(i, m.makeTranslation(cellX(x) + treme, Math.max(world.topY(x, z), WATER_Y) + 0.05, cellZ(z)));
+        mesh.setColorAt(i, culpado ? t : TOM.nao);
+      });
+      mesh.count = cells.length;
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+      mesh.visible = true;
     },
   };
 }

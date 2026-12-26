@@ -15,6 +15,7 @@ const TIPOS = {
   cottage_a: { teto: '#5b9cd2', parede: '#fdf0d8', porta: '#e2a743', forma: 'agua', eixo: 'z', chamine: true, floreira: ['#ff8f7a', '#ffffff'] },
   cottage_b: { teto: '#f4ab44', parede: '#eaf1dc', porta: '#da6350', forma: 'agua', eixo: 'x', chamine: true, floreira: ['#ffd24d', '#ff9ec2'], agua: true },
   cottage_c: { teto: '#ab7ed6', parede: '#f6e8d6', porta: '#3f9d8d', forma: 'cogumelo', eixo: 'z', floreira: ['#c39af0', '#ffffff'] },
+  porto: { teto: '#dd9d60', parede: '#7cc3cc', porta: '#a5683d', forma: 'agua', eixo: 'z', simbolo: 'ancora' },
   celeiro: { teto: '#a07a64', parede: '#cf5947', porta: '#b5473a', forma: 'arco', eixo: 'z', celeiro: true },
 };
 
@@ -29,6 +30,7 @@ export function predios(b, est, K) {
     flor(x, y, r) { const q = new Path2D(); for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU - TAU / 4; bola(x + Math.cos(a) * r * 0.42, y + Math.sin(a) * r * 0.42, r * 0.34, r * 0.34, 0, q); } pinta(q, '#f0699a'); pinta(bola(x, y, r * 0.27), '#ffd24d'); },
     maca(x, y, r) { const q = bola(x - r * 0.22, y + r * 0.12, r * 0.44, r * 0.52); bola(x + r * 0.22, y + r * 0.12, r * 0.44, r * 0.52, 0, q); pinta(q, '#ee4a42'); pinta(bola(x - r * 0.32, y - r * 0.1, r * 0.13, r * 0.18, 0.5), '#ffb3a8'); risco([[x, y - r * 0.3], [x + r * 0.06, y - r * 0.68]], '#7a5230', r * 0.13); pinta(bola(x + r * 0.32, y - r * 0.56, r * 0.28, r * 0.14, -0.5), '#4fa64c'); },
     lanche(x, y, r) { const q = new Path2D(); q.arc(x, y - r * 0.06, r * 0.66, Math.PI, 0); q.closePath(); pinta(q, '#eda94f'); pinta(caixa(x - r * 0.74, y - r * 0.06, r * 1.48, r * 0.2, r * 0.1), '#6cc04f'); pinta(caixa(x - r * 0.64, y + r * 0.14, r * 1.28, r * 0.2, 0), '#a8553a'); pinta(caixa(x - r * 0.64, y + r * 0.34, r * 1.28, r * 0.28, r * 0.13), '#eda94f'); },
+    ancora(x, y, r) { const c = '#2f6f96'; risco([[x, y - r * 0.4], [x, y + r * 0.6]], c, r * 0.2); risco([[x - r * 0.3, y - r * 0.12], [x + r * 0.3, y - r * 0.12]], c, r * 0.18); pinta(bola(x, y - r * 0.55, r * 0.17), null, c, r * 0.15); const q = new Path2D(); q.arc(x, y + r * 0.04, r * 0.56, Math.PI * 0.08, Math.PI * 0.92); risco(q, c, r * 0.2); },
     peixe(x, y, r) { pinta(poli([x - r * 0.3, y], [x - r * 0.82, y - r * 0.44], [x - r * 0.82, y + r * 0.44]), '#f07a4a'); pinta(bola(x + r * 0.12, y, r * 0.6, r * 0.4), '#f58a4f'); pinta(bola(x + r * 0.42, y - r * 0.08, r * 0.1), TINTA); },
   };
   function placa(x, y, r, simbolo, cor) { pinta(bola(x + 0.05, y + 0.12, r), 'rgba(50,30,40,.3)'); pinta(bola(x, y, r), CREME, traco(cor), Math.max(0.13, l())); pinta(bola(x, y, r * 0.86), null, mistura(cor, '#ffffff', 0.15), r * 0.13); SIMBOLO[simbolo](x, y, r * 0.8); }
@@ -223,8 +225,43 @@ export function predios(b, est, K) {
     pinta(poli([0, m - r - 0.38], [0.3, m - r + 0.02], [0, m - r + 0.42], [-0.3, m - r + 0.02]), '#ffb84d', traco('#ffb84d'), l() * 0.8);
   }
 
-  /** Desenha a construção com a origem já no meio da beirada sul da pegada. */
-  function predio(o) {
+  // ---------------------------------------------------------------- história: ruínas, terrenos e porto
+  /** Chafariz rachado e seco. */
+  function chafarizQuebrado(P, W) {
+    const r = W / 2 - 0.05, q = r * Math.max(0.72, K), y = -P / 2, borda = traco('#b9ad98');
+    pinta(bola(0, y + 0.24, r, q), '#b8ac97', borda, l()); pinta(bola(0, y, r, q), '#e6dcc8', borda, l()); pinta(bola(0, y, r * 0.78, q * 0.76), '#b9a88c', borda, l() * 0.7);
+    pinta(bola(-r * 0.3, y + q * 0.3, r * 0.26, q * 0.16), '#8fd0dc'); // pocinha que sobrou
+    risco([[r * 0.5, y + q * 0.45], [r * 0.66, y + q * 0.62], [r * 0.62, y + q * 0.86]], borda, 0.1); risco([[-r * 0.9, y - 0.1], [-r * 0.7, y + 0.12]], borda, 0.1);
+    pinta(poli([-0.2, y + 0.1], [-0.18, y - 0.66], [0.02, y - 0.5], [0.2, y - 0.74], [0.22, y + 0.1]), '#ded3bd', borda, l() * 0.7);
+    pinta(bola(r * 0.78, y + q * 0.95, 0.52, 0.26, 0.5), '#e6dcc8', borda, l() * 0.7); const m = new Path2D(); for (const [i, j] of [[-0.8, -0.35], [0.7, -0.5], [-0.5, 0.75]]) bola(i * r, y + j * q, 0.24, 0.17, 0, m); pinta(m, neve ? NEVE : '#76c05c');
+  }
+  /** Rombo no telhado, rachaduras e tábuas: por cima da prefeitura inteira. */
+  function estragos(P, W, H, R) {
+    const x = W * 0.27, y = -H - P * 0.5 - R * 0.35, furo = poli([x - 1.05, y - 0.1], [x - 0.7, y - 0.75], [x - 0.1, y - 0.6], [x + 0.35, y - 0.95], [x + 1.15, y - 0.35], [x + 0.95, y + 0.4], [x + 0.3, y + 0.3], [x - 0.2, y + 0.7], [x - 0.75, y + 0.35]);
+    pinta(furo, '#5b4a52', '#3d3038', l()); dentro(furo, () => { for (const i of [-0.7, -0.05, 0.6]) risco([[x + i, y + 0.9], [x + i + 0.3, y - 1]], '#c08a55', 0.15); risco([[x - 1.2, y + 0.05], [x + 1.2, y - 0.2]], '#a87343', 0.13); });
+    const c = new Path2D(); for (const [a, b_] of [[-W * 0.36, -H * 0.9], [W * 0.38, -H * 0.8]]) { c.moveTo(a, b_); c.lineTo(a + 0.16, b_ + 0.32); c.lineTo(a - 0.06, b_ + 0.55); c.lineTo(a + 0.1, b_ + 0.9); } risco(c, '#8a6f62', 0.09);
+    for (const [a, g1] of [[-W * 0.24, 0.16], [W * 0.25, -0.2]]) for (const s of [-1, 1]) risco([[a - 0.42, -0.72 - g1 * s], [a + 0.42, -0.72 + g1 * s]], '#c08a55', 0.17);
+    const t = new Path2D(); for (const [i, j, r] of [[W * 0.42, 0.12, 0.3], [W * 0.34, 0.26, 0.2], [-W * 0.45, 0.16, 0.24]]) caixa(i - r, j - r * 0.6, r * 2, r * 1.1, 0.05, t); pinta(t, '#6e97cb', traco('#6e97cb'), l() * 0.6);
+  }
+  /** Terreno com estacas, corda e a plaquinha com o símbolo do que vai ser. `quanto`: 0..1 do material. */
+  function terreno(o, w, P, quanto) {
+    const a = w / 2 - 0.12, y0 = -P + 0.12, y1 = -0.08, c = '#b98455', chao = caixa(-a, y0, a * 2, y1 - y0, 0.2);
+    pinta(chao, neve ? '#eee7dc' : '#dcb988', '#b48a5a', l() * 0.8);
+    if (quanto >= 0.5) { // armação
+      const v = new Path2D(), n = Math.max(2, Math.round(a)); for (let i = 0; i <= n; i++) { const x = -a + 0.35 + (i * (a * 2 - 0.7)) / n; v.moveTo(x, y1 - 0.2); v.lineTo(x, y1 - 1.35); v.lineTo(x, y0 - 0.75); } v.moveTo(-a + 0.35, y1 - 1.35); v.lineTo(a - 0.35, y1 - 1.35); v.moveTo(-a + 0.35, y0 - 0.75); v.lineTo(a - 0.35, y0 - 0.75);
+      risco(v, traco('#d9a566'), 0.24); risco(v, '#e0b071', 0.13);
+    }
+    if (quanto > 0) { const p = caixa(-a + 0.3, y1 - 0.62, 0.95, 0.42, 0.06); pinta(p, '#d8a56c', traco('#d8a56c'), l() * 0.7); risco([[-a + 0.3, y1 - 0.42], [-a + 1.25, y1 - 0.42]], traco('#d8a56c'), 0.06); }
+    risco(caixa(-a, y0 - 0.26, a * 2, y1 - y0, 0.1), '#f6ead0', 0.09);
+    const e = new Path2D(); for (const x of [-a, a]) for (const y of [y0, y1]) { e.moveTo(x, y + 0.04); e.lineTo(x, y - 0.42); } risco(e, traco(c), 0.26); risco(e, c, 0.14);
+    const x = Math.min(a - 0.5, 0.9), y = y1 - 0.1, s = TIPOS[o.type]?.simbolo ?? (o.type === 'fountain' ? null : 'casa');
+    risco([[x, y + 0.1], [x, y - 0.7]], traco(c), 0.17); pinta(caixa(x - 0.6, y - 1.35, 1.2, 0.82, 0.12), '#fff8e8', traco(c), l()); if (s) SIMBOLO[s](x, y - 0.94, 0.42); else { pinta(bola(x, y - 0.86, 0.14, 0.2), '#58b8e2'); pinta(poli([x - 0.13, y - 0.92], [x, y - 1.24], [x + 0.13, y - 0.92]), '#58b8e2'); }
+  }
+
+  /** Desenha a construção com a origem já no meio da beirada sul da pegada. `quanto`: material já entregue, se está em obra. */
+  function predio(o, quanto = 0) {
+    if (o.obra && o.type === 'fountain') { const f = footprint(o); return chafarizQuebrado(f.d * K, f.w); }
+    if (o.obra && o.type !== 'townhall') { const f = footprint(o); return terreno(o, f.w, f.d * K, quanto); }
     const { w, d } = footprint(o), rot = o.rot ?? 0, lado = rot === 0 ? 'frente' : rot === 2 ? 'fundo' : 'lado', W = w - 0.35, P = (d - 0.4) * K;
     if (o.type === 'fountain') return chafariz(d * K, w);
     if (o.type === 'portal') return portal(lado);
@@ -236,6 +273,7 @@ export function predios(b, est, K) {
       pinta(caixa(x + (s > 0 ? -0.1 : -0.6), y - 0.42, 0.7, 0.92, 0.12), '#e9dcc4', 'rgba(110,96,82,.8)', l() * 0.7); pinta(caixa(x + (s > 0 ? 0.12 : -0.46), y - 0.24, 0.34, 0.56, 0.06), '#e8955e');
       if (e.toldo) { const q = 0.7, topo = -H - P + 0.5; const f = poli([x, topo], [x + s * q, topo + 0.42], [x + s * q, -0.5], [x, -H + 0.1]); pinta(f, '#fffaf0'); dentro(f, () => { for (let k = topo; k < 0; k += 0.8) pinta(poli([x, k], [x + s * q, k + 0.42], [x + s * q, k + 0.82], [x, k + 0.4]), e.toldo); }); pinta(f, null, traco(e.toldo), l() * 0.8); }
     }
+    if (o.type === 'porto') { const p = caixa(-w / 2 - 0.05, -d * K, w + 0.1, d * K + 0.1, 0.08); pinta(p, '#dda86c', traco('#dda86c'), l()); const t = new Path2D(); for (let x = -w / 2 + 0.3; x < w / 2; x += 0.34) { t.moveTo(x, -d * K); t.lineTo(x, 0.06); } risco(t, 'rgba(110,70,40,.45)', 0.05); }
     let onde;
     if (e.forma === 'cogumelo') cogumelo(o, e, lado, W, P, H, R * 0.62);
     else onde = ((e.eixo === 'z') === (rot % 2 === 0) ? telhadoFrente : telhadoLado)(o, e, lado, W, P, H, R);
@@ -247,6 +285,7 @@ export function predios(b, est, K) {
       placa(0, y - 0.5, 0.6, 'relogio', '#a5714a');
       const bx = W / 2 - 1.5, by = -H - P * 0.55 - R * 0.7; risco([[bx, by], [bx, by - 1.35]], '#8a6246', 0.12); const f = new Path2D(); f.moveTo(bx, by - 1.35); f.quadraticCurveTo(bx + 0.4, by - 1.5, bx + 0.95, by - 1.1); f.quadraticCurveTo(bx + 0.45, by - 0.95, bx, by - 0.75); f.closePath(); pinta(f, '#ee6058', traco('#ee6058'), l() * 0.7);
     } else if (e.simbolo && onde) placa(onde[0], onde[1], lado === 'frente' ? 0.68 : 0.82, e.simbolo, e.toldo ?? e.teto);
+    if (o.obra) estragos(P, W, H, R);
     return undefined;
   }
   return { predio, simbolo: SIMBOLO };

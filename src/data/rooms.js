@@ -6,7 +6,7 @@
 // service: lugar do cliente no balcão (o jogo fala com o dono; estes dois servem para os testes conferirem a sala).
 // props: [modelo, x, z, quartos de volta, w, d] com w x d = pegada JÁ GIRADA que bloqueia (sem ela, não bloqueia).
 // walls: [modelo, parede ('n' | 'o' | 'l'), posição ao longo dela, altura].
-// spots: pontos de curiosidade; coleta: true abre a coleção.
+// spots: pontos de curiosidade; coleta: true abre a coleção; dorme: true deita na cama de folhas.
 export const QUARTER = Math.PI / 2;
 
 export const ROOMS = {
@@ -122,6 +122,68 @@ export const ROOMS = {
       { x: -2.68, z: -0.35, label: 'Ver a coleção', coleta: true }, { x: 2.68, z: -0.35, label: 'Ver a coleção', coleta: true },
       { x: -2.95, z: -2.02, label: 'Olhar os livros', say: ['"Atas da ilha, volume 1: discussão sobre o lanche."', '"Atas da ilha, volume 2: ainda o lanche."', 'Um mapa antigo, com um X e a palavra "bolinhos".'] },
       { x: 2.95, z: -2.02, label: 'Olhar os livros', say: ['"Mil e um discursos curtos". Tem oitocentas páginas.', '"Etiqueta para capivaras". Muito grifado.', 'Um álbum com fotos de todos os vizinhos sorrindo.'] },
+    ],
+  },
+};
+
+/**
+ * Salas que só existem na Ilha do Recomeço (rooms.js troca uma pela outra). Além do que as outras têm:
+ * keeper.senta: atende sentado, com o assento na altura y. props aceita giros quebrados (0.3 = 27 graus) e walls, um tombo no fim (radianos).
+ * enfeites: [modelo, x, y, z, quartos de volta, tamanho], nunca bloqueiam. look.buracos: [x, z, raio] sem assoalho; look.falhas: friso caído.
+ * ruina: o que é feito por código em rooms.js. cama: onde o jogador deita; levanta: onde acorda, ao lado dela.
+ */
+export const SALAS_HISTORIA = {
+  // A mesma sala da prefeitura, com o mesmo azul, depois da enchente. O prefeito fica no meio, onde bate o sol que entra pelo telhado.
+  townhall_ruina: {
+    size: { x: 3.6, z: 2.8 },
+    look: {
+      floor: 'tabuas', floorColors: ['#b98a63', '#b0805a', '#c1946c', '#a87850'], base: '#6b4a33',
+      wall: '#f8edd6', panel: '#93abc9', trim: '#f0dcae', skirt: '#5b7aa4', wainscot: 'almofadas',
+      paper: { motif: 'real', colors: ['#f1dcb0', '#e3b658'], stripe: '#f3e4c4', wide: 0.5, force: 0.5 },
+      falhas: { n: [[-1.35, -0.75], [1.1, 1.7]], o: [[-0.55, 0.35], [1.75, 2.2]], l: [[-1.9, -1.0], [0.75, 1.3]] }, // onde o friso do alto caiu
+      buracos: [[-1.05, 1.75, 0.34], [2.75, 0.85, 0.42], [1.05, -0.35, 0.2]],
+    },
+    keeper: { x: 0, y: 0.42, z: -0.55, rot: 0, senta: true }, trail: [[0, -0.55]],
+    service: { x: 0, z: 0.45, label: 'Conversar com o prefeito' },
+    props: [
+      ['banquinho', 0, -0.55, 0, 0.5, 0.5],
+      ['mesa_quebrada', -0.3, -2.05, 0, 2.1, 1.2],
+      ['estante_caida', -2.72, -1.75, 0.12, 1.5, 1.25],
+      ['cama_folhas', 2.95, -1.72, 0, 1.1, 2.0],
+      ['cadeira_quebrada', -2.95, 0.05, 0.7, 0.8, 0.8],
+      ['balde_goteira', -1.75, 0.35, 0, 0.5, 0.5],
+      ['tabuas_soltas', 2.8, 0.9, 0.35, 0.8, 0.7],
+      ['vaso_tombado', -3.0, 1.95, 0.2, 0.85, 0.5],
+      ['plantpot', 3.28, 2.4, 0, 0.46, 0.46],
+      ['papeis', -1.05, -0.75, 0.4], ['papeis', 0.95, 0.35, 1.7], ['papeis', -2.0, 1.45, 2.6], ['papeis', 1.75, 1.75, 3.2],
+      ['sala_tapete', 0.1, 1.04, 0.09],
+    ],
+    walls: [
+      ['sala_brasao', 'n', 0.05, 1.86, -0.24], ['window', 'n', -1.85, 1.65], ['window', 'n', 1.85, 1.65], ['window', 'o', 0.6, 1.65], ['window', 'l', 0.6, 1.65],
+      ['cortina_rasgada', 'n', -1.85, 0], ['sala_bando_azul', 'l', 0.6, 1.62, 0.16],
+      ['quadro_torto', 'l', 1.95, 1.55], ['quadro_torto', 'o', 1.95, 1.5, 0.12], ['sala_relogio', 'o', -1.35, 1.75, 0.45],
+    ],
+    enfeites: [
+      ['relva_feto', -1.1, -0.03, 1.72, 0.4, 1.1], ['flower_yellow', -0.92, -0.05, 1.86, 1, 0.55],
+      ['relva_trevo', 1.05, -0.02, -0.35, 0, 1], ['sprout', 2.5, -0.05, 0.62, 0, 0.8], ['relva_feto', 3.02, -0.03, 1.12, 2, 1],
+      ['relva_cogumelo', -3.35, 0, 0.75, 0, 1.2], ['relva_feto', -3.4, 0, -0.75, 0.6, 1.2], ['relva_feto', 1.0, 0, -2.62, 0, 1.1],
+      ['relva_trevo', 3.35, 0, -0.45, 0, 1.2], ['pedrinha', 0.72, 0, -2.45, 0, 0.9], ['pedrinha', -3.3, 0, 1.25, 1, 0.8],
+    ],
+    ruina: {
+      sol: { x: 0, z: -0.5, r: 1.05 }, goteira: { x: -1.75, y: 0.27, z: 0.35 }, chaleira: { x: 1.75, z: -2.15 },
+      agua: 1.12, // altura da marca que a enchente deixou na parede
+      pocas: [[-1.5, 0.85, 0.55, 1], [1.95, 0.15, 0.5, 3], [0.75, 2.05, 0.42, 5], [-2.55, -0.65, 0.4, 7], [1.2, -1.35, 0.36, 9]],
+      tijolos: [['n', 0.98, 1.05, 0.9, 6], ['n', -3.15, 1.75, 0.75, 6], ['l', -1.55, 1.3, 1.1, 7], ['o', -0.4, 1.95, 0.7, 4]], // parede, posição, de que altura, largura, fiadas
+      papel: [['n', 2.75, 1.45], ['o', -1.95, 1.3], ['l', -0.55, 1.5]], // tiras de papel descolando
+      tabuas: [['n', 1.85, 1.66, 0.3], ['n', 1.85, 1.5, -0.16], ['o', 0.6, 1.62, -0.28]], // pregadas nas janelas
+      ramos: [['n', -3.3, 0.9], ['n', -2.85, 0.55], ['n', 3.2, 0.75], ['l', -2.2, 0.8], ['o', -2.3, 1.0], ['l', 1.3, 0.45], ['o', 1.35, 0.5]], // parede, posição, comprimento
+    },
+    cama: { x: 2.95, y: 0.19, z: -1.02, rot: 0 }, levanta: { x: 2.05, z: -1.2, rot: -QUARTER },
+    spots: [
+      { x: 2.08, z: -1.0, label: 'Dormir', dorme: true },
+      { x: 1.65, z: -1.55, label: 'Olhar a chaleira', say: ['Chá de capim-limão. A única coisa inteira na sala.', 'A chaleira apita baixinho, para não acordar os papéis.', 'A fumacinha sobe pelo buraco do telhado. Prático!'] },
+      { x: -1.75, z: 0.95, label: 'Olhar o balde', say: ['Ploc... ploc... Ele já sabe três músicas.', 'O balde está quase cheio de orgulho. E de água.', 'Uma goteira só. O resto do telhado é janela mesmo.'] },
+      { x: -2.4, z: -0.72, label: 'Olhar os livros', say: ['"Como cuidar de uma cidade". Meio molhado, ainda bom.', '"Atas da ilha, volume 1". O lanche borrou.', 'Um álbum de fotos secando ao sol. Todos sorrindo.'] },
     ],
   },
 };

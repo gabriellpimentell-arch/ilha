@@ -1,5 +1,6 @@
-// Menu principal: título desenhado, Continuar, Novo jogo e Opções sobre a ilha viva (visual em menu.css).
-import { desenho, optionsPanel } from './options.js';
+// Menu principal: título desenhado, um cartão para cada ilha e Opções, sobre a ilha viva (visual em menu.css).
+// Aqui também mora a conversa de guardar em arquivo e trazer de volta, que a aba Opções do jogo reaproveita.
+import { desenho, optionsPanel, vizinho } from './options.js';
 
 // Letras do título: cada uma é um traço grosso e redondo. O sol é o pingo do "I" e a folha brota do "l".
 const LETRAS = [
@@ -47,78 +48,215 @@ function cria(tag, props = {}, ...filhos) {
   n.append(...filhos);
   return n;
 }
-const CIMA = new Set(['ArrowUp', 'KeyW']), BAIXO = new Set(['ArrowDown', 'KeyS']);
+const SETAS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0] };
 
-/** `temJogo()`: há ilha para continuar. `continuar()` e `novo()` começam a jogar. */
+// ---------------------------------------------------------------- AS DUAS ILHAS
+/** Desenho, convite de quem ainda não tem a ilha e o nome do que se conta nela. */
+const ILHAS = {
+  vila: { arte: 'ui_ilha_vila', convite: 'A vila já está de pé. É só passear!', conta: 'objetivos' },
+  historia: { arte: 'ui_ilha_historia', convite: 'Acorde na praia e construa a sua cidade.', conta: 'missões' },
+};
+const moedas = (n) => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'moeda' : 'moedas'}`;
+const placar = ({ vaga, feitas: n, total }) => (total ? `${n} de ${total} ${ILHAS[vaga].conta}` : '');
+
+const RECADOS = {
+  guardou: (dia) => `Ilha guardada! Procure por minha-ilha-dia-${dia} nos seus arquivos.`,
+  naoGuardou: 'O navegador não deixou guardar o arquivo. Tente em outro navegador.',
+  vazia: 'Esta ilha ainda não começou. Não há o que guardar.',
+  estragado: 'Não consegui ler esta ilha. A sua de agora continua inteirinha.',
+  novo: 'Esta ilha é de uma versão mais nova do jogo. Atualize o jogo e tente de novo.',
+  espaco: 'Não coube neste navegador. A sua ilha de agora continua inteirinha.',
+  outro: 'Não deu para trocar agora. A sua ilha de agora continua inteirinha.',
+};
+
+/**
+ * Guardar e trazer (docs/prompt/05, seção 3), sem desenhar nada: serve ao menu e à aba Opções.
+ * Cada passo devolve o recado para mostrar, ou null.
+ */
+export function createArquivo(ctx) {
+  const { saves } = ctx;
+  const espera = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const deAgora = (vaga) => saves.lista().find((i) => i.vaga === vaga)?.resumo ?? null;
+  const naoDeu = (r) => (!r || r.ok ? null : RECADOS[r.motivo] ?? RECADOS.outro);
+  async function guarda(vaga) {
+    const r = await saves.guarda(vaga);
+    return r === 'guardou' ? RECADOS.guardou(deAgora(vaga)?.dia ?? 1) : r === 'fechou' ? null : r === 'vazia' ? RECADOS.vazia : RECADOS.naoGuardou;
+  }
+  return {
+    guarda,
+    /** Escolhe e confere um arquivo, sem mudar nada: null (desistiu), { recado } ou { pacote }. */
+    async escolhe() {
+      const texto = await saves.escolhe();
+      if (texto === null) return null;
+      const p = saves.confere(texto);
+      return p.ok ? { pacote: p } : { recado: RECADOS[p.motivo] ?? RECADOS.estragado };
+    },
+    /** O que o cartão de conferência diz. sai: '' se o lugar está vazio. */
+    conferencia({ vaga, resumo }) {
+      const { nome } = saves.lista().find((i) => i.vaga === vaga), agora = deAgora(vaga);
+      return {
+        arte: ILHAS[vaga].arte, nome,
+        achei: [`Dia ${resumo.dia}`, moedas(resumo.moedas), placar(resumo)].filter(Boolean),
+        sai: agora ? `A sua ilha de agora, no dia ${agora.dia}, sai do lugar.` : '',
+      };
+    },
+    /** Põe no jogo a ilha conferida; se deu certo, a página recarrega e isto não volta. */
+    async troca(pacote, guardando) {
+      if (guardando) {
+        const r = await saves.guarda(pacote.vaga);
+        if (r === 'fechou') return null;
+        if (r !== 'guardou') return RECADOS.naoGuardou;
+        await espera(900); // o navegador precisa de um instante para começar a baixar, antes de a página recarregar
+      }
+      return naoDeu(await saves.traz(pacote));
+    },
+    naoDeu,
+  };
+}
+
+/** `temJogo()`: a ilha desta página já começou. `continuar()` e `novo()` jogam nela; a outra ilha é com ctx.saves. */
 export function createMenu(ctx, { temJogo, continuar, novo }) {
   const raiz = cria('div', { id: 'inicio', hidden: true });
   const marca = cria('h1', { className: 'inicio-marca', innerHTML: TITULO });
   const lugar = cria('div', { className: 'inicio-lugar' });
   raiz.append(marca, lugar);
   document.body.append(raiz);
-  let vista = 'casa', ativo = false, saida = 0;
+  const { saves } = ctx, arquivo = createArquivo(ctx);
+  let vista = 'casa', ativo = false, saida = 0, ocupado = false;
+  let qual = null, pacote = null, recado = null; // ilha do cartão aberto, arquivo conferido e o que dizer
   const som = (nome) => ctx.audio.play(nome);
 
   function botao(nome, icone, fn, { nota, classe = '' } = {}) {
     const b = cria('button', { type: 'button', className: `inicio-botao ${classe}` });
-    const arte = desenho(icone, 34);
-    if (arte) b.append(cria('span', { className: 'inicio-icone', innerHTML: arte }));
+    const figura = desenho(icone, 34);
+    if (figura) b.append(cria('span', { className: 'inicio-icone', innerHTML: figura }));
     const t = cria('span', { className: 'inicio-texto' }, nome);
     if (nota) t.append(cria('small', { textContent: nota }));
     b.append(t);
-    b.onclick = () => { if (ativo) fn(); };
+    b.onclick = () => { if (ativo && !ocupado) fn(); };
     return b;
   }
+  /** Um passo demorado de cada vez; o que ele devolver vira recado. */
+  async function faz(passo) {
+    if (ocupado) return;
+    ocupado = true;
+    lugar.classList.add('ocupado');
+    try {
+      const r = await passo();
+      if (r) diz(r);
+    } finally {
+      ocupado = false;
+      lugar.classList.remove('ocupado');
+    }
+  }
+  const diz = (texto) => { recado = texto; abre('recado'); };
+
+  /** As duas ilhas; a desta página usa os números de agora. */
+  const ilhas = () => saves.lista().map((i) => {
+    if (!i.ativa) return i;
+    const { day: dia, coins } = ctx.state;
+    return { ...i, resumo: temJogo() ? i.resumo ?? { vaga: i.vaga, dia, moedas: coins, feitas: 0, total: 0 } : null };
+  });
+  const joga = (i) => { som('ui_open'); if (i.ativa) continuar(); else faz(async () => arquivo.naoDeu(await saves.joga(i.vaga))); };
+  const comeca = (i) => { som('ui_open'); if (i.ativa) novo(); else faz(async () => arquivo.naoDeu(await saves.nova(i.vaga))); };
+  const traz = () => faz(async () => {
+    const r = await arquivo.escolhe();
+    if (r?.recado) return r.recado;
+    if (r) { pacote = r.pacote; abre('confere'); }
+    return null;
+  });
+
+  function cartaoDaIlha(i, alguma) {
+    const { arte: figura, convite } = ILHAS[i.vaga], r = i.resumo;
+    const c = cria('article', { className: 'inicio-ilha' });
+    c.append(
+      cria('span', { className: 'inicio-foto', innerHTML: desenho(figura, 96) }),
+      cria('div', { className: 'inicio-nome' }, cria('h2', { textContent: i.nome }), ...(r ? [] : [cria('p', { textContent: convite })])),
+      r ? botao('Continuar', 'ui_play', () => joga(i), { nota: `Dia ${r.dia} · ${moedas(r.moedas)}`, classe: 'forte' })
+        : botao('Novo jogo', 'ui_new', () => comeca(i), { classe: alguma ? '' : 'forte' }),
+    );
+    if (r) {
+      if (r.total) c.querySelector('.inicio-nome').append(cria('p', { className: 'inicio-feitas', innerHTML: desenho('ui_star', 20) }, placar(r)));
+      const mais = cria('button', { type: 'button', className: 'inicio-mais', title: 'Guardar ou começar de novo', innerHTML: '<i></i><i></i><i></i>' });
+      mais.setAttribute('aria-label', `${i.nome}: guardar ou começar de novo`);
+      mais.onclick = () => { if (ativo && !ocupado) { qual = i.vaga; abre('ilha'); } };
+      c.append(mais);
+    }
+    return c;
+  }
+  const aIlha = () => ilhas().find((i) => i.vaga === qual);
+  const corpo = (...filhos) => cria('div', { className: 'inicio-corpo' }, ...filhos);
+  const texto = (t, classe = '') => cria('p', { textContent: t, className: classe });
 
   const VISTAS = {
     casa() {
-      const { day, coins } = ctx.state, tem = temJogo();
-      const lista = cria('nav', { className: 'inicio-lista', ariaLabel: 'Menu principal' });
-      if (tem) {
-        lista.append(botao('Continuar', 'ui_play', () => { som('ui_open'); continuar(); },
-          { nota: `Dia ${day} · ${coins.toLocaleString('pt-BR')} ${coins === 1 ? 'moeda' : 'moedas'}`, classe: 'forte' }));
-      }
-      lista.append(
-        botao('Novo jogo', 'ui_new', () => { if (tem) abre('confirma'); else { som('ui_open'); novo(); } }, { classe: tem ? '' : 'forte' }),
-        botao('Opções', 'ui_options', () => abre('opcoes')),
-      );
-      return lista;
+      const lista = ilhas(), alguma = lista.some((i) => i.resumo);
+      const pe = cria('div', { className: 'inicio-pe' }, botao('Opções', 'ui_options', () => abre('opcoes')), botao('Trazer uma ilha', 'ui_trazer', traz));
+      const nav = cria('nav', { className: 'inicio-lista' }, ...lista.map((i) => cartaoDaIlha(i, alguma)), pe);
+      nav.setAttribute('aria-label', 'Menu principal');
+      return nav;
+    },
+    ilha() {
+      const i = aIlha();
+      return cartao(i.nome, corpo(
+        botao('Guardar em arquivo', 'ui_guardar', () => faz(() => arquivo.guarda(i.vaga)), { nota: 'Uma cópia, para não perder nunca.' }),
+        botao('Começar de novo', 'ui_new', () => abre('confirma'), { nota: 'Só esta ilha. A outra não muda.' }),
+      ), 'Voltar');
     },
     confirma() {
-      return cartao('Começar outra ilha?', cria('div', { className: 'inicio-corpo' },
-        cria('p', { textContent: `Sua ilha de agora, no dia ${ctx.state.day}, será apagada para sempre.` }),
+      const i = aIlha();
+      return cartao('Começar de novo?', corpo(
+        texto(`A sua ilha, no dia ${i.resumo.dia}, será apagada para sempre. A outra ilha não muda.`),
         botao('Ficar com a minha', 'ui_back', volta, { classe: 'forte' }),
-        botao('Apagar e começar', 'ui_new', () => { som('ui_open'); novo(); }, { classe: 'perigo' })));
+        botao('Guardar em arquivo', 'ui_guardar', () => faz(() => arquivo.guarda(i.vaga))),
+        botao('Apagar e começar', 'ui_new', () => comeca(i), { classe: 'perigo' }),
+      ));
     },
-    opcoes() {
-      return cartao('Opções', cria('div', { className: 'inicio-corpo' }, optionsPanel(ctx.options)), true);
+    confere() {
+      const { arte: figura, nome, achei, sai } = arquivo.conferencia(pacote);
+      const troca = (guardando) => () => faz(() => arquivo.troca(pacote, guardando));
+      return cartao('Encontrei uma ilha!', corpo(
+        cria('div', { className: 'inicio-achei' }, cria('span', { className: 'inicio-foto', innerHTML: desenho(figura, 96) }), cria('div', {}, cria('b', { textContent: nome }), ...achei.map((t) => texto(t)))),
+        ...(sai ? [
+          texto(sai, 'inicio-aviso'),
+          botao('Guardar a de agora e trocar', 'ui_guardar', troca(true), { classe: 'forte' }),
+          botao('Trocar sem guardar', 'ui_trazer', troca(false), { classe: 'perigo' }),
+        ] : [botao('Trazer esta ilha', 'ui_trazer', troca(false), { classe: 'forte' })]),
+        botao('Deixar como está', 'ui_back', volta),
+      ));
     },
+    recado: () => cartao('Recado', corpo(texto(recado, 'inicio-recado'), botao('Entendi', 'ui_check', volta, { classe: 'forte' }))),
+    opcoes: () => cartao('Opções', corpo(optionsPanel(ctx.options)), 'Pronto'),
   };
 
-  function cartao(titulo, corpo, comVolta) {
+  /** `voltar`: texto do botão no alto (sem ele, quem volta são os botões do cartão). */
+  function cartao(titulo, miolo, voltar) {
     const topo = cria('header', {}, cria('h2', { textContent: titulo }));
-    if (comVolta) topo.append(cria('button', { type: 'button', className: 'inicio-volta', textContent: 'Pronto', onclick: volta }));
-    const c = cria('section', { className: `inicio-cartao ${vista}` }, topo, corpo);
+    if (voltar) topo.append(cria('button', { type: 'button', className: 'inicio-volta', textContent: voltar, onclick: volta }));
+    const c = cria('section', { className: `inicio-cartao ${vista}` }, topo, miolo);
     c.setAttribute('aria-label', titulo);
     return c;
   }
 
   const focaveis = () => [...lugar.querySelectorAll('button, input')].filter((n) => n.tabIndex >= 0);
-  /** `foca`: 0 = primeiro; ou o texto do botão que deve receber o foco. */
+  /** `foca`: o começo do texto (ou do rótulo) do botão que deve receber o foco; sem ele, o amarelo ou o primeiro. */
   function monta(nova, foca = '') {
     vista = nova;
     raiz.dataset.vista = nova;
     lugar.replaceChildren(VISTAS[nova]());
+    lugar.scrollTop = 0;
     if (ctx.device.toque) return; // no dedo, o anel de foco só atrapalha
-    const lista = focaveis();
-    (lista.find((n) => foca && n.textContent.startsWith(foca)) ?? lista[nova === 'opcoes' ? 1 : 0])?.focus({ preventScroll: true });
+    const lista = focaveis(), minha = nova === 'casa' ? lugar.querySelectorAll('.inicio-ilha')[ilhas().findIndex((i) => i.ativa)] : null;
+    (lista.find((n) => foca && (n.getAttribute('aria-label') ?? n.textContent).startsWith(foca)) ?? minha?.querySelector('.inicio-botao')
+      ?? lugar.querySelector('.forte') ?? lista[1] ?? lista[0])?.focus({ preventScroll: true });
   }
   function abre(nova) { som('ui_open'); monta(nova); }
   function volta() {
-    if (vista === 'casa') return;
+    if (vista === 'casa' || ocupado) return;
     const de = vista;
     som('ui_close');
-    monta('casa', de === 'opcoes' ? 'Opções' : 'Novo jogo');
+    if (de === 'confirma') { monta('ilha', 'Começar'); return; }
+    monta('casa', de === 'opcoes' ? 'Opções' : de === 'ilha' ? aIlha()?.nome : de === 'confere' ? 'Trazer' : '');
   }
   raiz.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -140,13 +278,15 @@ export function createMenu(ctx, { temJogo, continuar, novo }) {
     },
     key(e) {
       if (!ativo) return;
-      const d = CIMA.has(e.code) ? -1 : BAIXO.has(e.code) ? 1 : 0;
+      const d = SETAS[e.code];
       if (d) {
         e.preventDefault();
         const lista = focaveis(), i = lista.indexOf(document.activeElement);
-        const alvo = lista[i < 0 ? 0 : (i + d + lista.length) % lista.length];
-        alvo?.focus();
-        alvo?.scrollIntoView({ block: 'nearest' });
+        let j = i < 0 ? 0 : vizinho(lista, i, d);
+        if (j < 0 && d[1]) j = d[1] > 0 ? 0 : lista.length - 1; // passou da ponta: dá a volta
+        if (j < 0) return;
+        lista[j].focus();
+        lista[j].scrollIntoView({ block: 'nearest' });
         if (!e.repeat) som('ui_select');
       } else if (e.code === 'Escape') volta();
     },

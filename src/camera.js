@@ -41,11 +41,12 @@ export function createCam(ctx) {
   let mode = null;
   let focusOn = null;
   let abalo = 0, abaloT = 0;    // tremida: m e s
+  let cena = null;              // plano de cinema em curso (ver cenas, abaixo)
   let yaw = 0, yawTo = 0;       // 0 = câmera ao sul do ponto olhado; +90° = a leste
   const solto = () => mode !== 'dentro' || !!ctx.interior?.aberto; // segue o jogador (na ilha e no deserto)
 
   /** Dentro das casas (sem parede sul) a câmera não gira. */
-  const gira = () => (solto() ? yaw : 0);
+  const gira = () => (cena ? cena.a.yaw : solto() ? yaw : 0);
   const DOIS_PI = Math.PI * 2;
   function roda(dt) {
     const falta = yawTo - yaw, passo = falta * (1 - Math.exp(-GIRO.k * dt)), max = GIRO.max * dt;
@@ -231,8 +232,56 @@ export function createCam(ctx) {
   }
   lens();
 
+  // ---------- cenas: um plano fixo, longe do jogador (abertura, inauguração, chegada) ----------
+  // a = o que está na tela; de → para em s segundos; volta: o destino é o jogador, onde ele estiver.
+  const CENA = ['x', 'y', 'z', 'dist', 'yaw', 'pitch', 'plano'];
+  let curva0 = 0; // curva do mundo antes da cena
+  function pedeCena(o, s) {
+    const antes = cena, volta = !o;
+    if (volta && !antes) return Promise.resolve();
+    if (!antes) curva0 = curveUniform.value;
+    const a = antes?.a ?? { x, y, z, dist, yaw: gira(), pitch, plano: 0 }, para = {};
+    if (!volta) {
+      const chao = mode === 'dentro' ? 0 : ctx.world.groundY(o.x, o.z);
+      Object.assign(para, { x: o.x, y: o.y ?? chao + LOOK_Y, z: o.z, dist: o.dist ?? a.dist, pitch: o.pitch ?? a.pitch, plano: o.plano ?? 0, yaw: a.yaw });
+      if (o.yaw !== undefined) para.yaw = a.yaw + Math.atan2(Math.sin(o.yaw - a.yaw), Math.cos(o.yaw - a.yaw)); // pelo lado mais curto
+    }
+    antes?.ok();
+    return new Promise((ok) => {
+      cena = { a, de: { ...a }, para, volta, t: 0, s, ok };
+      if (s <= 0) updateCena(0);
+    });
+  }
+  function updateCena(dt) {
+    const c = cena, { a } = c;
+    c.t += dt;
+    const k = c.s > 0 ? suave(clamp(c.t / c.s, 0, 1)) : 1;
+    if (c.volta) {
+      aim();
+      const g = solto() ? yaw : 0;
+      Object.assign(c.para, target, { pitch: inclina(), plano: 0, yaw: c.de.yaw + Math.atan2(Math.sin(g - c.de.yaw), Math.cos(g - c.de.yaw)) });
+    }
+    for (const n of CENA) a[n] = lerp(c.de[n], c.para[n], k);
+    curveUniform.value = curva0 * (1 - a.plano);
+    lastX = ctx.player.pos.x;
+    lastZ = ctx.player.pos.z;
+    aheadX = aheadZ = 0;
+    const f = abalo * abaloT / 0.22, tx = Math.sin(abaloT * 95) * f, sen = Math.sin(a.yaw), cos = Math.cos(a.yaw);
+    poe(a.x + tx * cos, a.y + Math.sin(abaloT * 71 + 1) * f * 0.7, a.z - tx * sen, a.dist, a.pitch, sen, cos);
+    if (k < 1) return;
+    if (c.volta) { ({ x, y, z, dist, pitch } = a); fimCena(); } else c.ok();
+  }
+  function fimCena() {
+    if (!cena) return;
+    const { ok, a } = cena;
+    cena = null;
+    if (curveUniform.value === curva0 * (1 - a.plano)) curveUniform.value = curva0; // se já mudou, foi a troca de sala: vale a dela
+    ok();
+  }
+
   /** Corta para o jogador, sem viagem. */
   function snap() {
+    fimCena();
     if (naEdicao()) fimEdicao();
     encosta();
   }
@@ -334,7 +383,7 @@ export function createCam(ctx) {
     /** Giro de quando se está fora ou no deserto, mesmo com o jogador dentro de casa. */
     get yawFora() { return yaw; },
     /** Soma ao giro pedido. Positivo: a câmera anda para a direita dela (o que está perto vai para a esquerda da tela). */
-    gira(rad) { if (solto() && !voo) yawTo = clamp(yawTo + rad, yaw - DOIS_PI, yaw + DOIS_PI); },
+    gira(rad) { if (solto() && !voo && !cena) yawTo = clamp(yawTo + rad, yaw - DOIS_PI, yaw + DOIS_PI); },
     /** Vai para um giro certo pelo lado mais curto; com `ja`, na hora. */
     setYaw(rad, ja = false) {
       yawTo = yaw + Math.atan2(Math.sin(rad - yaw), Math.cos(rad - yaw));
@@ -346,6 +395,7 @@ export function createCam(ctx) {
       if (on === ed.on || (on && ctx.mode !== 'fora')) return;
       ed.on = on;
       if (!on) return;
+      if (cena) { fimCena(); encosta(); }
       const { fog } = ctx.scene;
       antes ??= { curva: curveUniform.value, near: fog.near, far: fog.far };
       medeIlha();
@@ -355,6 +405,13 @@ export function createCam(ctx) {
       ed.dist = ed.cabe;
       if (ed.k === 0) Object.assign(ed, { sx: ed.x, sz: ed.z, sd: ed.dist });
     },
+    /**
+     * Plano de cinema: a câmera vai em `s` segundos (0 = corta) olhar para (x, z) da ilha ou da sala e fica lá. Resolve ao chegar.
+     * yaw e pitch em rad (yaw 0 = do sul; omitidos, os de agora); dist e y (altura olhada) em m; plano: 0..1, quanto a curva do mundo some.
+     * cena(null, { s }) volta para o jogador. Entrar, sair ou editar a ilha acaba com a cena. Não trava o jogador: quem chama usa player.locked.
+     */
+    cena: (o, { s = o?.s ?? 1.2 } = {}) => pedeCena(o, s),
+    get emCena() { return !!cena; },
     /** Quanto da vista de edição está na tela: 0 = nada, 1 = chegou. */
     get emEdicao() { return ed.k; },
     /** Anda com o ponto olhado, em metros: dx para a direita da tela, dz para baixo dela. */
@@ -382,6 +439,7 @@ export function createCam(ctx) {
     },
     /** Começa a passear pela ilha (menu). */
     tour() {
+      fimCena();
       if (naEdicao()) fimEdicao();
       yaw = yawTo = 0; // o passeio olha sempre do sul
       const rota = fazRota();
@@ -390,12 +448,12 @@ export function createCam(ctx) {
       aheadX = aheadZ = 0;
       passeia(0, true);
     },
-    /** Sai do passeio e desce até o jogador. Resolve ao chegar. */
+    /** Sai do passeio e desce até o jogador. Resolve ao chegar. (Na abertura a tela está escura: viagem curta.) */
     land() {
       if (!voo) return Promise.resolve();
       const longe = Math.hypot(ctx.player.pos.x - x, ctx.player.pos.z - z);
       return new Promise((ok) => {
-        voo = { de: { x, y, z, dist, pitch }, t: 0, dur: clamp(1.7 + longe * 0.04, 1.9, 3.2), alto: Math.min(7, longe * 0.18), ok };
+        voo = { de: { x, y, z, dist, pitch }, t: 0, dur: ctx.abertura?.deve ? 0.8 : clamp(1.7 + longe * 0.04, 1.9, 3.2), alto: Math.min(7, longe * 0.18), ok };
       });
     },
     /** Ponto olhado enquanto a câmera está solta do jogador (menu e edição); senão, null. */
@@ -424,6 +482,7 @@ export function createCam(ctx) {
       const p = ctx.player.pos;
       if (mode !== ctx.mode) { snap(); return; }
       if (dt <= 0) return;
+      if (cena) { updateCena(dt); return; }
       roda(dt);
       if (naEdicao()) updateEdicao(dt);
       const dx = p.x - lastX, dz = p.z - lastZ;

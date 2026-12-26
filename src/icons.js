@@ -9,6 +9,9 @@ import './icones/achados.js';
 import './icones/bichos.js';
 import './icones/ferramentas.js';
 import './icones/interface.js';
+import './icones/horta.js';
+import './icones/historia.js';
+import './icones/obras.js';
 import { PISOS } from './icones/pisos.js';
 
 /** Sombra no chão: raio. Sem o id = 21; 0 = símbolo, sem chão (os bloquinhos já trazem a deles). */
@@ -18,6 +21,8 @@ const CHAO = {
   bicho_borboleta: 11, bicho_borboleta_azul: 11, bicho_abelha: 14, bicho_libelula: 12, bicho_vagalume: 13, fish_sardinha: 16, fish_dourado: 15, fish_palhaco: 16, fish_tilapia: 16, fish_baiacu: 16,
   ui_edit: 12, ui_check: 15, ui_music: 18, ui_play: 15, ui_leaf: 14, ui_sun: 0, ui_sol: 0, ui_moon: 0, ui_ameno: 0, ui_chuva: 0, ui_neve: 0, ui_primavera: 14, ui_outono: 10, ui_verao: 0, ui_inverno: 0, ed_mover: 12, ed_desfazer: 16,
   ui_raise: 0, ui_lower: 0, ui_floor: 0, ed_terra: 0, ed_praia: 0, ed_agua: 0, ed_subir: 0, ed_descer: 0, ed_piso: 0, ed_ponte: 0, ed_sem_ponte: 0,
+  galho: 17, cenoura: 15, milho: 16, prego: 13, fibra: 16, tool_axe: 14, axe: 14, tool_pick: 14, pick: 14, shovel: 14, rod: 15, net: 15, ui_fazer: 17, ui_martelo: 14, ui_gota: 0, ui_gota_vazia: 0, ui_ilha_vila: 0, ui_ilha_historia: 0,
+  pa_land: 0, pa_lower: 0, pa_floor: 0, pa_beach: 0, pa_raise: 0, piso_pedra: 0, piso_madeira: 0, piso_fino: 0, ui_barco: 0, ponte: 0,
 };
 /** O desenho num SVG solto. Cada ícone vai para a página como imagem, então os ids (`§`) nunca se encontram. */
 const solto = (corpo, px) => `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(.8 .8) scale(.725)">${corpo.replaceAll('§', 'i0_')}</g></svg>`;
@@ -38,7 +43,10 @@ const vetores = new Map(), fotos = new Map();
 /** Endereço (data URL) do desenho: a foto, se já foi tirada, ou o próprio SVG. */
 function figura(chave, desenha, r) {
   if (fotos.has(chave)) return fotos.get(chave);
-  if (!vetores.has(chave)) vetores.set(chave, endereco(solto(corpo(chave, desenha, r), 256)));
+  if (!vetores.has(chave)) {
+    vetores.set(chave, endereco(solto(corpo(chave, desenha, r), 256)));
+    if (tardios.delete(chave)) fotografa([chave]);
+  }
   return vetores.get(chave);
 }
 /** SVG de fora com uma imagem só: a mochila tem 60 ícones de ~150 traços, e assim a página não carrega 10 mil elementos. */
@@ -62,15 +70,22 @@ export function kindIcon(k, px = 40) {
   const d = KINDS[k];
   if (!d) return icon('ui_empty', px);
   const desenho = PISOS[d.id] ?? (d.grama ? PISOS.grama : PISOS.caminho);
-  return envelope(figura(`piso_${d.id}`, () => G('translate(0 4)', desenho(d.cor)), 0), px);
+  return envelope(figura(`kind:${d.id}`, () => G('translate(0 4)', desenho(d.cor)), 0), px);
 }
 
+const fila = [];
+let tirando = false;
+/** Os desenhos da Ilha do Recomeço (de `beterraba` em diante) só entram na fila quando alguém os pede: na vila não custam nada. */
+const tardios = new Set();
 /**
  * Tira a foto dos ícones aos poucos, só nas folgas do navegador: a primeira abertura da mochila não engasga.
  * Sem folga (ou sem suporte), nada muda: o SVG serve do mesmo jeito.
  */
-function fotografa(fila) {
-  const proxima = () => fila.length && requestIdleCallback(async (folga) => {
+function fotografa(ids) {
+  fila.push(...ids);
+  if (tirando || typeof document === 'undefined' || typeof requestIdleCallback !== 'function') return;
+  tirando = true;
+  const proxima = () => (fila.length ? requestIdleCallback(async (folga) => {
     if (folga.timeRemaining() < 6) return void setTimeout(proxima, 250);
     const id = fila.shift();
     try {
@@ -86,7 +101,9 @@ function fotografa(fila) {
       leitor.readAsDataURL(foto);
     } catch { /* fica com o SVG */ }
     setTimeout(proxima, 40);
-  });
+  }) : void (tirando = false));
   proxima();
 }
-if (typeof document !== 'undefined' && typeof requestIdleCallback === 'function') fotografa(ICON_IDS.filter((id) => !/^ed_/.test(id)));
+const daHistoria = ICON_IDS.indexOf('beterraba');
+ICON_IDS.slice(daHistoria).forEach((id) => tardios.add(id));
+fotografa(ICON_IDS.slice(0, daHistoria).filter((id) => !/^ed_/.test(id)));

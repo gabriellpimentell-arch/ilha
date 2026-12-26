@@ -5,12 +5,16 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { N, inMap, idx, cellX, cellZ, toCell, clamp, damp, dampAngle } from './core.js';
 import { CERCADO } from './data/map.js';
+import { BUILDINGS, cellAt, doorOf, footprint } from './data/buildings.js';
 import { toon } from './material.js';
 
 const LONGE = 26;     // m: além disso somem e param de pensar
 const TOCA = 1.3;     // m do corpo do bicho à mão de quem faz carinho
 const DORME = 20, ACORDA = 6; // horas
 const CHEIO = 90;     // células: mais que isso não é um cercado fechado
+const PASTO = 420;    // o mesmo na história, em que a pessoa cerca o tamanho que quiser
+const QUINTAL = 9;    // m: até onde um cercado ainda é do celeiro (história)
+const NINGUEM = [];
 const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const rand = (a, b) => a + Math.random() * (b - a);
 const suave = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -70,6 +74,8 @@ export function createFazenda(ctx) {
   group.name = 'fazenda';
   ctx.scene.add(group);
   const list = [];
+  const hist = ctx.historia?.ativa ? ctx.historia : null; // na vila, null: nada muda
+  let aberta = !hist, fechado = false; // história: os bichos só existem com o celeiro pronto
 
   // ---------- onde podem ficar ----------
   const pode = new Uint8Array(N * N); // 1 = lugar dos bichos
@@ -90,13 +96,49 @@ export function createFazenda(ctx) {
     return fila;
   }
 
+  /** História: o cercado que a pessoa fez em volta do celeiro (ou encostado nele); sem cerca fechada, ficam na frente da porta dele. */
+  function achaDaHistoria() {
+    const obj = hist.pronta('celeiro') ? world.building('celeiro')?.obj : null;
+    aberta = !!obj;
+    group.visible = aberta;
+    fechado = false;
+    if (!aberta) return NINGUEM;
+    const { w, d } = footprint(obj), { cx, cz } = doorOf(obj), def = BUILDINGS.celeiro;
+    /** Metros da célula até a parede do celeiro. */
+    const longe = (x, z) => Math.hypot(Math.max(obj.cx - x, 0, x - obj.cx - w + 1), Math.max(obj.cz - z, 0, z - obj.cz - d + 1));
+    const sementes = [[cx, cz]];
+    for (let z = obj.cz - 1; z <= obj.cz + d; z++) for (let x = obj.cx - 1; x <= obj.cx + w; x++) if (longe(x, z) >= 1) sementes.push([x, z]);
+    for (const o of world.objects) if (o.type === 'porteira' && longe(o.cx, o.cz) <= QUINTAL) for (const [dx, dz] of DIRS) sementes.push([o.cx + dx, o.cz + dz]);
+    const visto = new Set();
+    let melhor = null, nota = 0;
+    for (const s of sementes) { // o mais espaçoso entre os fechados; o de frente para a porta tem vantagem
+      if (visto.has(idx(...s))) continue;
+      const q = inunda([s], PASTO);
+      visto.add(idx(...s));
+      if (!q) continue;
+      let porta = 0;
+      for (const [x, z] of q) { visto.add(idx(x, z)); if (x === cx && z === cz) porta = 12; }
+      if (q.length >= 8 && q.length + porta > nota) { nota = q.length + porta; melhor = q; }
+    }
+    fechado = !!melhor;
+    if (melhor) return melhor;
+    const [ox, oz] = cellAt(obj, def.porta, def.d + 2);
+    let r = NINGUEM;
+    for (const raio of [3, 5]) {
+      const perto = (x, z) => Math.abs(x - ox) <= raio && Math.abs(z - oz) <= raio;
+      r = inunda([[cx, cz], [ox, oz]], 999, perto);
+      if (r.length >= 24) break;
+    }
+    return r;
+  }
+
   /** Acha o cercado: o de sempre; senão, o que estiver fechado junto de uma porteira; sem cerca fechada, um cantinho perto de casa. */
   function acha() {
     sujo = false;
     const meio = [];
     for (let z = CERCADO.z0 + 1; z < CERCADO.z1; z++) for (let x = CERCADO.x0 + 1; x < CERCADO.x1; x++) meio.push([x, z]);
-    let r = inunda(meio, CHEIO);
-    if (!r || r.length < 8) {
+    let r = hist ? achaDaHistoria() : inunda(meio, CHEIO);
+    if (!hist && (!r || r.length < 8)) {
       r = null;
       for (const o of world.objects) {
         if (o.type !== 'porteira') continue;
@@ -121,7 +163,7 @@ export function createFazenda(ctx) {
     let sx = 0, sz = 0;
     for (const [x, z] of celulas) { pode[idx(x, z)] = 1; sx += x; sz += z; }
     if (celulas.length) casa = { cx: sx / celulas.length, cz: sz / celulas.length };
-    for (const b of list) if (!pode[idx(b.nx, b.nz)] || !pode[idx(b.cx, b.cz)]) muda(b);
+    if (aberta) for (const b of list) if (!inMap(b.nx, b.nz) || !pode[idx(b.nx, b.nz)] || !pode[idx(b.cx, b.cz)]) muda(b);
   }
 
   // ---------- quem está por perto ----------
@@ -159,6 +201,7 @@ export function createFazenda(ctx) {
   function muda(b) {
     const c = sorteia(b, 4) ?? sorteia(b);
     b.semLugar = !c;
+    if (hist) b.cede = !c; // sem lugar, não é nem um empurrão invisível
     if (c) { poe(b, ...c); b.surge = 0; }
   }
 
@@ -488,11 +531,14 @@ export function createFazenda(ctx) {
   for (const e of ['terrain', 'object:add', 'object:remove', 'object:change', 'object:move']) events.on(e, marca);
 
   return {
-    list,
+    get list() { return aberta ? list : NINGUEM; },
     group,
+    /** Há um cercado fechado agora? (npc.js: lá dentro não é lugar de gente) */
+    get fechado() { if (hist && sujo) acha(); return fechado; },
     /** Bicho mais perto do ponto, ou null (alcance: 1,3 m do corpo). */
     perto(x, z) {
       let melhor = null, bd = TOCA;
+      if (!aberta) return null;
       for (const b of list) {
         if (b.semLugar || !b.group.visible) continue;
         const d = distancia(b, x, z);
@@ -514,7 +560,7 @@ export function createFazenda(ctx) {
     /** Células ocupadas: para não pôr nada em cima deles. */
     cells() {
       const r = [];
-      for (const b of list) if (!b.semLugar) { r.push([b.cx, b.cz]); if (indo(b)) r.push([b.nx, b.nz]); }
+      if (aberta) for (const b of list) if (!b.semLugar) { r.push([b.cx, b.cz]); if (indo(b)) r.push([b.nx, b.nz]); }
       return r;
     },
     /** Refaz o cercado e põe todos em lugar válido já (ao sair do modo edição; update() também faz isso sozinho). */
@@ -528,6 +574,7 @@ export function createFazenda(ctx) {
       vel = damp(vel, Math.min(6, Math.hypot(p.x - px, p.z - pz) / dt), 8, dt);
       px = p.x; pz = p.z;
       if (sujo) acha();
+      if (!aberta) return;
       for (const b of list) atualiza(b, dt);
       cerca();
       voam(dt);

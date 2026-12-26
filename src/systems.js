@@ -1,8 +1,12 @@
 // Regras do jogo: tempo, plantas, coleta, inventário, moedas, amizade, efeitos, álbum e sorteio de peixes.
 // Lógica pura, sem THREE nem DOM (roda em Node com um mundo falso).
 import { ARADA, N, KINDS, cellX, cellZ, clamp, isGrass } from './core.js';
-import { GIRAM, ITEMS, PRIZES, TIPOS } from './data/items.js';
+import { cellsOf } from './data/buildings.js';
+import { GIRAM, ITEMS, PRIZES, TIPOS, idsItens } from './data/items.js';
 import { MELHORIAS } from './data/vila.js';
+import { LOTES } from './data/receitas.js';
+import { AVISOS } from './data/falas-historia.js';
+import { itemDoPiso } from './oficina.js';
 import { WILD } from './world.js';
 
 /** Todos os números das regras ficam aqui. */
@@ -33,6 +37,8 @@ const isSand = (k) => KINDS[k]?.som === 'areia' && KINDS[k].id.startsWith('areia
 const STATS = ['frutas', 'conchas', 'plantadas', 'regadas', 'terraUp', 'terraDown', 'conversas', 'peixes', 'bichos', 'presentes', 'aradas'];
 const TOOLS = ['hand', 'shovel', 'can', 'net', 'rod', 'hoe'];
 const SHOVEL = ['raise', 'lower', 'floor'];
+/** Modos da pá na Ilha do Recomeço: Terra, Abaixar, Piso, Praia, Morro. */
+export const SHOVEL_HISTORIA = ['land', 'lower', 'floor', 'beach', 'raise'];
 const BUFFS = {
   correr: { on: 'Que energia! Você corre mais rápido.', off: 'A energia extra acabou.' },
   calma: { on: 'Os bichinhos confiam em você.', off: 'Os bichinhos voltaram a ficar ariscos.' },
@@ -49,11 +55,9 @@ const adultStage = (type) => (isFlower(type) ? RULES.flowerAdult : RULES.treeAdu
 const stageOf = (obj) => (Number.isFinite(obj.stage) ? obj.stage : adultStage(obj.type));
 const isAdult = (obj) => stageOf(obj) >= adultStage(obj.type);
 /** Cresce e bebe água? Pinheiro, coqueiro e arbusto só contam enquanto são mudas (com `stage`). */
-export const isCrop = (obj) => !!obj && (isPlant(obj.type) || (WILD.has(obj.type) && Number.isFinite(obj.stage)));
+export const isCrop = (obj) => !!obj && obj.corte === undefined && (isPlant(obj.type) || (WILD.has(obj.type) && Number.isFinite(obj.stage)));
 /** Dá para sacudir? Árvore, pinheiro, coqueiro e arbusto adultos, e flor aberta. */
-export const canShake = (obj) => !!obj && (isPlant(obj.type) || WILD.has(obj.type)) && isAdult(obj);
-/** Vai para a mão (state.hold) e depois para o chão. */
-const holdable = (item) => !!(item?.planta || item?.coloca);
+export const canShake = (obj) => !!obj && obj.corte === undefined && (isPlant(obj.type) || WILD.has(obj.type)) && isAdult(obj);
 const inAlbum = (item) => item?.tipo === 'peixe' || item?.tipo === 'bicho';
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -86,6 +90,9 @@ const itemDef = (id) => (Object.hasOwn(ITEMS, id) ? ITEMS[id] : null);
 export function createSystems(ctx) {
   const { state, events, world } = ctx;
   const toast = (msg) => ctx.ui?.toast?.(msg);
+  const nova = ctx.historia?.ativa === true; // Ilha do Recomeço (contrato 1.0)
+  /** Vai para a mão (state.hold) e depois para o chão. */
+  const holdable = (item) => !!(item?.planta || item?.coloca || (nova && item?.colocaHistoria));
 
   // ---------- estado sempre válido (saves antigos ou estragados) ----------
   state.minutes = Number.isFinite(state.minutes) ? ((state.minutes % DAY) + DAY) % DAY : 480;
@@ -101,8 +108,9 @@ export function createSystems(ctx) {
   state.stats ??= {};
   for (const k of STATS) state.stats[k] = Math.max(0, int(state.stats[k]));
 
-  if (!TOOLS.includes(state.tool)) state.tool = 'hand';
-  if (!SHOVEL.includes(state.shovel)) state.shovel = 'raise';
+  if (!(nova ? ctx.historia.temFerramenta(state.tool) : TOOLS.includes(state.tool))) state.tool = 'hand';
+  if (nova && state.shovel === 'raise' && !(state.stats.terraUp > 0)) state.shovel = 'land'; // a pá nova começa em Terra
+  if (!(nova ? SHOVEL_HISTORIA : SHOVEL).includes(state.shovel)) state.shovel = nova ? 'land' : 'raise';
   if (!KINDS[state.floor] || KINDS[state.floor].oculto) state.floor = 2;
   if (!holdable(itemDef(state.hold)) || !(state.inv[state.hold] > 0)) state.hold = null;
   for (const k of ['room', 'album', 'prizes', 'buff', 'talkedDay', 'vila', 'deserto']) if (!isObj(state[k])) state[k] = {};
@@ -121,16 +129,17 @@ export function createSystems(ctx) {
 
   // ---------- contadores ----------
   const count = (key, n = 1) => { state.stats[key] = int(state.stats[key]) + n; };
-  events.on('plant', ({ obj }) => { if (isCrop(obj)) count('plantadas'); });
+  events.on('plant', ({ obj }) => { if (isCrop(obj) || obj.type === 'horta') count('plantadas'); });
   events.on('water', () => count('regadas'));
   events.on('terrain', ({ op }) => {
     if (ctx.editor?.ativo) return; // só conta o que o personagem faz
-    if (op === 'raise') count('terraUp');
+    if (op === 'raise' || op === 'land' || op === 'beach') count('terraUp');
     else if (op === 'lower') count('terraDown');
     else if (op === 'till') count('aradas');
   });
   events.on('talk', () => count('conversas'));
   events.on('gift', () => count('presentes'));
+  if (nova) events.on('corte', ({ obj, resto }) => { if (!resto && obj.type !== 'rock') count('arvores'); });
 
   // ---------- inventário, moedas e amizade ----------
   /** Dá n itens; devolve quantos entraram. Todo item entra por aqui: é o que preenche o catálogo. */
@@ -243,7 +252,9 @@ export function createSystems(ctx) {
       if (!ctx.critters.release(item.modelo, p.x + Math.sin(r) * 0.9, p.z + Math.cos(r) * 0.9)) return no('Não dá para soltar aqui.');
       takeItem(id, 1);
       toast(`${item.nome}: livre de novo!`);
-    } else if (item.tipo === 'isca') return no('A isca vai sozinha quando você pesca.');
+    } else if (item.tipo === 'material') return no('É para construir. Veja o que dá para fazer na bancada.');
+    else if (item.tipo === 'piso') return no('Escolha este piso na pá, em Piso.');
+    else if (item.tipo === 'isca') return no('A isca vai sozinha quando você pesca.');
     else if (id === 'bouquet') return no('Chegue perto de um vizinho para dar o buquê.');
     else if (item.cidade) return no('O Prefeito Barnabé aceita para melhorar a vila.');
     else return no(item.tipo === 'peixe' ? 'Guarde para vender em qualquer loja.' : 'É bom para vender em qualquer loja.');
@@ -254,7 +265,13 @@ export function createSystems(ctx) {
   /** Aduba a planta à frente (ou embaixo) do jogador; devolve o motivo se não der. */
   function fertilize() {
     if (ctx.mode === 'dentro') return 'O adubo é para as plantas lá de fora.';
-    const plants = [ctx.player.frontCell(), ctx.player.cell()].map((c) => world.objectAt(c[0], c[1])).filter(isCrop);
+    const cells = [ctx.player.frontCell(), ctx.player.cell()].map((c) => world.objectAt(c[0], c[1]));
+    if (nova && cells.some((o) => ctx.horta.aduba(o))) {
+      takeItem('med_adubo', 1);
+      toast('A planta deu uma esticada!');
+      return '';
+    }
+    const plants = cells.filter(isCrop);
     if (!plants.length) return 'Fique de frente para uma planta.';
     const obj = plants.find((o) => !isAdult(o));
     if (!obj) return 'Essa planta já cresceu tudo.';
@@ -279,19 +296,22 @@ export function createSystems(ctx) {
     }
     toast(novo ? `Novo na coleção: ${item.nome}!` : `+1 ${item.nome}`);
     events.emit('catch', { id, novo, tipo: item.tipo });
-    if (novo && PRIZES.some((p) => p.marco === species())) toast('O prefeito tem um prêmio para você!');
+    if (novo && colecao() && PRIZES.some((p) => p.marco === species())) toast('O prefeito tem um prêmio para você!');
     return true;
   }
 
   const album = () => Object.keys(ITEMS).filter((id) => inAlbum(ITEMS[id])).map((id) => ({ id, vezes: int(state.album[id]) }));
   /** Todos os itens do jogo, em ordem de tipo: [{ id, visto }]. */
-  const catalog = () => TIPOS.flatMap((tipo) => Object.keys(ITEMS).filter((id) => ITEMS[id].tipo === tipo))
+  const catalog = () => TIPOS.flatMap((tipo) => idsItens(nova).filter((id) => ITEMS[id].tipo === tipo))
     .map((id) => ({ id, visto: state.visto?.[id] === true }));
   /** Quantas espécies diferentes já foram pegas. */
   const species = () => Object.keys(state.album).length;
 
+  /** O prefeito já guarda a coleção? (na história, só com a prefeitura de pé) */
+  const colecao = () => !nova || (ctx.historia.pronta('townhall') && ctx.historia.abriu('colecao'));
   /** Entrega os prêmios do prefeito já merecidos; devolve [{marco, coins, inv}] dos entregues agora. */
   function claimPrizes() {
+    if (!colecao()) return [];
     const n = species();
     const won = PRIZES.filter((p) => n >= p.marco && !state.prizes[p.marco]);
     for (const p of won) {
@@ -354,11 +374,22 @@ export function createSystems(ctx) {
   const live = (obj) => (obj ? world.find(obj.id) ?? null : null);
 
   /** Este item pode ser plantado (ou posto) nesta célula agora? Não muda nada: { ok, reason }. */
-  function canPlant(itemId, cx, cz) {
+  function canPlant(itemId, cx, cz, rot = 0) {
     const item = itemDef(itemId);
     const no = (reason) => ({ ok: false, reason });
     if (!holdable(item)) return no('Isso não dá para plantar.');
     if (!(state.inv[itemId] > 0)) return no('Você não tem mais disso.');
+    if (nova) {
+      if (item.horta) return ctx.horta.canPlantar(itemId, cx, cz);
+      if (itemId === 'ponte') return world.sculpt('bridge', cx, cz, undefined, true);
+      if (Object.hasOwn(LOTES, itemId)) return no('Terreno se põe com a pegada inteira.'); // quem põe é obra.js
+      if (itemId === 'bancada' && world.objects.some((o) => o.type === 'bancada')) return no(AVISOS.bancada_uma);
+      if (itemId === 'cama_folhas') {
+        const { cells, ok } = deita(cx, cz, rot);
+        if (!ok) return no(world.h(cx, cz) === 0 ? 'Na água não dá.' : 'Precisa de dois blocos livres. Tente girar.');
+        return cells.some(([x, z]) => occupied(x, z)) ? no('Tem alguém aí.') : { ok: true, reason: '' };
+      }
+    }
     if (!world.canPlace(cx, cz)) return no(world.h(cx, cz) === 0 ? 'Na água não dá.' : 'Não cabe aqui.');
     if (occupied(cx, cz)) return no('Tem alguém aí.');
     const kind = world.kind(cx, cz);
@@ -366,10 +397,22 @@ export function createSystems(ctx) {
     return { ok: true, reason: '' };
   }
 
+  /** A cama de folhas ocupa 2 células: o travesseiro e os pés, para onde ela olha. */
+  function deita(cx, cz, rot) {
+    const o = { type: 'cama_folhas', cx, cz, rot: ((int(rot) % 4) + 4) % 4 };
+    return { cells: cellsOf(o), ok: world.canPlaceObj(o) };
+  }
+
   /** Planta a semente ou a muda, ou põe o enfeite virado para `rot` (0..3). */
   function plant(itemId, cx, cz, rot = 0) {
-    const r = canPlant(itemId, cx, cz);
+    const r = canPlant(itemId, cx, cz, rot);
     if (!r.ok) return r;
+    if (nova && ITEMS[itemId].horta) return ctx.horta.plantar(itemId, cx, cz);
+    if (nova && itemId === 'ponte') {
+      const p = world.sculpt('bridge', cx, cz);
+      if (p.ok) takeItem(itemId, 1);
+      return p;
+    }
     const item = itemDef(itemId), type = item.planta || itemId;
     takeItem(itemId, 1);
 
@@ -388,6 +431,7 @@ export function createSystems(ctx) {
 
   function water(target) {
     const obj = live(target);
+    if (nova) return (isCrop(obj) || obj?.type === 'horta') && ctx.horta.regar(obj); // aqui a água é contada
     if (!isCrop(obj)) return false;
     if (obj.watered) {
       toast('Já está regada.');
@@ -405,7 +449,7 @@ export function createSystems(ctx) {
    */
   function shake(target) {
     const obj = live(target);
-    if (!obj || !(isPlant(obj.type) || WILD.has(obj.type))) return 0;
+    if (!obj || obj.corte !== undefined || !(isPlant(obj.type) || WILD.has(obj.type))) return 0;
     if (!isAdult(obj)) {
       toast('Ainda está crescendo.');
       return 0;
@@ -415,23 +459,28 @@ export function createSystems(ctx) {
     const tenta = obj.sacudida !== state.day;
     const muda = tenta && Math.random() < RULES.mudaChance ? mudaOf(obj) ?? seedOf(obj) : null;
     if (!n && !tenta) {
-      toast(tree ? `Sem ${fruitText(fruta, 0)} por hoje.` : 'Por hoje caiu tudo. Tente amanhã!');
+      toast(tree ? `Sem ${fruitText(fruta, 0)} por hoje.` : nova && obj.type === 'bush' ? AVISOS.arbusto_hoje : 'Por hoje caiu tudo. Tente amanhã!');
       return 0;
     }
+    const fibras = nova ? ctx.oficina.sacode(obj) : 0; // já avisa com `shake`
     obj.sacudida = state.day;
     obj.fruit = tree ? 0 : obj.fruit;
     if (n) world.change(obj);
     else ctx.save?.mark(); // nada muda no desenho
-    events.emit('shake', n ? { obj, fruta } : { obj });
+    if (!fibras) events.emit('shake', n ? { obj, fruta } : { obj });
     if (n) {
       gather(fruta, n, obj.cx, obj.cz, 1.1);
       count('frutas', n);
     }
     if (muda) gather(muda, 1, obj.cx, obj.cz, isFlower(obj.type) ? 0.5 : 1.1);
-    const got = [n && fruitText(fruta, n), muda && oneOf(muda)].filter(Boolean).join(' e ');
-    toast(got ? `+${got}` : tree ? `Sem ${fruitText(fruta, 0)} hoje.` : 'Só balançou, não caiu nada.');
+    const pede = fibras ? ctx.historia.pede('fibra') : null; // a conta da obra que pede corda
+    const got = [fibras && `${fibras} fibras`, n && fruitText(fruta, n), muda && oneOf(muda)].filter(Boolean).join(' e ');
+    toast(got ? `+${got}${pede ? `. ${pede.texto}: ${pede.tem}/${pede.precisa}` : ''}` : tree ? `Sem ${fruitText(fruta, 0)} hoje.` : 'Só balançou, não caiu nada.');
     return n;
   }
+
+  /** Enfeite que a mão guarda (na história, a porteira também). */
+  const guardavel = (type) => !!(itemDef(type)?.coloca || (nova && itemDef(type)?.colocaHistoria));
 
   /** Colhe ou guarda um objeto do chão; true se pegou. */
   function collect(target) {
@@ -457,7 +506,7 @@ export function createSystems(ctx) {
       toast(gotSeed ? '+1 flor e +1 semente' : '+1 flor');
       return true;
     }
-    if (itemDef(obj.type)?.coloca) {
+    if (guardavel(obj.type)) {
       world.remove(obj.id);
       gather(obj.type, 1, obj.cx, obj.cz);
       toast(`${itemDef(obj.type).nome}: de volta à mochila`);
@@ -466,10 +515,34 @@ export function createSystems(ctx) {
     return false;
   }
 
+  /** Na história, árvore adulta e pedra grande pedem ferramenta: o motivo, ou ''. */
+  function semMao(obj) {
+    if (!nova || obj.corte !== undefined) return '';
+    if (obj.type === 'rock') return AVISOS.pedra_sem_picareta;
+    return ['tree', 'pine', 'palm'].includes(obj.type) && isAdult(obj) ? AVISOS.arvore_mao : '';
+  }
+
+  /** As frutas maduras de uma árvore que vai cair vão para a mochila: { fruta: n }. */
+  function solta(obj) {
+    const n = obj.type === 'tree' ? clamp(int(obj.fruit), 0, RULES.maxFruit) : 0;
+    if (!n) return {};
+    const fruta = fruitOf(obj);
+    obj.fruit = 0;
+    gather(fruta, n, obj.cx, obj.cz, 1.1);
+    count('frutas', n);
+    return { [fruta]: n };
+  }
+
   /** Arranca planta, arbusto ou pedra: nenhuma célula fica presa para sempre. Planta devolve a semente ou a muda. */
   function uproot(target) {
     const obj = live(target);
     if (!obj) return false;
+    if (nova) {
+      if (obj.corte !== undefined) return ctx.oficina.tira(obj);
+      if (obj.type === 'horta') return ctx.horta.arrancar(obj);
+      const motivo = semMao(obj);
+      if (motivo) { toast(motivo); return false; }
+    }
     if (isFlower(obj.type) && isAdult(obj)) return collect(obj);
     if (!isPlant(obj.type) && !UPROOT.includes(obj.type)) return false;
     const seed = seedOf(obj), fruta = fruitOf(obj);
@@ -487,9 +560,42 @@ export function createSystems(ctx) {
   /** Dá um quarto de volta num enfeite com lado que já está no chão; true se girou. */
   function girar(target) {
     const obj = live(target);
-    if (!obj || !GIRAM.has(obj.type)) return false;
+    if (!obj || !(GIRAM.has(obj.type) || (nova && obj.type === 'bancada'))) return false;
     obj.rot = (int(obj.rot) + 1) % 4;
     world.change(obj);
+    return true;
+  }
+
+  // ---------- a pá na Ilha do Recomeço ----------
+  /** A pá mexeria aqui? Como world.canEdit, mais o bloco que o piso calçado gasta. */
+  function canTerreno(op, cx, cz, gente = [], floor = state.floor) {
+    if (nova && world.objectAt(cx, cz)?.type === 'horta') return { ok: false, reason: AVISOS.horta_ferramenta };
+    const r = world.canEdit(op, cx, cz, gente, op === 'floor' ? floor : undefined);
+    if (!nova || !r.ok || op !== 'floor') return r;
+    const item = itemDoPiso(floor);
+    return item && !(state.inv[item] > 0) && itemDoPiso(world.kind(cx, cz)) !== item ? { ok: false, reason: AVISOS.piso_acabou } : r;
+  }
+  /** Usa a pá (ou a enxada). O piso calçado que sai do chão volta para a mochila. */
+  function terreno(op, cx, cz, gente = [], floor = state.floor) {
+    const r = canTerreno(op, cx, cz, gente, floor);
+    if (!r.ok) return r;
+    const antes = world.h(cx, cz) > 0 ? itemDoPiso(world.kind(cx, cz)) : null;
+    const e = world.edit(op, cx, cz, gente, op === 'floor' ? floor : undefined);
+    if (!nova || !e.ok) return e;
+    const depois = world.h(cx, cz) > 0 ? itemDoPiso(world.kind(cx, cz)) : null;
+    if (antes !== depois) { // trocar o desenho do mesmo piso não gasta nada
+      if (depois) takeItem(depois, 1);
+      if (antes) addItem(antes, 1);
+    }
+    return e;
+  }
+  /** Pega de volta um pedaço de ponte (o píer do porto, não). */
+  function tiraPonte(cx, cz) {
+    if (!nova) return false;
+    const r = occupied(cx, cz) ? { ok: false, reason: 'Tem alguém contando com esta ponte.' } : world.sculpt('unbridge', cx, cz);
+    if (!r.ok) { toast(r.reason); return false; }
+    gather('ponte', 1, cx, cz);
+    toast('Ponte: de volta à mochila');
     return true;
   }
 
@@ -583,7 +689,7 @@ export function createSystems(ctx) {
     if (t?.clima !== 'chuva' || t.neve) { rainTold = false; nextRain = 0; return; }
     if ((nextRain -= dt) > 0) return;
     nextRain = 1;
-    let n = 0;
+    let n = nova ? ctx.horta.chuva() : 0;
     for (const obj of [...world.objects]) {
       if (!isCrop(obj) || isAdult(obj) || obj.watered) continue;
       obj.watered = true;
@@ -600,7 +706,8 @@ export function createSystems(ctx) {
   function newDay(minutes) {
     state.day += 1;
     state.minutes = minutes;
-    const grown = growAll();
+    let grown = growAll();
+    if (nova) { grown += ctx.horta.dia(); ctx.oficina.dia(); }
     spawnShells(RULES.maxShells);
     events.emit('day', { day: state.day });
     events.emit('hour', { hour: minutes / 60 });
@@ -609,6 +716,7 @@ export function createSystems(ctx) {
 
   function update(dt) {
     if (!(dt > 0) || !Number.isFinite(dt)) return;
+    if (ctx.historia?.parado) return; // até ganhar o machadinho, a manhã espera
     passBuffs(dt * RULES.minutesPerSecond);
     const total = state.minutes + dt * RULES.minutesPerSecond;
     const last = Math.floor(total / 60);
@@ -628,11 +736,12 @@ export function createSystems(ctx) {
 
   /** Dorme até as próximas 7h. Depois da meia-noite o dia já virou: só avança o relógio. */
   function sleep() {
+    if (ctx.historia?.parado) return;
     const wake = RULES.wakeHour * 60;
     passBuffs((wake - state.minutes + DAY) % DAY || DAY);
     if (state.minutes < wake) {
       state.minutes = wake;
-      const grown = growAll(true); // o que foi regado de madrugada também cresce
+      const grown = growAll(true) + (nova ? ctx.horta.dia() : 0); // o que foi regado de madrugada também cresce
       events.emit('hour', { hour: RULES.wakeHour });
       if (grown > 0) toast(grown === 1 ? 'Uma planta cresceu!' : `${grown} plantas cresceram!`);
     } else newDay(wake);
@@ -649,6 +758,7 @@ export function createSystems(ctx) {
 
   return {
     update, hour, clock, isNight, addFriend, water, canPlant, plant, sleep,
+    canTerreno, terreno, tiraPonte, semMao, gather, solta, mudaDe: mudaOf,
     collect, uproot, shake, shakeTree: shake, girar, addItem, takeItem, addCoins,
     buff, useItem, healing, melhorias, entregar, addCatch, album, catalog, species, claimPrizes, pickFish,
   };

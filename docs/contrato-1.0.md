@@ -301,3 +301,9 @@ Modelo que falta não derruba o jogo: `props.js` avisa no console e segue; `make
 - `world.house` na história sem casa: `existe:false`, com lugar, giro e porta da prefeitura. Já feitos em `world.js`: `raiz`, `moradas`, `buildingOf`. O resto da seção 7 é do level.
 - `npc.js` já cria só quem está na ilha; criar na `chegada` é da simulação. `props.js` já desenha a ruína da prefeitura e do chafariz; estacas, toco e horta entram na onda 1 (técnico).
 - `mapa-historia.js` é provisório (ilha lisa). `historia.parado` já funciona, mas `systems.js` ainda não o consulta.
+
+## 16. Sons (som)
+Saem sozinhos pelos eventos da seção 5: quem emite o evento não chama `play` (sairia dobrado). Só com `play()`: `cadeado` (interact, plaquinha trancada), `ondas` (abertura, tela escura), `olhos` (abertura, pálpebras abrindo). `sacode` emite `shake{obj}`. O "tum" da árvore sai 0,85 s depois de `corte`; as palmas da obra pronta, de 0,35 a 2,75 s. `abertura.deve` continua verdadeiro durante a cena.
+
+## 17. Ícones (objetos)
+Interface: `ui_missao ui_fazer ui_martelo ui_cadeado ui_cadeado_aberto ui_entregar ui_gota ui_gota_vazia ui_barco ui_guardar ui_trazer ui_ilha_vila ui_ilha_historia`. Pá na história: `pa_` + `state.shovel` (não `ui_`). Ferramentas: `tool_axe tool_pick tool_regadorzao`; toda receita atende pelo próprio id. Obras: `obra_` + chave de `OBRAS` (`obra_house`, `obra_cottage_a:esquilo`). Lotes: id do item.

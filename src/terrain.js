@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { N, KINDS, LEVEL_H, WATER_Y, ARADA, isGrass, cellX, cellZ, toCell, inMap, idx, hash, clamp, lerp } from './core.js';
 import { curve, curveUniform, focusUniform, tempoUniforms } from './material.js';
+import { RUINA } from './canteiro.js';
+import { isBuilding, lotOf } from './data/buildings.js';
 
 const HALF = N / 2;
 const ARC = 3;          // segmentos por canto redondo
@@ -1065,6 +1067,7 @@ export function createTerrain(ctx) {
     const c = [x, y, z], mid = blotch(x, z);
     b.piso = kind;
     ring.forEach((p) => { p.m = blotch(p.x, p.z); });
+    if (historia?.[idx(cx, cz)]) { mid[2] = MOLHADO; for (const p of ring) p.m[2] = MOLHADO; }
     for (let i = 0; i < ring.length; i++) {
       const p = ring[i], q = ring[(i + 1) % ring.length];
       b.tri(c, UP, mid, [p.x, y, p.z], UP, p.m, [q.x, y, q.z], UP, q.m);
@@ -1072,10 +1075,12 @@ export function createTerrain(ctx) {
   }
 
   /** Terra arada: três leiras fofas por célula, por cima do chão liso. Vão emendando nas células aradas ao lado (leste e oeste). */
+  const MOLHADO = 1.5; // escurece 45%: a mesma conta da sombra da beirada
   const LEIRA = 0.085, CORTES = [[0, 0], [0.2, 0.62], [0.5, 1], [0.8, 0.62], [1, 0]]; // perfil: [de lado a lado, altura]
   function leiras(cx, cz) {
     const L = H(cx, cz), y = L * LEVEL_H + 0.002, segue = (dx) => H(cx + dx, cz) === L && K(cx + dx, cz) === ARADA;
     const x0 = cx - HALF, z0 = cz - HALF, a = segue(-1) ? 0 : 0.09, d = segue(1) ? 1 : 0.91, M = 5;
+    const agua = historia?.[idx(cx, cz)] ?? 0;
     b.piso = ARADA;
     for (let j = 0; j < 3; j++) {
       const rows = [];
@@ -1087,7 +1092,7 @@ export function createTerrain(ctx) {
         rows.push(CORTES.map(([t, k]) => {
           const z = meio + (t * 2 - 1) * largo, incl = Math.cos(t * Math.PI) * alto / largo * 1.7;
           const n = [i === 0 && a ? -0.7 : i === M && d < 1 ? 0.7 : 0, 1, -incl], m = Math.hypot(...n);
-          return { p: [warpX(x, z), y + alto * k, warpZ(x, z)], n: n.map((v) => v / m), c: blotch(x, z) };
+          return { p: [warpX(x, z), y + alto * k, warpZ(x, z)], n: n.map((v) => v / m), c: agua ? [...blotch(x, z).slice(0, 2), MOLHADO] : blotch(x, z) };
         }));
       }
       for (let i = 0; i < M; i++) for (let t = 0; t + 1 < CORTES.length; t++) {
@@ -1259,6 +1264,14 @@ export function createTerrain(ctx) {
 
   /** Altura desenhada: a ponte é água para o terreno (as tábuas são de pontes.js). */
   const altura = (cx, cz) => (world.isBridge(cx, cz) ? 0 : world.h(cx, cz));
+  // História: o terreno em obra vira chão batido, e a terra arada com planta regada escurece até de manhã.
+  const historia = ctx.historia?.ativa ? new Uint8Array(N * N) : null; // terra molhada desenhada
+  const BATIDO = KINDS.findIndex((k) => k.id === 'caminho');
+  const piso = (cx, cz) => {
+    const k = world.kind(cx, cz), o = historia && isGrass(k) ? world.objectAt(cx, cz) : null;
+    return o?.obra && !(o.type in RUINA) ? BATIDO : k;
+  };
+  const molhada = (cx, cz) => (world.kind(cx, cz) === ARADA && world.objectAt(cx, cz)?.watered ? 1 : 0);
 
   let pending = null; // { cx, cz, h, k } que está subindo
   let t = 0, mode = 0, baseY = 0; // mode: 0 nada, 1 sobe, -1 afunda
@@ -1272,7 +1285,8 @@ export function createTerrain(ctx) {
     for (let cz = 0; cz < N; cz++) {
       for (let cx = 0; cx < N; cx++) {
         hs[idx(cx, cz)] = altura(cx, cz);
-        ks[idx(cx, cz)] = world.kind(cx, cz);
+        ks[idx(cx, cz)] = piso(cx, cz);
+        if (historia) historia[idx(cx, cz)] = molhada(cx, cz);
       }
     }
     for (let cz = 0; cz < N; cz++) for (let cx = 0; cx < N; cx++) setTexel(cx, cz);
@@ -1291,14 +1305,14 @@ export function createTerrain(ctx) {
     commit();
     if (lote || ctx.editor?.ativo) { // de uma vez, sem animação: só os pedaços tocados se refazem, uma vez por quadro
       for (const [x, z] of lote ?? [[cx, cz]]) {
-        const i = idx(x, z), h = altura(x, z), k = world.kind(x, z);
+        const i = idx(x, z), h = altura(x, z), k = piso(x, z);
         if (hs[i] !== h || ks[i] !== k) setCell(x, z, h, k);
       }
       if (mode) { mode = 0; block.visible = false; }
       tarde = true;
       return;
     }
-    const i = idx(cx, cz), h0 = hs[i], k0 = ks[i], h = altura(cx, cz), k = world.kind(cx, cz);
+    const i = idx(cx, cz), h0 = hs[i], k0 = ks[i], h = altura(cx, cz), k = piso(cx, cz);
     const x = cellX(cx), z = cellZ(cz);
     const dust = isGrass(k) ? DUST : KINDS[k].cor[0];
     block.visible = false;
@@ -1326,6 +1340,21 @@ export function createTerrain(ctx) {
       block.visible = true;
     }
   });
+
+  if (historia) {
+    const olha = ({ obj }) => {
+      if (isBuilding(obj.type)) { // obra que começou, terminou ou saiu do lugar
+        for (const [x, z] of lotOf(obj)) { const i = idx(x, z), k = piso(x, z); if (ks[i] !== k) { setCell(x, z, hs[i], k); tarde = true; } }
+        return;
+      }
+      const i = idx(obj.cx, obj.cz), m = molhada(obj.cx, obj.cz);
+      if (historia[i] === m) return;
+      historia[i] = m;
+      chunkAt(obj.cx, obj.cz).dirty = tarde = true;
+    };
+    for (const n of ['object:add', 'object:change', 'object:remove']) events.on(n, olha);
+    events.on('object:move', ({ obj, from }) => { if (from) olha({ obj: { ...obj, ...from } }); });
+  }
 
   rebuild();
 

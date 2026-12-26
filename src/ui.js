@@ -1,14 +1,23 @@
 // Interface: relógio, avisos, conversa, janela única com abas, lojas, guarda-roupa, editor da casa e toque.
+// Na Ilha do Recomeço, também: Fazer (bancada), obra (plaquinha), Missões, cartãozinho, pensamento e dica (contrato 1.0).
 // A estrutura fica em index.html e o visual em style.css; aqui só o comportamento.
-import { ITEMS, SHOPS, PRIZES } from './data/items.js';
+import { ITEMS, SHOPS, PRIZES, idsItens } from './data/items.js';
+import { BUILDINGS } from './data/buildings.js';
+import { AVISOS, PENSA } from './data/falas-historia.js';
+import { MISSOES } from './data/historia.js';
+import { NPCS } from './data/npcs.js';
+import { DE_ONDE, GRUPOS, LOTES, PISOS_ITEM } from './data/receitas.js';
 import { KINDS, clamp } from './core.js';
 import { LOOK, LOOK_SLOTS } from './outfit.js';
-import { icon, kindIcon } from './icons.js';
+import { ICON_IDS, icon, kindIcon } from './icons.js';
+import { rostos } from './mapa/gente.js';
+import { pinceis } from './mapa/pincel.js';
 import { ESTACOES } from './tempo.js';
 import { createMapView } from './mapview.js';
-import { optionsPanel } from './options.js';
+import { createArquivo } from './menu.js';
+import { optionsPanel, vizinho as neighbor } from './options.js';
 
-/** Ferramentas na ordem das teclas 1 a 6. uso: o que "Usar" faz com ela. */
+/** Ferramentas na ordem das teclas 1 a 8 (as duas últimas, só na história). uso: o que "Usar" faz com ela. */
 export const TOOLS = [
   { id: 'hand', nome: 'Mão', uso: 'Guarda enfeites e arranca plantas e pedras.' },
   { id: 'shovel', nome: 'Pá', uso: 'Mexe no bloco à sua frente.' },
@@ -16,8 +25,19 @@ export const TOOLS = [
   { id: 'net', nome: 'Rede', uso: 'Chegue devagar e pegue bichinhos.' },
   { id: 'rod', nome: 'Vara', uso: 'De frente para a água. Boia afundou? Use de novo!' },
   { id: 'hoe', nome: 'Enxada', uso: 'Prepara a terra: nela, as plantas crescem mais rápido.' },
+  { id: 'axe', nome: 'Machadinho', uso: 'Derruba árvores. Elas voltam em dois dias!' },
+  { id: 'pick', nome: 'Picareta', uso: 'Quebra as pedras grandes e acha ferro.' },
 ];
-const toolArt = (id) => (id === 'hoe' ? 'hoe' : `tool_${id}`);
+/** O que muda no uso delas na história. */
+const USO_HISTORIA = {
+  hand: 'Guarda enfeites, cata o que está no chão e tira mudas e flores.',
+  can: 'Uma gota por bloco. Encha no mar, no lago ou no chafariz.',
+  hoe: 'Prepara a terra para plantar a horta.',
+};
+/** Primeiro desenho que existir na lista; sem nenhum, o último (vira o pacotinho). */
+const TEM_ARTE = new Set(ICON_IDS);
+const arte = (...ids) => ids.find((id) => TEM_ARTE.has(id)) ?? ids.at(-1);
+const toolArt = (id) => arte(...(id === 'hoe' ? ['hoe'] : [`tool_${id}`, id]));
 /** Painel de testes. ate: última hora em que o período ainda vale. */
 const PERIODOS = [
   { nome: 'Manhã', arte: 'ui_manha', hora: 7, ate: 9 },
@@ -39,6 +59,14 @@ const SHOVEL = [
   { id: 'lower', nome: 'Abaixar', tecla: 'X' },
   { id: 'floor', nome: 'Piso', tecla: 'C' },
 ];
+/** Na história, em blocos inteiros: Terra enche até o chão, Praia faz areia e Morro sobe um degrau. */
+const SHOVEL_HISTORIA = [
+  { id: 'land', nome: 'Terra', tecla: 'Z' },
+  { id: 'lower', nome: 'Abaixar', tecla: 'X' },
+  { id: 'floor', nome: 'Piso', tecla: 'C' },
+  { id: 'beach', nome: 'Praia', tecla: 'V' },
+  { id: 'raise', nome: 'Morro', tecla: 'G' },
+];
 /** Abas da janela única: id, nome, ícone e tecla que abre direto. */
 const TABS = [
   { id: 'mochila', nome: 'Mochila', arte: 'ui_bag', tecla: 'I' },
@@ -49,8 +77,13 @@ const TABS = [
 ];
 const TYPES = {
   fruta: 'Frutas', lanche: 'Lanches', remedio: 'Remédios', achado: 'Achados', semente: 'Sementes',
-  enfeite: 'Enfeites', isca: 'Iscas', peixe: 'Peixes', bicho: 'Bichos',
+  enfeite: 'Enfeites', isca: 'Iscas', peixe: 'Peixes', bicho: 'Bichos', material: 'Materiais', horta: 'Colheitas', piso: 'Pisos',
 };
+/** Id do piso (KINDS) -> item que ele gasta; fora daqui, é de graça. */
+const BLOCO_DE = Object.fromEntries(Object.entries(PISOS_ITEM).flatMap(([item, pisos]) => pisos.map((k) => [k, item])));
+const GOTA = icon('ui_gota', 16);
+/** Onde se compra em cada loja: a construção que precisa estar pronta. */
+const PREDIO = { cartola: 'townhall', ...Object.fromEntries(Object.entries(BUILDINGS).filter(([, b]) => b.loja).map(([type, b]) => [b.loja, type])) };
 const MIN_BLOCKS = 24;      // a mochila sempre mostra pelo menos isto
 const DOUBLE = 0.4;         // s entre os dois toques que usam o item direto
 const HOLD_WAIT = 0.35, HOLD_EVERY = 0.07; // s: segurar uma seta do editor repete
@@ -58,6 +91,10 @@ const HOLD_WAIT = 0.35, HOLD_EVERY = 0.07; // s: segurar uma seta do editor repe
 const LETTER = 0.035;       // s por letra na tela (o murmúrio sai a cada 2 letras = 0,07 s)
 const COMMA = 0.12;         // pausa extra na pontuação
 const TOAST = 2.8;          // s de cada aviso
+const CONTA = 2;            // s do aviso com a conta de uma obra
+const CARTAO = 4;           // s do cartãozinho de missão, antes de voar para o relógio
+const VOO = 0.45;           // s do voo
+const DICA_MAX = 25;        // s: uma dica esquecida some sozinha
 const FLASH = 1.5;          // s do ícone do que está na mão, ao trocar
 const HURT = 0.45;          // s de tremida dos corações
 const FADE = 0.2;           // s para escurecer e para clarear
@@ -80,8 +117,18 @@ export function createUI(ctx) {
   const { state, events } = ctx;
   const root = $('ui');
   const play = (name) => ctx.audio?.play(name);
-  const holdable = (id) => !!(ITEMS[id]?.planta || ITEMS[id]?.coloca);
-  const owned = () => Object.keys(ITEMS).filter((id) => state.inv[id] > 0);
+  /** Ilha do Recomeço? Tudo o que é só dela começa por aqui. */
+  const nova = ctx.historia?.ativa === true;
+  const holdable = (id) => !!(ITEMS[id]?.planta || ITEMS[id]?.coloca || (nova && ITEMS[id]?.colocaHistoria));
+  const owned = () => idsItens(nova).filter((id) => state.inv[id] > 0);
+  const modos = nova ? SHOVEL_HISTORIA : SHOVEL;
+  const modeArt = (m) => `${nova ? 'pa' : 'ui'}_${m.id}`;
+  /** Ferramentas que a pessoa tem; `tecla` é sempre a mesma para cada uma. */
+  const ferramentas = () => TOOLS.map((t, i) => ({ ...t, tecla: i + 1, uso: (nova && USO_HISTORIA[t.id]) || t.uso })).filter((t) => (nova ? ctx.historia.temFerramenta(t.id) : t.tecla <= 6));
+  /** Blocos que restam do piso k (índice em KINDS); null = de graça. */
+  const blocos = (k) => (nova && BLOCO_DE[KINDS[k]?.id] ? state.inv[BLOCO_DE[KINDS[k].id]] ?? 0 : null);
+  /** Na história, moeda só serve depois da prefeitura pronta. */
+  const usaMoeda = () => !nova || ctx.historia.pronta('townhall');
   const inside = () => ctx.mode === 'dentro';
   /** No deserto, com espada e escudo na mão. */
   const armed = () => !!ctx.combate?.armado;
@@ -116,14 +163,18 @@ export function createUI(ctx) {
 
   // ---------- avisos ----------
   const toasts = [];
-  /** art: ícone opcional ao lado do texto. */
-  function toast(msg, art) {
+  /** art: ícone opcional ao lado do texto. conta: aviso de `chave`, que troca de número no lugar em vez de empilhar. */
+  function toast(msg, art, chave) {
     if (!msg) return;
-    const old = toasts.find((t) => t.msg === msg);
-    if (old) { old.left = TOAST; return; }
+    const s = chave ? CONTA : TOAST, old = toasts.find((t) => t.msg === msg || (chave && t.chave === chave));
+    if (old) {
+      old.left = s;
+      if (old.msg !== msg) { old.msg = msg; old.node.lastChild.textContent = msg; }
+      return;
+    }
     const node = el('div', { className: 'aviso' }, art && pic(art, 28), el('span', { textContent: msg }));
     $('avisos').append(node);
-    toasts.push({ msg, node, left: TOAST });
+    toasts.push({ msg, node, left: s, chave });
     if (toasts.length > 3) toasts.shift().node.remove();
   }
 
@@ -327,26 +378,6 @@ export function createUI(ctx) {
     list.forEach((b, i) => b.classList.toggle('sel', i === win.sel));
     if (scroll) list[win.sel].scrollIntoView({ block: 'nearest' });
   }
-  /** Botão mais próximo na direção da seta (as janelas têm grades, não só listas). */
-  function neighbor(list, from, [dx, dz]) {
-    const a = list[from].getBoundingClientRect();
-    let best = -1, score = Infinity;
-    list.forEach((b, i) => {
-      if (i === from) return;
-      const r = b.getBoundingClientRect();
-      // distância entre as bordas na direção da seta, e desvio para o lado
-      const ahead = dx ? (dx > 0 ? r.left - a.right : a.left - r.right) : (dz > 0 ? r.top - a.bottom : a.top - r.bottom);
-      if (ahead < -4) return;
-      const side = dx ? Math.max(0, r.top - a.bottom, a.top - r.bottom) : Math.max(0, r.left - a.right, a.left - r.right);
-      const drift = dx ? Math.abs(r.top + r.height / 2 - a.top - a.height / 2) : Math.abs(r.left + r.width / 2 - a.left - a.width / 2);
-      if (dx && side > 0) return; // para os lados, só na mesma linha
-      // nas opções cada linha ocupa a largura toda: vale a mais próxima, onde quer que esteja o botão
-      const d = ahead + (dz && b.closest('.opcoes') ? drift * 0.02 : side * 2 + drift * 0.3);
-      if (d < score) { score = d; best = i; }
-    });
-    return best;
-  }
-
   /** Setas para os lados num controle deslizante ou numa lista mudam o valor. */
   function adjust(input, dir) {
     if (input.type === 'range') {
@@ -480,17 +511,18 @@ export function createUI(ctx) {
   }
 
   // ---------- janela única ----------
+  const abas = TABS.map((o) => (nova && o.id === 'objetivos' ? { ...o, nome: 'Missões', arte: 'ui_missao' } : o));
   let hubTab = 'mochila';
   const tabId = ({ id }) => `aba${id[0].toUpperCase()}${id.slice(1)}`;
-  $('marcadores').append(...TABS.map((t) => el('button', {
+  $('marcadores').append(...abas.map((t) => el('button', {
     id: tabId(t), role: 'tab', title: `${t.nome} (${t.tecla})`, ariaLabel: t.nome, onclick: () => showTab(t.id),
     innerHTML: `${icon(t.arte, 34)}<span>${t.nome}</span><kbd>${t.tecla}</kbd>`,
   })));
 
   function showTab(id) {
     hubTab = id;
-    const t = TABS.find((o) => o.id === id), page = pages[id];
-    for (const o of TABS) {
+    const t = abas.find((o) => o.id === id), page = pages[id];
+    for (const o of abas) {
       $(tabId(o)).classList.toggle('ativo', o === t);
       $(tabId(o)).ariaSelected = String(o === t);
     }
@@ -511,9 +543,11 @@ export function createUI(ctx) {
   function itemAction(id) {
     const it = ITEMS[id];
     if (state.hold === id) return { texto: 'Guardar' };
+    if (nova && it.tipo === 'material') return { aviso: `Para obras e para a bancada. ${DE_ONDE[id] ?? ''}` };
+    if (nova && it.tipo === 'piso' && !it.coloca) return { aviso: 'Escolha a pá, em Piso, e ponha onde quiser.' };
     const friend = ctx.interact.giftFor(id); // vizinho perto que ainda pode ganhar presente hoje
     if (friend) return { texto: `Dar para ${friend.data.nome}` };
-    if (it.tipo === 'fruta' || it.tipo === 'lanche') return { texto: 'Comer' };
+    if (it.tipo === 'fruta' || it.tipo === 'lanche' || it.tipo === 'horta') return { texto: 'Comer' };
     if (it.cidade) return { aviso: 'O Prefeito Barnabé aceita para melhorar a vila.' };
     if (id === 'bouquet') return { aviso: 'Chegue perto de um vizinho para dar de presente (um por dia).' };
     if (it.tipo === 'isca') return { aviso: 'É usada sozinha quando você pesca.' };
@@ -546,30 +580,41 @@ export function createUI(ctx) {
     className: `ferramenta${on ? ' ativa' : ''}`, title: `${nome} (${tecla})`, ariaLabel: nome, ariaPressed: String(!!on), data,
     innerHTML: `${icon(art, 38)}<span>${nome}</span><kbd>${tecla}</kbd>`, onclick,
   });
+  /** Na história, o regador mostra as gotas e o piso calçado, os blocos que restam. */
+  const selo = (n, agua) => el('i', { className: `selo${agua ? ' agua' : ''}${n > 0 ? '' : ' acabou'}`, innerHTML: agua ? GOTA : '' }, String(n));
+  const gotas = (id) => nova && id === 'can' && selo(ctx.horta.agua, true);
   function pickTool(id, close) {
     if (inside()) { noTools(); return; }
     setTool(id);
     bagTool = true;
     if (close) closeWindow(); else refresh();
   }
-  const toolbar = () => el('div', { className: 'ferramentas', role: 'group', ariaLabel: 'Ferramentas' }, ...TOOLS.map((t, i) => {
-    const b = toolButton(toolArt(t.id), t.nome, i + 1, t.id === state.tool && !state.hold, { tool: t.id }, () => pickTool(t.id, twice(t.id)));
+  const toolbar = () => el('div', { className: 'ferramentas', role: 'group', ariaLabel: 'Ferramentas', data: { n: ferramentas().length } }, ...ferramentas().map((t) => {
+    const b = toolButton(toolArt(t.id), t.nome, t.tecla, t.id === state.tool && !state.hold, { tool: t.id }, () => pickTool(t.id, twice(t.id)));
+    b.append(gotas(t.id) || '');
     b.confirm = () => pickTool(t.id, bagTool && t.id === state.tool && !state.hold); // Enter de novo fecha
     return b;
   }));
   function toolDetail() {
-    const t = TOOLS.find((o) => o.id === state.tool);
+    const t = ferramentas().find((o) => o.id === state.tool) ?? ferramentas()[0];
+    if (t.id === 'can' && nova) return [about(toolArt(t.id), t.nome, t.uso), chips(chip(pic('ui_gota', 20), `${ctx.horta.agua} de ${ctx.horta.cabe} gotas`))];
     if (t.id !== 'shovel') return [about(toolArt(t.id), t.nome, t.uso)];
-    const floor = KINDS[state.floor];
+    const floor = KINDS[state.floor], resta = blocos(state.floor);
+    const lista = KINDS.map((k, i) => i).filter((i) => !KINDS[i].oculto && blocos(i) !== 0);
     return [
       state.shovel !== 'floor' && about('tool_shovel', t.nome, t.uso),
-      el('div', { className: 'modos', role: 'group', ariaLabel: 'O que a pá faz' }, ...SHOVEL.map((m) => toolButton(`ui_${m.id}`, m.nome, m.tecla,
+      el('div', { className: 'modos', role: 'group', ariaLabel: 'O que a pá faz', data: { n: modos.length } }, ...modos.map((m) => toolButton(modeArt(m), m.nome, m.tecla,
         m.id === state.shovel, { shovel: m.id }, () => setShovel(m.id)))),
-      state.shovel === 'floor' && el('b', { className: 'nomePiso', textContent: floor?.nome ?? '' }),
-      state.shovel === 'floor' && el('div', { className: 'pisos', role: 'group', ariaLabel: 'Pisos' }, ...KINDS.map((k, i) => !k.oculto && el('button', {
-        className: `piso${i === state.floor ? ' ativa' : ''}`, title: k.nome, ariaLabel: `Piso: ${k.nome}`, ariaPressed: String(i === state.floor),
-        innerHTML: kindIcon(i, 44), data: { floor: i }, onclick: () => { setFloor(i); if (twice(`piso${i}`)) closeWindow(); },
-      })).filter(Boolean)),
+      state.shovel === 'floor' && el('b', { className: 'nomePiso', textContent: `${floor?.nome ?? ''}${resta === null ? '' : `: ${resta === 1 ? 'resta 1 bloco' : `restam ${resta} blocos`}`}` }),
+      state.shovel === 'floor' && el('div', { className: 'pisos', role: 'group', ariaLabel: 'Pisos' }, ...lista.map((i) => {
+        const k = KINDS[i], n = blocos(i), b = el('button', {
+          className: `piso${i === state.floor ? ' ativa' : ''}`, title: k.nome, ariaLabel: `Piso: ${k.nome}${n === null ? '' : `, ${n}`}`, ariaPressed: String(i === state.floor),
+          innerHTML: kindIcon(i, 44), data: { floor: i }, onclick: () => { setFloor(i); if (twice(`piso${i}`)) closeWindow(); },
+        });
+        if (n !== null) b.append(selo(n));
+        return b;
+      })),
+      state.shovel === 'floor' && nova && !Object.keys(PISOS_ITEM).some((id) => state.inv[id] > 0) && note('Pedra, madeira e tijolinho se fazem na bancada.'),
     ];
   }
   function itemDetail() {
@@ -578,10 +623,31 @@ export function createUI(ctx) {
     return [
       about(bagItem, it.nome, it.desc),
       chips(chip(`Você tem ${state.inv[bagItem]}`), heal > 0 ? chip(...hearts(heal, heal).map((h) => pic(h, 22)))
-        : it.venda > 0 && chip('Vale', coins(it.venda))),
+        : vale(bagItem) > 0 && usaMoeda() && chip('Vale', coins(vale(bagItem)))),
       act.texto ? buttons(action(act.texto, () => useItem(bagItem))) : note(act.aviso),
+      ITEMS[bagItem].tipo === 'material' && montar(),
     ];
   }
+  /** Preço de venda nesta ilha; 0 = não se vende. */
+  const vale = (id) => ctx.shop?.preco(id) ?? ITEMS[id].venda;
+  /** História: a bancada se faz aqui mesmo, com troncos, e vai direto para a mão. */
+  function montar() {
+    const r = nova && ctx.oficina.receitas(null).find((o) => o.id === 'bancada');
+    if (!r || r.jaTem) return null;
+    const monta = () => {
+      const feito = ctx.oficina.fazer('bancada', 1, null);
+      if (!feito.ok) { toast(feito.reason); play('error'); return; }
+      ctx.player?.setTool(state.tool);
+      closeWindow();
+      toast('Bancada na mão. Escolha um lugar e toque em Usar.', 'bancada');
+      touched();
+    };
+    const b = action('', r.pode ? monta : () => { play('error'); toast(DE_ONDE[r.pede[0].id], r.pede[0].id); }, `${r.pode ? 'acao' : 'caro'} montar`);
+    b.append(pic('bancada', 34), el('span', { textContent: 'Montar bancada' }), ...r.pede.map((p) => conta(p)));
+    return buttons(b);
+  }
+  /** "3/8" com o desenho; verde quando já chega. */
+  const conta = ({ id, tem, precisa }) => el('span', { className: `ficha${tem >= precisa ? ' tem' : ''}`, title: ITEMS[id]?.nome ?? '' }, pic(id, 24), `${Math.min(tem, precisa)}/${precisa}`);
   /** "Dia 8" com o desenho da estação; o nome dela some em tela estreita. */
   function dayChip() {
     const nome = ESTACOES[ctx.tempo?.estacao]?.nome;
@@ -596,11 +662,12 @@ export function createUI(ctx) {
       bagTool = state.tool !== 'hand' && !state.hold && !inside();
       if (state.hold) bagItem = state.hold;
     },
-    extra: () => [dayChip(), balance()],
+    extra: () => [dayChip(), usaMoeda() && balance()].filter(Boolean),
     draw() {
-      const list = owned();
-      bagItem = keep(list, bagItem);
-      return [pane([!armed() && toolbar(), scroll(grid(list.map((id) => block({
+      const list = owned(), materiais = nova ? list.filter((id) => ['material', 'piso'].includes(ITEMS[id].tipo) && !ITEMS[id].coloca) : [];
+      const outros = materiais.length ? list.filter((id) => !materiais.includes(id)) : list;
+      bagItem = keep([...outros, ...materiais], bagItem);
+      const bloco = (id) => block({
         id, label: `${ITEMS[id].nome}, ${state.inv[id]}`, tag: state.inv[id], chosen: !bagTool && id === bagItem, hand: id === state.hold,
         pick: (e) => {
           bagItem = id;
@@ -608,7 +675,9 @@ export function createUI(ctx) {
           if (e && twice(id)) useItem(id); else refresh();
         },
         confirm: () => useItem(id),
-      })), MIN_BLOCKS))], bagTool ? toolDetail() : itemDetail())];
+      });
+      const partes = materiais.length ? [el('h3', { textContent: 'Materiais' }), grid(materiais.map(bloco)), el('h3', { textContent: 'O resto da mochila' }), grid(outros.map(bloco), 1)] : [grid(outros.map(bloco), MIN_BLOCKS)];
+      return [pane([!armed() && toolbar(), scroll(...partes)], bagTool ? toolDetail() : itemDetail())];
     },
   };
 
@@ -617,10 +686,11 @@ export function createUI(ctx) {
   const isCaught = (id) => state.album?.[id] > 0;
   const hours = ([a, b]) => `das ${a}h às ${b}h`;
   const PLACE = { mar: 'no mar', lago: 'no lago', tudo: 'no mar e no lago' };
-  const sellers = (id) => Object.values(SHOPS).filter((s) => s.itens.includes(id)).map((s) => s.nome).join(', ');
+  const lojas = () => (nova ? Object.keys(PREDIO).filter((s) => SHOPS[s] && ctx.historia.pronta(PREDIO[s])) : Object.keys(SHOPS));
+  const sellers = (id) => lojas().filter((s) => (ctx.shop?.itens(s) ?? SHOPS[s].itens).includes(id)).map((s) => SHOPS[s].nome).join(', ');
   const clue = (id, it = ITEMS[id]) => (it.tipo === 'peixe' ? `Vive ${PLACE[it.onde]}${it.horas ? `, ${hours(it.horas)}` : ', a qualquer hora'}.`
     : it.tipo === 'bicho' ? 'Pegue com a rede. Chegue devagarinho!'
-      : sellers(id) ? `À venda: ${sellers(id)}.` : 'Procure pela ilha.');
+      : sellers(id) ? `À venda: ${sellers(id)}.` : (nova && DE_ONDE[id]) || 'Procure pela ilha.');
   /** Todos os itens do jogo: [{ id, visto }]. */
   const catalog = () => ctx.systems.catalog?.() ?? Object.keys(ITEMS).map((id) => ({ id, visto: !!(state.visto?.[id] || state.inv[id] > 0 || isCaught(id)) }));
 
@@ -641,7 +711,7 @@ export function createUI(ctx) {
     }))], [
       about(id, seen ? it.nome : '???', seen ? it.desc : clue(id), !seen),
       seen && note(clue(id)),
-      seen && chips(n > 0 && chip(`Já pegou ${n}`), state.inv[id] > 0 && chip(`Na mochila: ${state.inv[id]}`), it.venda > 0 && chip('Vale', coins(it.venda))),
+      seen && chips(n > 0 && chip(`Já pegou ${n}`), state.inv[id] > 0 && chip(`Na mochila: ${state.inv[id]}`), vale(id) > 0 && usaMoeda() && chip('Vale', coins(vale(id)))),
     ]);
   }
   function prizes() {
@@ -654,7 +724,7 @@ export function createUI(ctx) {
       refresh();
     };
     return scroll(
-      ready && (win.mayor ? action('Receber prêmios', claim, 'acao cheio') : note('Tem prêmio esperando! Fale com o prefeito, na prefeitura.')),
+      ready && (win.mayor ? action('Receber prêmios', claim, 'acao cheio') : note(ctx.historia?.abriu('colecao') === false ? 'Tem prêmio esperando! O prefeito entrega quando a prefeitura ficar pronta.' : 'Tem prêmio esperando! Fale com o prefeito, na prefeitura.')),
       el('div', { className: 'metas' }, ...PRIZES.map((p) => goalCard({
         art: 'ui_star', title: `${p.marco} espécies`, text: done(p) ? 'Recebido!' : '', value: Math.min(count, p.marco), total: p.marco,
         prize: p, done: done(p), now: count >= p.marco && !done(p),
@@ -742,6 +812,48 @@ export function createUI(ctx) {
     ['hoe', 'Com a enxada, prepare a terra antes de plantar: cresce ainda mais rápido.'],
     ['ui_edit', 'Em casa, "Editar casa" muda os móveis de lugar.'],
   ];
+  if (nova) {
+    for (const [i, linhaNova] of [
+      [HELP.findIndex(([k]) => k.startsWith('1 2')), ['1 a 8', 'Escolher a ferramenta que você tem']],
+      [HELP.findIndex(([k]) => k.startsWith('Z')), ['Z X C V G', 'Pá: terra, abaixar, piso, praia, morro']],
+    ]) HELP[i] = linhaNova;
+    TIPS.splice(0, TIPS.length,
+      ['tool_axe', 'Machadinho na mão e segure Usar: a árvore cai e volta em dois dias.'],
+      ['bancada', 'Na bancada, os troncos viram tábuas. O pontinho dourado é receita nova.'],
+      ['ui_martelo', 'Chegue perto da plaquinha de uma obra e entregue aos poucos.'],
+      ['tool_can', 'Ficou sem gotas? Use o regador de frente para a água.'],
+      ['ui_missao', 'Esqueceu o que fazer? Toque no relógio e veja as Missões.']);
+    TIPS_DESERT.length = 0;
+  }
+  /** O recado de guardar e trazer, o arquivo conferido e a trava enquanto trabalha. */
+  const arquivo = nova && createArquivo(ctx);
+  let recado = '', pacote = null, ocupado = false;
+  async function comArquivo(passo) {
+    if (ocupado) return;
+    ocupado = true;
+    try { recado = await passo() ?? ''; } finally { ocupado = false; }
+    refresh();
+  }
+  const guardarTrazer = () => [
+    recado && el('p', { className: 'nota recado', textContent: recado }),
+    big('ui_guardar', 'Guardar minha ilha', () => comArquivo(() => arquivo.guarda(ctx.saves.ativa))),
+    big('ui_trazer', 'Trazer uma ilha de volta', () => comArquivo(async () => {
+      const r = await arquivo.escolhe();
+      if (r?.pacote) pacote = r.pacote;
+      return r?.recado;
+    })),
+  ];
+  function conferencia() {
+    const { arte: art, nome, achei, sai } = arquivo.conferencia(pacote);
+    const troca = (guardando) => () => comArquivo(async () => { const r = await arquivo.troca(pacote, guardando); if (r) pacote = null; return r; });
+    return [
+      el('div', { className: 'meta agora achei' }, pic(art, 72), el('div', { className: 'texto' }, el('b', { textContent: `Encontrei: ${nome}` }), ...achei.map((x) => el('small', { textContent: x })))),
+      sai && note(sai),
+      sai && big('ui_guardar', 'Guardar a de agora e trocar', troca(true), 'acao'),
+      big('ui_trazer', sai ? 'Trocar sem guardar' : 'Trazer esta ilha', troca(false), sai ? 'perigo' : 'acao'),
+      big('ui_back', 'Deixar como está', () => { pacote = null; refresh(); }),
+    ];
+  }
   let optTab = 'ajustes', asking = false; // asking: confirmando o recomeço
   const big = (art, text, onclick, className = 'suave') => {
     const b = action('', onclick, `${className} grande`);
@@ -760,8 +872,9 @@ export function createUI(ctx) {
       note('A ilha, a mochila e as amizades voltam ao começo. Não dá para desfazer.'),
       big('ui_back', 'Não, continuar jogando', () => { asking = false; refresh(); }),
       big('ui_reset', 'Sim, apagar tudo', restart, 'perigo'),
-    ] : [
-      big('ui_home', 'Voltar para casa', () => { closeWindow(); ctx.goHome?.(); }),
+    ] : pacote ? conferencia() : [
+      big('ui_home', !nova || ctx.historia.pronta('house') ? 'Voltar para casa' : 'Voltar para a prefeitura', () => { closeWindow(); ctx.goHome?.(); }),
+      ...(nova ? guardarTrazer() : []),
       ctx.toMenu && big('ui_leaf', 'Voltar ao menu', () => { closeWindow(); ctx.toMenu(); }),
       big('ui_reset', 'Recomeçar do zero', () => { asking = true; refresh(); }, 'perigo'),
     ]),
@@ -772,15 +885,168 @@ export function createUI(ctx) {
     location.reload();
   }
   const optionsPage = {
-    enter() { asking = false; },
+    enter() { asking = false; recado = ''; pacote = null; },
     draw: () => [
-      tabs([['ajustes', 'Ajustes'], ['ajuda', 'Ajuda'], ['jogo', 'Jogo']], optTab, (id) => { optTab = id; asking = false; }),
+      tabs([['ajustes', 'Ajustes'], ['ajuda', 'Ajuda'], ['jogo', 'Jogo']], optTab, (id) => { optTab = id; asking = false; recado = ''; pacote = null; }),
       scroll(...optionPages[optTab]().filter(Boolean)),
     ],
   };
   const help = () => { optTab = 'ajuda'; hub('opcoes'); };
 
-  const pages = { mochila: bagPage, colecao: collectionPage, mapa: mapPage, objetivos: goalsPage, opcoes: optionsPage };
+  // ---------- aba Missões (Ilha do Recomeço): as abertas em cima, os objetivos embaixo ----------
+  const NOME = Object.fromEntries(NPCS.map((n) => [n.id, n.nome]));
+  const retratos = new Map();
+  /** Rosto do vizinho, o mesmo do mapa. */
+  function rosto(id, className = 'desenho rosto') {
+    if (!retratos.has(id)) {
+      const c = document.createElement('canvas'), g = c.getContext('2d'), r = 40, b = pinceis(g);
+      c.width = 116; c.height = 128;
+      b.linha = 0.1;
+      g.lineCap = g.lineJoin = 'round';
+      g.setTransform(r, 0, 0, r, c.width / 2, 76);
+      rostos(b).rosto(NPCS.find((n) => n.id === id)?.model ?? id);
+      retratos.set(id, c.toDataURL());
+    }
+    return el('span', { className }, el('img', { src: retratos.get(id), alt: '' }));
+  }
+  const obraArt = (type, dono) => arte(`obra_${type}:${dono}`, `obra_${type}`, 'ui_martelo');
+  /** O desenho de uma missão: quem pediu ou, sem ninguém, o que ela constrói. */
+  const caraDe = (m) => (m.npc ? rosto(m.npc) : pic(m.obra ? obraArt(m.obra.type, m.obra.dono) : 'ui_missao', 46));
+  /** Uma linha de "tem/precisa". bolsa: o que está na mochila e ainda não foi entregue (parte listrada da barra). */
+  function linha({ arte: art, texto, tem, precisa, bolsa = 0, sub }) {
+    const ok = tem >= precisa, pct = (n) => `${Math.min(100, Math.round(n / precisa * 100))}%`;
+    return el('div', { className: `linhaTem${ok ? ' ok' : ''}` }, pic(arte(art, 'ui_star'), 34),
+      el('div', {}, el('span', { className: 'nome', textContent: texto }), el('span', { className: 'conta', textContent: ok && precisa === 1 ? '' : `${Math.min(tem, precisa)}/${precisa}` }),
+        precisa > 1 && el('span', { className: 'barra' }, el('span', { style: `width:${pct(tem)}` }), bolsa > 0 && !ok && el('span', { className: 'bolsa', style: `width:${pct(Math.min(bolsa, precisa - tem))}` })),
+        sub && !ok && el('small', { textContent: sub })),
+      ok && pic('ui_check', 26));
+  }
+  /** O que dizer embaixo da linha: o aviso da brincadeira, o que está na mochila ou de onde vem. */
+  function subDe(l) {
+    if (l.aviso) return AVISOS[l.aviso] ?? '';
+    const faltam = l.precisa - l.tem;
+    if (l.bolsa > 0) return l.bolsa >= faltam ? 'Já está na mochila: é só entregar.' : `Mais ${l.bolsa} na mochila.`;
+    return l.deOnde ?? '';
+  }
+  function missionCard(m) {
+    const quem = NOME[m.npc];
+    if (m.nova) {
+      return el('div', { className: 'meta missao nova', data: { missao: m.id } }, caraDe(m), el('div', { className: 'texto' }, el('b', { textContent: m.titulo }), el('small', { textContent: `${quem} quer falar com você.` })));
+    }
+    return el('div', { className: 'meta missao', data: { missao: m.id } }, caraDe(m), el('div', { className: 'texto' }, el('b', { textContent: m.titulo }), el('small', { textContent: touchGoal(m).dica })),
+      el('div', { className: 'linhas' }, ...m.metas.map((l) => linha({ ...l, sub: subDe(l) }))));
+  }
+  const missionsPage = {
+    extra: () => [chip(pic('ui_star', 20), `${MISSOES.filter((m) => ctx.historia.feita(m.id)).length} de ${MISSOES.length}`)],
+    draw() {
+      const list = ctx.historia.missoes(), minhas = new Set(MISSOES.map((m) => m.id)), goals = ctx.progress.list().filter((g) => !minhas.has(g.goal.id));
+      const acabou = MISSOES.length > 0 && MISSOES.every((m) => ctx.historia.feita(m.id));
+      return [scroll(
+        !list.length && note(acabou ? AVISOS.completa : ctx.historia.viagem ? AVISOS.barco : 'Nada para agora. Que tal passear? Logo alguém aparece.'),
+        list.length > 0 && el('div', { className: 'metas missoes' }, ...list.map(missionCard)),
+        goals.length > 0 && el('h3', { textContent: 'Para fazer quando quiser' }),
+        goals.length > 0 && el('div', { className: 'metas' }, ...[...goals.filter((g) => !g.feito), ...goals.filter((g) => g.feito)].map(({ goal, valor, feito }) => goalCard({
+          art: 'ui_star', title: goal.titulo, text: feito ? '' : touchGoal(goal).dica, value: valor, total: goal.alvo, prize: goal.premio, done: feito,
+        }))))];
+    },
+  };
+
+  const pages = { mochila: bagPage, colecao: collectionPage, mapa: mapPage, objetivos: nova ? missionsPage : goalsPage, opcoes: optionsPage };
+
+  // ---------- bancada: Fazer ----------
+  let receita = null; // a escolhida, para reabrir nela
+  /** obj: a bancada do mundo (null = pela mochila). */
+  function fazer(obj = null) {
+    if (!nova) return false;
+    const todas = () => ctx.oficina.receitas(obj);
+    const artOf = (r) => (r.ferramenta ? arte(r.id, `tool_${r.id}`) : r.id);
+    const nomeDe = (r) => r.nome ?? ITEMS[r.id]?.nome ?? r.id;
+    const max = (r) => (r.pode ? r.max ?? Math.min(...r.pede.map((p) => Math.floor(p.tem / p.precisa))) : 0);
+    function faz(r, n) {
+      const feito = ctx.oficina.fazer(r.id, n, obj);
+      if (!feito.ok) { toast(feito.reason); play('error'); refresh(); return; }
+      if (r.ferramenta) {
+        setTool(r.ferramenta);
+        const t = TOOLS.findIndex((o) => o.id === r.ferramenta);
+        toast(`${nomeDe(r)} na mão!${onTouch() ? '' : ` Tecla ${t + 1}.`}`, artOf(r));
+      } else toast(`+${(feito.fez || 1) * r.da} ${nomeDe(r)}`, artOf(r), `fazer_${r.id}`);
+      drawHud();
+      refresh();
+    }
+    function detail(r) {
+      const n = max(r);
+      return [
+        about(artOf(r), nomeDe(r), r.desc ?? ITEMS[r.id]?.desc ?? ''),
+        r.jaTem ? note('Você já tem. Está pronta para usar!') : el('div', { className: 'linhas' }, ...r.pede.map((p) => linha({
+          arte: p.id, texto: ITEMS[p.id]?.nome ?? p.id, tem: p.tem, precisa: p.precisa, sub: DE_ONDE[p.id],
+        }))),
+        !r.jaTem && buttons(
+          action(r.ferramenta ? 'Fazer' : `Fazer ${r.da}`, () => (n ? faz(r, 1) : falta(r)), n ? 'acao' : 'caro', { fazer: 1 }),
+          n > 1 && !r.ferramenta && action(`Fazer tudo: ${n * r.da}`, () => faz(r, n), 'suave', { fazer: 'tudo' })),
+      ];
+    }
+    function falta(r) {
+      const p = r.pede.find((o) => o.tem < o.precisa);
+      play('error');
+      if (p) toast(`${ITEMS[p.id]?.nome ?? p.id}: ${DE_ONDE[p.id] ? DE_ONDE[p.id][0].toLowerCase() + DE_ONDE[p.id].slice(1) : 'ainda falta.'}`, p.id);
+    }
+    return openWindow('Fazer', 'ui_fazer', () => {
+      const list = todas();
+      if (!list.length) return [note('Ainda não sei fazer nada aqui. Fale com o prefeito!')];
+      const escolhida = list.find((r) => r.id === receita) ?? list[0];
+      receita = escolhida.id;
+      return [pane([scroll(...Object.entries(GRUPOS).flatMap(([g, nome]) => {
+        const some = list.filter((r) => r.grupo === g);
+        return some.length ? [el('h3', { textContent: nome }), grid(some.map((r) => {
+          const b = block({ id: artOf(r), label: `${nomeDe(r)}${r.nova ? ', receita nova' : ''}`, tag: max(r) > 1 ? max(r) * r.da : undefined, chosen: r === escolhida, pick: () => { receita = r.id; refresh(); }, confirm: toDetail });
+          b.dataset.receita = r.id;
+          if (r.nova) b.append(el('span', { className: 'ponto' }));
+          if (r.jaTem) b.append(pic('ui_check', 20, 'ja')); else if (!max(r)) b.classList.add('falta');
+          return b;
+        }))] : [];
+      }))], detail(escolhida))];
+    }, { tipo: 'fazer' });
+  }
+
+  // ---------- obra: a plaquinha ----------
+  /** Título da plaquinha: "Construa sua casa". */
+  function avisoDa(o) {
+    if (o.type === 'townhall') return MISSOES.find((m) => m.id === 'prefeitura')?.titulo ?? 'Reconstrua a prefeitura';
+    return Object.values(LOTES).find((l) => l.type === o.type && l.dono === o.dono)?.aviso ?? ctx.obra.nome(o);
+  }
+  function obra(o) {
+    if (!nova || !o?.obra) return false;
+    const deu = new Set(); // o que acabou de entrar pula na lista
+    const entrega = () => {
+      const r = ctx.obra.entregar(o);
+      if (!r.ok) { toast(r.reason); play('error'); refresh(); return; }
+      if (r.pronta) { closeWindow(true); return; } // a festa é lá fora
+      Object.keys(r.deu).forEach((id) => deu.add(id));
+      play('build');
+      refresh();
+      deu.clear();
+    };
+    const recolhe = () => { if (ctx.obra.recolher(o)) { closeWindow(); toast(AVISOS.terreno_voltou, arte(...Object.keys(LOTES).filter((id) => LOTES[id].type === o.type && LOTES[id].dono === o.dono))); } else { play('error'); toast(AVISOS.terreno_comecou); } };
+    const desenhoDa = obraArt(o.type, o.dono);
+    return openWindow(avisoDa(o), desenhoDa, () => {
+      const list = ctx.obra.falta(o), total = Math.round(ctx.obra.progresso(o) * 100), nada = list.every((m) => !m.tem), levo = list.some((m) => m.bolsa > 0 && m.tem < m.precisa);
+      const missao = ctx.historia.missoes().find((m) => m.obra === o), brinca = (missao?.metas ?? []).filter((l) => !l.material);
+      const podeRecolher = nada && o.type !== 'townhall' && (o.type !== 'fountain' || ctx.historia.aberta('chafariz'));
+      const linhas = list.map((m) => {
+        const l = linha({ arte: m.id, texto: ITEMS[m.id].nome, tem: m.tem, precisa: m.precisa, bolsa: m.bolsa, sub: subDe({ ...m, deOnde: DE_ONDE[m.id] }) });
+        if (deu.has(m.id)) l.classList.add('pulsa');
+        return l;
+      });
+      return [
+        scroll(
+          el('div', { className: 'andamento' }, pic(desenhoDa, 72), el('div', {}, el('span', { className: 'barra' }, el('span', { style: `width:${total}%` })), el('small', { textContent: nada ? 'Traga aos poucos, na ordem que quiser.' : `${total}% pronto` }))),
+          el('div', { className: 'linhas largas' }, ...linhas),
+          brinca.length > 0 && el('h3', { textContent: missao.npc ? `${NOME[missao.npc]} também pediu` : 'E também' }),
+          brinca.length > 0 && el('div', { className: 'linhas largas' }, ...brinca.map((l) => linha({ ...l, sub: subDe(l) })))),
+        buttons(action('Entregar o que tenho', entrega, levo ? 'acao' : 'caro', { obra: 'entregar' }), podeRecolher && action('Recolher o terreno', recolhe, 'suave', { obra: 'recolher' })),
+      ];
+    }, { tipo: 'obra' });
+  }
 
   // ---------- melhorias da vila (abre pela conversa com o prefeito) ----------
   function melhorias() {
@@ -805,11 +1071,9 @@ export function createUI(ctx) {
   }
 
   // ---------- lojas ----------
-  const KEEP = new Set(['semente', 'enfeite', 'remedio', 'isca']); // "Vender achados" não mexe nestes, nem no buquê, nem no que a vila usa
-  const isFind = (id) => !KEEP.has(ITEMS[id].tipo) && id !== 'bouquet' && !ITEMS[id].cidade;
-
   function shop(shopId = 'lojinha') {
-    const store = SHOPS[shopId] ?? SHOPS.lojinha;
+    if (!SHOPS[shopId]) shopId = 'lojinha';
+    const store = SHOPS[shopId];
     let tab = 'comprar', item = null;
     const failed = (msg) => { toast(msg); play('error'); };
     const sell = (id, n) => { if (!ctx.shop.sell(id, n)) failed('Não deu para vender.'); refresh(); };
@@ -822,19 +1086,20 @@ export function createUI(ctx) {
     const choose = (id) => () => { item = id; refresh(); };
 
     function buying() {
-      item = keep(store.itens, item);
+      const itens = ctx.shop.itens(shopId);
+      item = keep(itens, item);
       const it = ITEMS[item], have = state.inv[item] ?? 0;
       const offer = (n) => price(n > 1 ? `${n} por` : 'Comprar por', it.compra * n, () => buy(item, n), state.coins >= it.compra * n ? 'acao' : 'acao caro');
-      return pane([scroll(grid(store.itens.map((id) => block({
+      return pane([scroll(grid(itens.map((id) => block({
         id, label: `${ITEMS[id].nome}, ${ITEMS[id].compra} moedas`, badge: ITEMS[id].compra, chosen: id === item, pick: choose(id), confirm: toDetail,
       }))))], [about(item, it.nome, it.desc), chips(chip(`Você tem ${have}`)), buttons(offer(1), offer(5))]);
     }
     function selling() {
-      const list = owned().filter((id) => ITEMS[id].venda > 0);
+      const list = owned().filter((id) => vale(id) > 0);
       item = keep(list, item);
       if (!item) return note('Nada para vender ainda. Que tal sacudir uma árvore ou pescar?');
       const it = ITEMS[item], n = state.inv[item];
-      const finds = list.filter(isFind), gain = finds.reduce((s, id) => s + ITEMS[id].venda * state.inv[id], 0);
+      const finds = list.filter(ctx.shop.achado), gain = finds.reduce((s, id) => s + vale(id) * state.inv[id], 0);
       const sellFinds = () => {
         const before = state.coins;
         for (const id of finds) ctx.shop.sell(id, state.inv[id]);
@@ -842,11 +1107,11 @@ export function createUI(ctx) {
         refresh();
       };
       return pane([scroll(grid(list.map((id) => block({
-        id, label: `${ITEMS[id].nome}, ${state.inv[id]}, vale ${ITEMS[id].venda}`, tag: state.inv[id], badge: ITEMS[id].venda,
+        id, label: `${ITEMS[id].nome}, ${state.inv[id]}, vale ${vale(id)}`, tag: state.inv[id], badge: vale(id),
         chosen: id === item, pick: choose(id), confirm: toDetail,
       }))))], [
         about(item, it.nome, it.desc),
-        buttons(price('Vender 1 por', it.venda, () => sell(item, 1)), n > 1 && price(`Vender ${n} por`, it.venda * n, () => sell(item, n))),
+        buttons(price('Vender 1 por', vale(item), () => sell(item, 1)), n > 1 && price(`Vender ${n} por`, vale(item) * n, () => sell(item, n))),
         gain > 0 && buttons(price('Vender achados por', gain, sellFinds, 'suave')),
       ]);
     }
@@ -905,8 +1170,9 @@ export function createUI(ctx) {
     const { hold, tool, shovel, floor } = state;
     if (hold) return [icon(hold, px), `${ITEMS[hold].nome} x${state.inv[hold] ?? 0}`];
     if (tool !== 'shovel') return [icon(toolArt(tool), px), TOOLS.find((t) => t.id === tool)?.nome ?? ''];
-    if (shovel === 'floor') return [kindIcon(floor, px), KINDS[floor]?.nome ?? ''];
-    return [icon(`ui_${shovel}`, px), SHOVEL.find((m) => m.id === shovel)?.nome ?? ''];
+    if (shovel === 'floor') return [kindIcon(floor, px), `${KINDS[floor]?.nome ?? ''}${blocos(floor) === null ? '' : ` x${blocos(floor)}`}`];
+    const m = modos.find((o) => o.id === shovel) ?? modos[0];
+    return [icon(modeArt(m), px), m.nome];
   }
   let flashLeft = 0, flashLater = false; // com janela aberta, espera fechar
   /** Mostra por um instante o que está na mão. */
@@ -946,16 +1212,17 @@ export function createUI(ctx) {
       const list = owned().filter(holdable);
       state.hold = list[(list.indexOf(state.hold) + 1) % list.length];
     } else if (state.tool === 'shovel' && state.shovel === 'floor') {
-      do state.floor = (state.floor + 1) % KINDS.length; while (KINDS[state.floor].oculto);
+      do state.floor = (state.floor + 1) % KINDS.length; while (KINDS[state.floor].oculto || blocos(state.floor) === 0);
     } else return;
     play('ui_select');
     touched();
   }
-  /** 1 a 6 escolhem a ferramenta; Z, X e C, o que a pá faz. */
+  /** Os números escolhem a ferramenta (1 a 6; na história, até 8); as letras, o que a pá faz. */
   function toolKey(e) {
-    const n = /^(?:Digit|Numpad)([1-6])$/.exec(e.code)?.[1];
-    const mode = SHOVEL.find((m) => e.code === `Key${m.tecla}`)?.id;
+    const n = (nova ? /^(?:Digit|Numpad)([1-8])$/ : /^(?:Digit|Numpad)([1-6])$/).exec(e.code)?.[1];
+    const mode = modos.find((m) => e.code === `Key${m.tecla}`)?.id;
     if (!n && !mode) return false;
+    if (nova && !ctx.historia.temFerramenta(n ? TOOLS[n - 1].id : 'shovel')) return true; // ainda não tem: a tecla não responde
     if (inside()) { noTools(); return true; }
     play('ui_select');
     closeSide();
@@ -1017,8 +1284,8 @@ export function createUI(ctx) {
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) $('btDefender').addEventListener(name, () => defend(false));
 
   $('btModo').onclick = () => {
-    const i = SHOVEL.findIndex((m) => m.id === state.shovel);
-    setShovel(SHOVEL[(i + 1) % SHOVEL.length].id);
+    const i = modos.findIndex((m) => m.id === state.shovel);
+    setShovel(modos[(i + 1) % modos.length].id);
   };
 
   // ---------- laterais: gaveta de ferramentas, painel de testes e botões de girar ----------
@@ -1041,12 +1308,20 @@ export function createUI(ctx) {
     if (side === 'gaveta' && !e.target.closest?.('#gaveta, #btFerramentas')) closeSide();
   }, true);
 
-  $('gaveta').append(...TOOLS.map((t, i) => toolButton(toolArt(t.id), t.nome, i + 1, false, { gaveta: t.id }, () => {
-    closeSide();
-    bagTool = true;
-    setTool(t.id);
-  })));
+  /** Refaz os botões só quando a pessoa ganhou ferramenta. */
+  function fillDrawer() {
+    const list = ferramentas();
+    if (list.map((t) => t.id).join() === [...$('gaveta').children].map((b) => b.dataset.gaveta).join()) return;
+    $('gaveta').dataset.n = list.length;
+    $('gaveta').replaceChildren(...list.map((t) => toolButton(toolArt(t.id), t.nome, t.tecla, false, { gaveta: t.id }, () => {
+      closeSide();
+      bagTool = true;
+      setTool(t.id);
+    })));
+  }
   function drawDrawer() {
+    fillDrawer();
+    if (nova) for (const b of $('gaveta').children) { b.querySelector('.selo')?.remove(); b.append(gotas(b.dataset.gaveta) || ''); }
     for (const b of $('gaveta').children) {
       const on = b.dataset.gaveta === state.tool && !state.hold;
       b.classList.toggle('ativa', on);
@@ -1089,6 +1364,8 @@ export function createUI(ctx) {
     hourBar.setAttribute('aria-valuetext', `${h} horas`);
     hourOut.textContent = ctx.systems.clock();
   }
+
+  fillDrawer();
 
   $('btTestes').innerHTML = icon('ui_testes', 28);
   for (const [id, arte, dir] of [['btCamEsq', 'ui_girar_esq', -1], ['btCamDir', 'ui_girar_dir', 1]]) {
@@ -1206,10 +1483,12 @@ export function createUI(ctx) {
     if (changed('virar', canSpin())) $('btVirar').hidden = !shown.virar;
     if (state.hold && !(state.inv[state.hold] > 0)) state.hold = null; // acabou
     const { tool, shovel, floor, hold } = state;
-    if (changed('ferramenta', `${hold}|${tool}`)) {
+    const restam = !nova || hold ? null : tool === 'can' ? ctx.horta.agua : tool === 'shovel' && shovel === 'floor' ? blocos(floor) : null; // gotas ou blocos
+    if (changed('ferramenta', `${hold}|${tool}|${restam}`)) {
       const nome = hold ? ITEMS[hold].nome : TOOLS.find((t) => t.id === tool)?.nome ?? '';
       $('btFerramentas').innerHTML = icon(hold ?? toolArt(tool), 32);
-      $('btFerramentas').setAttribute('aria-label', `Ferramentas. Na mão: ${nome}`);
+      if (restam !== null) $('btFerramentas').append(selo(restam, tool === 'can'));
+      $('btFerramentas').setAttribute('aria-label', `Ferramentas. Na mão: ${nome}${restam === null ? '' : `, ${restam} ${tool === 'can' ? 'gotas' : 'blocos'}`}`);
       if (side === 'gaveta') drawDrawer();
     }
     const held = hold ? `${hold} ${state.inv[hold]}` : '', first = !('held' in shown);
@@ -1221,7 +1500,7 @@ export function createUI(ctx) {
       $('btModo').hidden = !digging;
       if (digging) {
         const [art, name] = inHand(34);
-        $('btModo').innerHTML = `${art}<span>${SHOVEL.map((m) => `<i${m.id === shovel ? ' class="ativo"' : ''}></i>`).join('')}</span>`;
+        $('btModo').innerHTML = `${art}<span>${modos.map((m) => `<i${m.id === shovel ? ' class="ativo"' : ''}></i>`).join('')}</span>`;
         $('btModo').setAttribute('aria-label', `Pá: ${name}. Trocar`);
       }
     }
@@ -1253,6 +1532,126 @@ export function createUI(ctx) {
   $('btAgirIcone').innerHTML = icon('tool_hand', 34);
 
   events.on('goal', ({ goal }) => toast(`${goal.titulo}: feito! Ganhou ${prizeText(goal.premio)}.`, 'ui_star'));
+
+  // ---------- história: cartãozinho, pensamento e dica (nada fica fixo na tela) ----------
+  const cartoes = [];
+  let cartaoLeft = 0, voando = false;
+  /** Missão nova ou pronta: desce no alto, fica 4 s e voa para o relógio. arte: id de ícone ou de vizinho. */
+  function cartao({ arte: art = 'ui_missao', titulo, texto = '' }) {
+    if (!titulo || cartoes.some((c) => c.titulo === titulo && c.texto === texto)) return;
+    cartoes.push({ art, titulo, texto });
+  }
+  function fimDoCartao() {
+    cartoes.shift();
+    $('cartao').hidden = true;
+    root.classList.remove('com-cartao');
+    cartaoLeft = 0;
+    voando = false;
+  }
+  function updateCartao(dt) {
+    const box = $('cartao');
+    if (!cartoes.length) return;
+    const livre = !(talk || win || veil.active || editing || root.hidden || islandEdit());
+    if (box.hidden) { // espera a conversa ou a janela sair da frente
+      if (!livre) return;
+      const { art, titulo, texto } = cartoes[0];
+      box.replaceChildren(NOME[art] ? rosto(art) : pic(arte(art, 'ui_missao'), 46), el('span', {}, el('small', { textContent: texto }), el('b', { textContent: titulo })));
+      box.style.cssText = '';
+      box.classList.remove('voando');
+      box.hidden = false;
+      root.classList.add('com-cartao');
+      cartaoLeft = CARTAO + VOO;
+      return;
+    }
+    if (!livre) { fimDoCartao(); return; } // já foi lido, ou a janela mostra o resto
+    cartaoLeft -= dt;
+    if (cartaoLeft < VOO && !voando) {
+      voando = true;
+      const a = box.getBoundingClientRect(), b = $('relogio').getBoundingClientRect();
+      box.style.transform = `translate(${b.left + b.width / 2 - a.left - a.width / 2}px, ${b.top + b.height / 2 - a.top - a.height / 2}px) scale(.12)`;
+      box.classList.add('voando');
+    }
+    if (cartaoLeft > 0) return;
+    fimDoCartao();
+    $('relogio').classList.remove('chegou');
+    void $('relogio').offsetWidth;
+    $('relogio').classList.add('chegou');
+  }
+  $('cartao').onclick = () => { fimDoCartao(); hub('objetivos'); };
+  if (nova) {
+    events.on('historia', ({ id, fase }) => {
+      const m = MISSOES.find((o) => o.id === id);
+      if (!m || (fase !== 'aberta' && fase !== 'feita')) return;
+      const premio = prizeText(m.premio);
+      const constroi = m.metas.find((x) => x.constroi);
+      cartao({
+        arte: m.npc ?? (constroi ? obraArt(constroi.constroi, constroi.dono) : 'ui_missao'), titulo: m.titulo,
+        texto: fase === 'aberta' ? 'Missão nova!' : `Missão pronta!${premio ? ` Você ganhou ${premio}.` : ''}`,
+      });
+    });
+    events.on('ferramenta', ({ id }) => {
+      if (win) return; // feita na bancada: a janela já avisa
+      const t = TOOLS.find((o) => o.id === id);
+      toast(`Você ganhou: ${t.nome}!${onTouch() ? '' : ` Tecla ${TOOLS.indexOf(t) + 1}.`}`, toolArt(id));
+    });
+    events.on('chegada', ({ npc }) => toast(AVISOS.chegada.replace('{nome}', NOME[npc] ?? ''), 'ui_star'));
+    events.on('barco', () => toast(AVISOS.barco, 'ui_barco'));
+    events.on('item', ({ id }) => { if (!win) pegou.add(id); });
+  }
+  /** Pegou o que alguém pede: "Tábuas da prefeitura 16/30". Conta uma vez por quadro, depois que tudo entrou. */
+  const pegou = new Set();
+  function contaPegos() {
+    if (!pegou.size) return;
+    for (const id of pegou) {
+      const p = ctx.historia.pede(id);
+      if (!p || toasts.some((t) => t.msg.includes(`${p.texto} ${p.tem}/`))) continue; // quem deu o item já contou
+      toast(`${p.texto} ${p.tem}/${p.precisa}`, id, `conta_${p.texto}`);
+    }
+    pegou.clear();
+  }
+
+  let pensaLeft = 0;
+  /** Balãozinho que acompanha o jogador. Aceita o texto ou a chave de PENSA. */
+  function pensa(texto) {
+    if (!texto) return;
+    const frase = PENSA[texto] ?? texto;
+    $('pensamentoTexto').textContent = frase;
+    $('pensamento').hidden = false;
+    pensaLeft = 2.4 + frase.length * 0.055;
+    segueBalao();
+  }
+  function segueBalao() {
+    const p = ctx.player?.pos;
+    if (!p) return;
+    const box = $('pensamento'), v = p.clone();
+    v.y += 1.62; // logo acima da cabeça
+    v.project(ctx.camera);
+    const w = box.offsetWidth, h = box.offsetHeight, W = root.clientWidth, H = root.clientHeight;
+    const x = (v.x + 1) / 2 * W, y = (1 - v.y) / 2 * H, topo = $('relogio').getBoundingClientRect().bottom + 6;
+    box.style.transform = `translate(${Math.round(clamp(x - w / 2, 8, W - w - 8))}px, ${Math.round(clamp(y - h, topo, H - h - 8))}px)`;
+    box.style.setProperty('--rabo', `${Math.round(clamp(x - clamp(x - w / 2, 8, W - w - 8), 24, w - 24))}px`);
+  }
+  function updatePensa(dt) {
+    if (pensaLeft <= 0) return;
+    pensaLeft -= dt;
+    if (pensaLeft <= 0 || win) { pensaLeft = 0; $('pensamento').hidden = true; } else segueBalao();
+  }
+
+  let dicaAgora = null, dicaLeft = 0;
+  /** Uma dica por vez: dica('andar', texto) mostra; dica('andar', null) tira quando a pessoa já fez. */
+  function dica(chave, texto) {
+    if (!texto) {
+      if (chave && dicaAgora !== chave) return;
+      dicaAgora = null;
+      $('dicaUnica').hidden = true;
+      return;
+    }
+    dicaAgora = chave;
+    dicaLeft = DICA_MAX;
+    $('dicaUnica').textContent = texto;
+    $('dicaUnica').dataset.chave = chave;
+    $('dicaUnica').hidden = false;
+  }
 
   // ---------- toque ----------
   const touch = (ctx.touch = { x: 0, z: 0, use: false });
@@ -1382,16 +1781,23 @@ export function createUI(ctx) {
     }
     if (hurtLeft > 0 && (hurtLeft -= dt) <= 0) $('coracoes').classList.remove('tremer');
     if (flashLeft > 0 && (flashLeft -= dt) <= 0) $('rapido').hidden = true;
+    if (nova) {
+      contaPegos();
+      updateCartao(dt);
+    }
+    updatePensa(dt);
+    if (dicaAgora && (dicaLeft -= dt) <= 0) dica(null, null);
     tick -= dt;
     if (tick <= 0) { tick = 0.15; drawHud(); }
   }
   layout();
 
   return {
+    fazer, obra, cartao, pensa, dica,
     toast, say, prompt, fade, shop, collection, melhorias, bag, wardrobe, goals, hub, touchGoal, update, key, setTool, releaseTouch,
     get isOpen() { return !!(talk || win || veil.active || editing); },
     show() { root.hidden = false; layout(); drawHud(); },
     /** Some com tudo (menu principal na frente). */
-    hide() { closeWindow(true); closeSide(); releaseTouch(); root.hidden = true; },
+    hide() { closeWindow(true); closeSide(); releaseTouch(); dica(null, null); pensaLeft = 0; $('pensamento').hidden = true; root.hidden = true; },
   };
 }

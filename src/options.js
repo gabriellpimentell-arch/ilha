@@ -93,6 +93,26 @@ export function createOptions(ctx, store = guarda()) {
   };
 }
 
+/** Botão mais próximo na direção da seta ([dx, dz]), ou -1: janelas e menu têm grades, não só listas. */
+export function vizinho(list, from, [dx, dz]) {
+  const a = list[from].getBoundingClientRect();
+  let best = -1, score = Infinity;
+  list.forEach((b, i) => {
+    if (i === from) return;
+    const r = b.getBoundingClientRect();
+    // distância entre as bordas na direção da seta, e desvio para o lado
+    const ahead = dx ? (dx > 0 ? r.left - a.right : a.left - r.right) : (dz > 0 ? r.top - a.bottom : a.top - r.bottom);
+    if (ahead < -4) return;
+    const side = dx ? Math.max(0, r.top - a.bottom, a.top - r.bottom) : Math.max(0, r.left - a.right, a.left - r.right);
+    const drift = dx ? Math.abs(r.top + r.height / 2 - a.top - a.height / 2) : Math.abs(r.left + r.width / 2 - a.left - a.width / 2);
+    if (dx && side > 0) return; // para os lados, só na mesma linha
+    // nas opções cada linha ocupa a largura toda: vale a mais próxima, onde quer que esteja o botão
+    const d = ahead + (dz && b.closest('.opcoes') ? drift * 0.02 : side * 2 + drift * 0.3);
+    if (d < score) { score = d; best = i; }
+  });
+  return best;
+}
+
 // ---------------------------------------------------------------- PAINEL
 
 const ICONES = {

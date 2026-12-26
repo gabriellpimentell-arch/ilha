@@ -110,8 +110,34 @@ export function natureza(b, est) {
     if (neve) pinta(bola(x, y - 0.58, 0.16, 0.08), NEVE);
   }
 
+  // ---------------------------------------------------------------- história: o que sobrou da cidade, o que o mar traz e a horta
+  function toco(x, y) {
+    const c = '#b07c4e'; pinta(caixa(x - 0.34, y - 0.4, 0.68, 0.44, 0.14), c, traco(c), l() * 0.8); pinta(bola(x, y - 0.4, 0.34, 0.17), '#ecc791', traco(c), l() * 0.6); pinta(bola(x, y - 0.4, 0.17, 0.08), null, '#c4935c', 0.05);
+  }
+  function monte(x, y, cores) { cores.forEach((c, i) => { const [a, d, r] = [[-0.3, 0.02, 0.26], [0.28, 0.04, 0.27], [0.02, 0.1, 0.3], [-0.12, 0.36, 0.24], [0.18, 0.34, 0.2]][i]; pinta(macio([[x + a - r, y - d], [x + a - r * 0.7, y - d - r * 1.2], [x + a + r * 0.6, y - d - r * 1.1], [x + a + r, y - d]], 0.05), c, traco(c), l() * 0.6); }); }
+  const HISTORIA = {
+    galho(x, y) { risco([[x - 0.34, y - 0.02], [x + 0.32, y - 0.3]], '#6f4a30', 0.17); risco([[x - 0.34, y - 0.02], [x + 0.32, y - 0.3]], '#b98455', 0.09); risco([[x, y - 0.16], [x + 0.06, y - 0.42]], '#b98455', 0.08); },
+    tronco(x, y) { const c = '#b98455'; pinta(caixa(x - 0.42, y - 0.32, 0.84, 0.32, 0.16), c, traco(c), l() * 0.7); pinta(bola(x + 0.3, y - 0.16, 0.1, 0.14), '#ecc791'); },
+    pedrinha(x, y) { const p = bola(x - 0.12, y - 0.08, 0.17, 0.12); bola(x + 0.16, y - 0.05, 0.12, 0.09, 0, p); pinta(p, '#c9c5bf', traco('#a9a6a0'), l() * 0.6); },
+    vidrinho(x, y) { pinta(poli([x - 0.17, y - 0.08], [x - 0.02, y - 0.28], [x + 0.18, y - 0.12], [x + 0.04, y]), '#7fe0cf', '#2f9a8c', l() * 0.6); },
+    entulho_a(x, y) { monte(x, y, ['#d98a6a', '#d8d0c0', '#c9745a', '#d8a56c', '#d98a6a']); },
+    entulho_b(x, y) { monte(x, y, ['#6e97cb', '#d98a6a', '#5b84b8', '#d8a56c', '#6e97cb']); },
+    entulho_c(x, y) { monte(x, y, ['#e6dcc8', '#d8cdb8', '#efe6d4', '#d8a56c', '#e6dcc8']); },
+    banco_quebrado(x, y) { risco([[x - 0.46, y - 0.38], [x + 0.36, y - 0.16]], '#7a5230', 0.24); risco([[x - 0.46, y - 0.38], [x + 0.36, y - 0.16]], '#d99e62', 0.14); risco([[x - 0.3, y], [x + 0.44, y - 0.44]], '#c0864e', 0.12); },
+    poste_torto(x, y) { const p = new Path2D(); p.moveTo(x, y); p.quadraticCurveTo(x - 0.1, y - 1, x + 0.36, y - 1.12); risco(p, '#5a4a50', 0.13); pinta(bola(x + 0.42, y - 1.02, 0.17), '#d8cdb8', '#7a4a3a', l() * 0.6); pinta(poli([x + 0.2, y - 1.16], [x + 0.52, y - 1.4], [x + 0.66, y - 1.04]), '#ee7358', traco('#ee7358'), l() * 0.6); },
+    vaso_quebrado(x, y) { pinta(poli([x - 0.32, y - 0.34], [x - 0.1, y - 0.2], [x + 0.06, y - 0.4], [x + 0.3, y - 0.3], [x + 0.2, y], [x - 0.22, y]), '#dd8a62', traco('#dd8a62'), l() * 0.7); pinta(bola(x, y - 0.44, 0.22, 0.14), neve ? NEVE : '#7cc65a'); },
+    coluna_caida(x, y, o, s, K) { // 2 células: x e y já são o meio delas
+      const v = (o.rot ?? 0) % 2, c = '#efe6d4', p = v ? caixa(x - 0.26, y - 0.5 * K - 0.62, 0.52, 1.9 * K, 0.12) : caixa(x - 0.92, y - 0.46, 1.84, 0.46, 0.12); pinta(p, c, traco('#b9ad98'), l() * 0.8);
+      const f = new Path2D(); if (v) for (const i of [-0.1, 0.1]) { f.moveTo(x + i, y - 0.5 * K - 0.5); f.lineTo(x + i, y + K * 1.2 - 0.6); } else for (const i of [0.16, 0.31]) { f.moveTo(x - 0.8, y - i); f.lineTo(x + 0.8, y - i); } risco(f, '#c8bda6', 0.06); pinta(v ? caixa(x - 0.36, y - 0.5 * K - 0.72, 0.72, 0.26, 0.05) : caixa(x + 0.72, y - 0.56, 0.26, 0.64, 0.05), '#fbf4e4', traco('#b9ad98'), l() * 0.7);
+    },
+    bancada(x, y) { const c = '#c98f56'; for (const i of [-0.4, 0.4]) risco([[x + i, y], [x + i, y - 0.5]], traco(c), 0.14); pinta(caixa(x - 0.58, y - 0.72, 1.16, 0.34, 0.08), c, traco(c), l() * 0.8); risco([[x - 0.3, y - 0.82], [x + 0.1, y - 0.6]], '#7a5230', 0.09); pinta(caixa(x + 0.02, y - 0.72, 0.24, 0.16, 0.03), '#a9b4bd', '#59636b', l() * 0.5); },
+    cama_folhas(x, y, o, s, K) { const v = (o.rot ?? 0) % 2; pinta(v ? gomos(x, y - 0.25, 0.92, 0.46, 9, s) : gomos(x, y - 0.3, 0.5, 0.95 * K, 9, s), '#8fc860', traco('#6fae4a'), l() * 0.8); pinta(v ? gomos(x, y - 0.27, 0.6, 0.26, 7, s) : gomos(x, y - 0.32, 0.3, 0.6 * K, 7, s), '#d6c07a'); },
+    horta(x, y, o, s) { const c = { beterraba: '#c24b78', cenoura: '#ff9a3c', couve: '#6fc06a', strawberry: '#ef4a4f', tomate: '#ee5a42', milho: '#ffd048', watermelon: '#4f9f55', abobora: '#f08a34' }[o.planta] ?? '#7cc65a'; risco([[x, y], [x, y - 0.4]], '#4f9a45', 0.09); pinta(gomos(x, y - 0.42, 0.3, 0.2, 7, s), neve ? '#cfe6c8' : '#7cc65a', '#4f9a45', l() * 0.5); if (o.noites > 0) pinta(bola(x, y - 0.3, 0.15), c, traco(c), l() * 0.5); },
+  };
+
   function miudeza(x, y, o, s, K) {
     const t = o.type, v = (o.rot ?? 0) % 2;
+    if (Object.hasOwn(HISTORIA, t)) { HISTORIA[t](x, y, o, s, K); return; }
     if (t === 'flowerpot') { pinta(macio([[x - 0.28, y - 0.34], [x + 0.28, y - 0.34], [x + 0.2, y], [x - 0.2, y]], 0.06), '#dd8a62', traco('#dd8a62'), l() * 0.7); pinta(gomos(x, y - 0.5, 0.38, 0.27, 7, s), neve ? '#dfeef0' : '#7cc65a', traco('#5fae4d'), l() * 0.6); const f = new Path2D(); for (const [i, j] of [[-0.2, 0.5], [0.18, 0.44], [0, 0.68]]) bola(x + i, y - j, 0.11, 0.11, 0, f); pinta(f, s < 0.5 ? '#ff8fb4' : '#ffd05a'); }
     else if (t === 'lamp') { risco([[x, y], [x, y - 1.05]], '#5a4a50', 0.13); g.globalAlpha = 0.32; pinta(bola(x, y - 1.12, 0.42), '#fff0a8'); g.globalAlpha = 1; pinta(bola(x, y - 1.08, 0.18), '#ffe07a', '#7a4a3a', l() * 0.6); pinta(poli([x - 0.27, y - 1.16], [x, y - 1.44], [x + 0.27, y - 1.16]), neve ? NEVE : '#ee7358', traco('#ee7358'), l() * 0.6); }
     else if (t === 'bench') { const c = '#d99e62', p = v ? caixa(x - 0.24, y - 0.62, 0.48, 0.74, 0.08) : caixa(x - 0.5, y - 0.52, 1, 0.42, 0.09); pinta(p, c, traco(c), l() * 0.75); risco(v ? [[x, y - 0.56], [x, y + 0.06]] : [[x - 0.44, y - 0.3], [x + 0.44, y - 0.3]], escura(c, 0.3), 0.07); }
@@ -147,6 +173,7 @@ export function natureza(b, est) {
   /** Desenha o objeto em (x, y). */
   function objeto(o, x, y, K, liga) {
     const t = o.type, s = hash(o.cx, o.cz, 7);
+    if (o.corte !== undefined) { if (t === 'rock') HISTORIA.pedrinha(x, y); else toco(x, y); return; }
     if (t === 'tree' || t === 'pine' || t === 'palm' || t === 'bush') {
       const muda = (o.stage ?? 2) === 0, novo = (o.stage ?? 2) === 1;
       if (muda) { risco([[x, y], [x, y - 0.34]], '#4f9a45', 0.09); pinta(bola(x - 0.12, y - 0.36, 0.16, 0.09, 0.5), '#8ed06a'); pinta(bola(x + 0.13, y - 0.4, 0.16, 0.09, -0.5), '#a8de7c'); return; }
@@ -165,6 +192,7 @@ export function natureza(b, est) {
 
 /** Meia largura da sombra no chão de cada objeto (0 = sem sombra). */
 export const sombraDe = (o) => {
+  if (o.corte !== undefined) return 0.36;
   const t = o.type, e = (o.stage ?? 2) === 1 ? 0.6 : (o.stage ?? 2) === 0 ? 0 : 1;
-  return t === 'tree' ? 0.95 * e : t === 'pine' || t === 'palm' ? 0.8 * e : t === 'bush' ? 0.56 * e : t === 'parasol' || t === 'placa_ilha' ? 0.75 : t.startsWith('flower_') || t === 'sprout' ? 0 : t === 'shell' ? 0.22 : t.startsWith('fence') || t === 'porteira' ? 0.3 : 0.42;
+  return t === 'tree' ? 0.95 * e : t === 'pine' || t === 'palm' ? 0.8 * e : t === 'bush' ? 0.56 * e : t === 'parasol' || t === 'placa_ilha' ? 0.75 : t.startsWith('flower_') || t === 'sprout' ? 0 : ['shell', 'galho', 'pedrinha', 'vidrinho', 'horta'].includes(t) ? 0.22 : t.startsWith('fence') || t === 'porteira' ? 0.3 : 0.42;
 };

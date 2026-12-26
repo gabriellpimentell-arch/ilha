@@ -1,16 +1,18 @@
 // Progresso dos objetivos: ouve os eventos, conta, premia e grava em state.goals.
 // state.goals = { [id]: { v: contagem, ok: feito, ids?: [valores distintos já vistos] } }
+// Na Ilha do Recomeço só contam e aparecem os que já dá para fazer (NA_HISTORIA), e atual() mostra a missão mais antiga aberta (historia.js).
 import { KINDS } from './core.js';
-import { GOALS } from './data/goals.js';
+import { GOALS, NA_HISTORIA } from './data/goals.js';
 
 /** Lê 'a.b' de um objeto sem quebrar se faltar algo no caminho. */
-function campo(dados, caminho) {
+export function campo(dados, caminho) {
   let v = dados;
   for (const parte of caminho.split('.')) v = v?.[parte];
   return v;
 }
 
-function passa(filtro, dados) {
+/** O evento serve? filtro: { caminho: valor ou [valores] }. */
+export function passa(filtro, dados) {
   if (!filtro) return true;
   for (const caminho in filtro) {
     const aceito = filtro[caminho];
@@ -21,6 +23,9 @@ function passa(filtro, dados) {
 }
 
 export function createProgress(ctx) {
+  const historia = ctx.historia?.ativa ? ctx.historia : null;
+  const metas = historia ? GOALS.filter((g) => g.historia).map((g) => ({ ...g, ...NA_HISTORIA[g.id] })) : GOALS;
+  const vale = (goal) => !historia || !goal.quando || historia.liberou(goal.quando);
   const fila = []; // concluídos esperando o prêmio
   let premiando = false;
 
@@ -39,7 +44,7 @@ export function createProgress(ctx) {
   }
 
   function contar(goal, dados) {
-    if (salvo(goal)?.ok || !passa(goal.filtro, dados)) return;
+    if (salvo(goal)?.ok || !vale(goal) || !passa(goal.filtro, dados)) return;
     if (goal.distinto) {
       const id = campo(dados, goal.distinto);
       if (id == null) return;
@@ -75,8 +80,8 @@ export function createProgress(ctx) {
   }
 
   // Um ouvinte por evento; todos os objetivos contam ao mesmo tempo.
-  for (const evento of new Set(GOALS.map((g) => g.evento))) {
-    const doEvento = GOALS.filter((g) => g.evento === evento);
+  for (const evento of new Set(metas.map((g) => g.evento))) {
+    const doEvento = metas.filter((g) => g.evento === evento);
     ctx.events.on(evento, (dados) => {
       if (dados?.pulo) return; // o painel de testes pulou a hora: não conta para nada
       if (evento === 'terrain' && ctx.editor?.ativo) return; // pintar na edição da ilha não paga prêmio
@@ -88,10 +93,12 @@ export function createProgress(ctx) {
   }
 
   return {
-    list: () => GOALS.map(situacao),
-    /** Primeiro objetivo ainda não feito, ou null se acabou tudo. */
+    list: () => metas.filter((g) => salvo(g)?.ok || vale(g)).map(situacao),
+    /** Primeiro objetivo ainda não feito, ou null se acabou tudo. Na história, antes dele vem a missão. */
     atual() {
-      const goal = GOALS.find((g) => !salvo(g)?.ok);
+      const missao = historia?.atual();
+      if (missao) return missao;
+      const goal = metas.find((g) => !salvo(g)?.ok && vale(g));
       return goal ? situacao(goal) : null;
     },
   };

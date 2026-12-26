@@ -11,6 +11,7 @@ const MAX_EXTRAS = 8; // soltas pelo jogador além da população normal
 const AREIAS = new Set(['areia', 'areia_rosa'].map((id) => KINDS.findIndex((k) => k.id === id)));
 const FOLHAS = KINDS.findIndex((k) => k.id === 'folhas'); // chão de bosque, como a grama
 const DIRS = [[0, 1], [1, 0], [-1, 0], [0, -1]];
+const ALTURA = { porto: 2.3, poste_torto: 1.7, bancada: 1, coluna_caida: 0.5 }; // m: por onde os voadores passam (história)
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // jeito: nada | anda | ave | voa. area: lista de células onde nasce e anda.
@@ -133,7 +134,7 @@ export function createCritters(ctx) {
   function emVolta(a, cx, cz, r) {
     for (let z = cz - r; z <= cz + r; z++) for (let x = cx - r; x <= cx + r; x++) if (chao(x, z)) poeNaArea(a, idx(x, z));
   }
-  const ehArvore = (o) => (o.type === 'tree' && o.stage === 2) || o.type === 'palm' || o.type === 'pine';
+  const ehArvore = (o) => o.corte === undefined && ((o.type === 'tree' && o.stage === 2) || o.type === 'palm' || o.type === 'pine'); // cortada, só sobra o toco
 
   function leMapa() {
     sujo = false;
@@ -470,7 +471,8 @@ export function createCritters(ctx) {
     const o = world.objectAt(toCell(x), toCell(z));
     let extra = 0;
     if (o) {
-      if (isBuilding(o.type)) extra = o.type === 'townhall' ? 4 : o.type === 'fountain' ? 1.4 : o.type.startsWith('stall') ? 2.1 : 2.8;
+      if (o.obra || ALTURA[o.type]) extra = ALTURA[o.type] ?? 1.8; // só na história: terreno em obra, ruína e entulho
+      else if (isBuilding(o.type)) extra = o.type === 'townhall' ? 4 : o.type === 'fountain' ? 1.4 : o.type.startsWith('stall') ? 2.1 : 2.8;
       else if (ehArvore(o)) extra = o.type === 'tree' ? 2 : 2.6;
       else if (o.type === 'parasol' || o.type === 'lamp') extra = 1.6;
     }

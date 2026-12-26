@@ -8,7 +8,9 @@ import { curve, curveUniform, focusUniform, estacoes, aoCeu } from './material.j
 import { desenhoCerca, ehCerca, vizinhasCerca } from './cercas.js';
 import { flatLeaves } from './grass.js';
 import { materialVortice } from './deserto.js';
-import { BUILDINGS, doorOf, footprint, frontOf, isBuilding, yawOf } from './data/buildings.js';
+import { BUILDINGS, cellsOf, doorOf, footprint, frontOf, isBuilding, yawOf } from './data/buildings.js';
+import { CORTE } from './data/receitas.js';
+import { RUINA, criaEfeitos, faceDaPlaca, faseDe, junta, malhaDaObra, simples } from './canteiro.js';
 
 const POP = 0.32, SHAKE = 0.6;
 // FAR: raio das luzes no chão; FAR_B: além disso (m da câmera, já na névoa) nada aparece, e além de FAR_S, nada baixinho.
@@ -39,9 +41,9 @@ const FRUITS = {
 };
 const isTree = (model) => model in FRUITS;
 const SWAY = new Set(['tree', 'sapling', 'sprout', 'bush', 'palm', 'pine', ...FLOWERS]);
-const NATURAL = new Set(['sapling', 'sprout', 'bush', 'rock', 'shell', 'palm', 'pine', ...FLOWERS]);
-const JITTER = new Set(['sapling', 'sprout', 'shell', ...FLOWERS]);      // saem um pouco do centro da célula
-const NO_SHADOW = new Set(['sprout', 'shell', ...Object.values(FRUITS).map(([f]) => f), ...['fence', 'fence_white'].flatMap((f) => [f, `${f}_canto`, `${f}_te`, `${f}_cruz`]), 'sign', 'flowerpot', 'mailbox', 'crate', 'porteira', 'placa_ilha', 'cocho', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
+const NATURAL = new Set(['galho', 'pedrinha', 'vidrinho', 'tronco', 'sapling', 'sprout', 'bush', 'rock', 'shell', 'palm', 'pine', ...FLOWERS]);
+const JITTER = new Set(['galho', 'pedrinha', 'vidrinho', 'sapling', 'sprout', 'shell', ...FLOWERS]);      // saem um pouco do centro da célula
+const NO_SHADOW = new Set(['galho', 'pedrinha', 'vidrinho', 'milho', 'pier', 'sprout', 'shell', ...Object.values(FRUITS).map(([f]) => f), ...['fence', 'fence_white'].flatMap((f) => [f, `${f}_canto`, `${f}_te`, `${f}_cruz`]), 'sign', 'flowerpot', 'mailbox', 'crate', 'porteira', 'placa_ilha', 'cocho', ...FLOWERS]); // miúdos: cada tipo custaria um desenho a mais
 // Desenhos alternativos do mesmo tipo (escolhidos pela célula) e quanto a cor varia de planta para planta.
 const LOOKS = { tree: ['tree', 'tree_b'], bush: ['bush', 'bush_b'], rock: ['rock', 'rock_b', 'rock_c'] };
 const LEAFY = new Set(['tree', 'bush', 'pine']); // folhas soltas sobre um volume cheio
@@ -51,12 +53,24 @@ const MUDA = new Set(['pine', 'palm', 'bush']);
 /** Família do desenho: tree_b e tree_orange são 'tree', rock_c é 'rock'. */
 const kin = (name) => (name.startsWith('tree') ? 'tree' : name.replace(/_[bc]$/, ''));
 
-/** Construções que já estão no mapa quebradas, à espera da obra (história). */
-const RUINA = { townhall: 'townhall_ruina', fountain: 'fountain_ruina' }, RUINAS = new Set(Object.values(RUINA));
-const ehPredio = (nome) => isBuilding(nome) || RUINAS.has(nome);
+// ---------- história (contrato 1.0) ----------
+const RUINAS = new Set(Object.values(RUINA)), ehPredio = (nome) => isBuilding(nome) || RUINAS.has(nome);
+/** Peças que são a soma de duas. */
+const SOMA = { placa_trancada: ['placa_ilha', 'cadeado'] };
+const LASCA = { madeira: ['#eec48b', '#9a6b45'], pedra: ['#adb3b1', '#e6e9e4'] }; // cores das lascas de cada golpe
+const PIER = 'pier:'; // id das peças do píer: não são objetos do mundo, saem das células de ponte atrás do porto
+const DUAS = new Set(['coluna_caida', 'cama_folhas']); // cobrem 2 células (cellsOf): o desenho fica no meio delas
+/** Peça de planta baixa: não vale a pena fazer sombra. */
+const semSombra = (nome) => NO_SHADOW.has(nome) || /^horta_\w+_1$/.test(nome) || (/^horta_\w+_2$/.test(nome) && !/milho|tomate/.test(nome));
 
 /** Modelo a desenhar conforme tipo e estágio. */
-function modelOf(o) {
+function modelOf(ctx, o) {
+  if (o.type === 'horta') return `horta_${o.planta}_${ctx.horta.estagio(o)}`;
+  if (o.corte !== undefined && CORTE[o.type]) { // cortada: o que sobrou e, na última noite, o broto
+    const c = CORTE[o.type];
+    return c.brota && ctx.state.day - o.corte >= c.volta - 1 ? c.brota : c.sobra;
+  }
+  if (o.type === 'placa_ilha' && !ctx.historia.abriu('placa')) return 'placa_trancada';
   if (o.type === 'tree') {
     const adult = `tree_${o.fruta}`;
     return ['sprout', 'sapling', isTree(adult) ? adult : 'tree'][clamp(o.stage ?? 2, 0, 2)]; // sem fruta marcada: macieira
@@ -125,7 +139,8 @@ export function createProps(ctx) {
     m.customProgramCacheKey = () => 'curva-folha';
     return m;
   };
-  const leafy = folhagem(1), sempre = folhagem(0.12, 0.8), flor = folhagem(0.12, 0.15); // quem muda no outono; sempre-verde; coqueiro e flores
+  const leafy = folhagem(1), sempre = folhagem(0.12, 0.8), flor = folhagem(0.12, 0.15), horta = folhagem(0.12, 0.15); // quem muda no outono; sempre-verde; coqueiro e flores
+  horta.side = THREE.FrontSide; // as folhas da horta já têm avesso
   // Janelas e lâmpadas: o atributo aGlow (0 ou 1) diz quem acende, assim corpo e luz saem num desenho só.
   const glow = estacoes(curve(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffc766', emissiveIntensity: 0 })));
   const bendGlow = glow.onBeforeCompile;
@@ -288,8 +303,39 @@ export function createProps(ctx) {
     return { piece, cellOf };
   }
   const litGeos = new Map();
+  /** O montinho de terra do pé fica da cor da terra arada. */
+  function hortaGeo(name) {
+    if (litGeos.has(name)) return litGeos.get(name);
+    const g = simples(assets, name).clone(), c = g.attributes.color, p = g.attributes.position;
+    for (let i = 0; i < c.count; i++) {
+      const [r, v, b] = [c.getX(i), c.getY(i), c.getZ(i)];
+      if (p.getY(i) < 0.13 && r > v && v > b && r < 0.32 && v / r > 0.25) c.setXYZ(i, r * 0.5, v * 0.46, b * 0.46);
+    }
+    litGeos.set(name, g);
+    return g;
+  }
+  /** Geometria de uma peça, inclusive as que são soma de duas. */
+  const geoDe = (name) => {
+    if (name.startsWith('horta_')) return hortaGeo(name);
+    if (!SOMA[name]) return assets.geo(name);
+    if (!litGeos.has(name)) litGeos.set(name, junta(SOMA[name].filter(assets.has).map((n) => simples(assets, n).clone())));
+    return litGeos.get(name);
+  };
+  const temModelo = (name) => assets.has(name) || name.startsWith('obra|') || !!SOMA[name];
+  /** Desenho de uma obra: 'obra|tipo|pilha|armação' (o terreno inteiro) ou 'junto|tipo|pilha' (o que fica na frente da ruína). */
+  function obraGeo(name) {
+    if (litGeos.has(name)) return litGeos.get(name);
+    const [qual, type, pilha, armacao] = name.split('|'), m = malhaDaObra(assets, type, { pilha: +pilha, armacao: armacao === '1' }, qual === 'junto');
+    if (!m) return null;
+    const geo = aoCeu(m), leve = qual === 'obra' ? lighten(geo, 0.09, { fixed: true }) : geo;
+    geo.userData.leves = [geo, leve, leve, leve];
+    if (qual === 'obra') [geo, leve].forEach(bigFirst);
+    litGeos.set(name, geo);
+    return geo;
+  }
   /** Junta numa geometria só as partes do modelo (menos o que se mexe), com aGlow nas que acendem. */
   function litGeo(name) {
+    if (name.startsWith('obra|')) return obraGeo(name);
     if (litGeos.has(name)) return litGeos.get(name);
     const root = assets.make(name), list = [];
     root.updateMatrixWorld(true);
@@ -311,7 +357,7 @@ export function createProps(ctx) {
     litGeos.set(name, geo);
     return geo;
   }
-  for (const m of [still, leafy, sempre, flor, pouca, glow, water]) seeThrough(m);
+  for (const m of [still, leafy, sempre, flor, horta, pouca, glow, water]) seeThrough(m);
 
   // ---------- lotes de instâncias ----------
   const batches = new Map(), hue = new THREE.Color();
@@ -347,6 +393,7 @@ export function createProps(ctx) {
   }
   function materialDe(name, fruit) {
     const k = kin(name);
+    if (k.startsWith('horta_') || k === 'toco_broto') return horta;
     if (!SWAY.has(k)) return fruit || name === 'flowerpot' ? pouca : still;
     if (['tree', 'sapling', 'bush'].includes(k)) return leafy;
     return k === 'palm' || k.startsWith('flower') ? flor : sempre;
@@ -354,14 +401,14 @@ export function createProps(ctx) {
   function getBatch(name) {
     let b = batches.get(name);
     if (!b) {
-      const { windows, bulb } = assets.make(name).userData.parts, lit = !!(windows || bulb), fruit = name.startsWith('fruit');
-      const geo = lit ? litGeo(name) : assets.geo(name), mat = lit ? glow : materialDe(name, fruit);
+      const { windows, bulb } = SOMA[name] ? {} : assets.make(name).userData.parts, lit = !!(windows || bulb), fruit = name.startsWith('fruit');
+      const geo = lit ? litGeo(name) : geoDe(name), mat = lit ? glow : materialDe(name, fruit);
       if (LEAFY.has(kin(name)) && name !== 'tree_banana') volumeFirst(geo);
-      b = { name, box: sizeOf(geo), tint: (name === 'tree_cherry' ? 0.45 : TINT[kin(name)]) ?? 0, lots: [] };
+      b = { name, box: sizeOf(geo), tint: (name === 'tree_cherry' ? 0.45 : TINT[kin(name)]) ?? (name.startsWith('horta_') ? 0.35 : 0), lots: [] };
       b.lots.push(newLot(name, geo, mat, 'slot', b.tint, !fruit));
       b.longe = !fruit && geo.index.count / 3 > MIUDO;
       if (b.longe) b.lots.push(newLot(`${name}-longe`, lighten(geo.userData.copa ? rala(geo) : geo, FINA[name] ?? LIGHT[0].cell), mat, 'far', b.tint, true));
-      if (!NO_SHADOW.has(name)) b.lots.push(newLot(`${name}-sombra`, lighten(geo, SHADOW_CELL, { bare: true }), mat, 'shade', 0, false));
+      if (!semSombra(name)) b.lots.push(newLot(`${name}-sombra`, lighten(geo, SHADOW_CELL, { bare: true }), mat, 'shade', 0, false));
       batches.set(name, b);
     }
     return b;
@@ -420,12 +467,25 @@ export function createProps(ctx) {
   const mat = new THREE.Matrix4(), pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scl = new THREE.Vector3(), eul = new THREE.Euler();
   const fruitMat = new THREE.Matrix4();
 
-  const modelo = (o) => (o.obra && assets.has(RUINA[o.type]) ? RUINA[o.type] : ehCerca(o.type) ? desenhoCerca(world, o).modelo : modelOf(o));
+  /** Obra: o desenho muda com o que já foi entregue. */
+  const fase = (o) => faseDe(ctx.obra.progresso(o));
+  const naRuina = (o) => !!o.obra && assets.has(RUINA[o.type]);
+  const terreno = (o) => { const f = fase(o); return `obra|${o.type}|${f.pilha}|${f.armacao ? 1 : 0}`; };
+  /** Plaquinha e pilha na frente da ruína; '' se não é ruína. */
+  const junto = (o) => (naRuina(o) ? `junto|${o.type}|${fase(o).pilha}` : '');
+  /** Contínua fora da estação: dorme, amarelada. */
+  const dorme = (o) => o.type === 'horta' && ctx.horta.dorme(o);
+  const modelo = (o) => (o.obra ? (naRuina(o) ? RUINA[o.type] : terreno(o)) : ehCerca(o.type) ? desenhoCerca(world, o).modelo : modelOf(ctx, o));
   function place(r) {
     const o = r.obj, def = r.def, natural = NATURAL.has(r.model), j = JITTER.has(r.model) ? 0.14 : 0;
     const lot = def ? footprint(o) : null; // pegada já girada
     r.x = cellX(o.cx) + (lot ? (lot.w - 1) / 2 : 0) + (hash(o.cx, o.cz, 21) - 0.5) * 2 * j;
     r.z = cellZ(o.cz) + (lot ? (lot.d - 1) / 2 : 0) + (hash(o.cx, o.cz, 22) - 0.5) * 2 * j;
+    if (DUAS.has(o.type)) {
+      const [, [bx, bz]] = cellsOf(o);
+      r.x += (bx - o.cx) / 2;
+      r.z += (bz - o.cz) / 2;
+    }
     if (r.size0) r.box = o.rot % 2 ? { rx: r.size0.rz, rz: r.size0.rx, top: r.size0.top } : r.size0;
     r.y = world.topY(o.cx, o.cz);
     if (isTree(r.model)) {
@@ -473,7 +533,8 @@ export function createProps(ctx) {
       if (!tint) continue;
       // mais amarelada ou mais azulada, mais clara ou mais escura
       const a = (hash(r.obj.cx, r.obj.cz, 25) - 0.5) * tint, l = 1 + (hash(r.obj.cx, r.obj.cz, 26) - 0.5) * 0.16 * tint;
-      mesh.setColorAt(i, hue.setRGB(l * (1 + 0.26 * a), l * (1 + 0.04 * a), l * (1 - 0.3 * a)));
+      if (r.dorme) mesh.setColorAt(i, hue.setRGB(1.35 * l, 1.02 * l, 0.55 * l));
+      else mesh.setColorAt(i, hue.setRGB(l * (1 + 0.26 * a), l * (1 + 0.04 * a), l * (1 - 0.3 * a)));
       mesh.instanceColor.needsUpdate = true;
     }
   }
@@ -674,7 +735,13 @@ export function createProps(ctx) {
     const { min, max } = geo.boundingBox;
     r.size0 = r.box = { rx: Math.max(-min.x, max.x), rz: Math.max(-min.z, max.z), top: max.y }; // place() gira
     node.add(body);
-    const { door, water: wet, vortice } = assets.make(r.model).userData.parts;
+    if (r.junto) {
+      const m = obraGeo(r.junto) && new THREE.Mesh(obraGeo(r.junto), glow);
+      if (m) { m.castShadow = m.receiveShadow = true; m.frustumCulled = false; node.add(m); }
+    }
+    const placa = r.obj.obra && litGeos.get(r.junto || r.model)?.userData.placa;
+    if (placa) { const f = faceDaPlaca(r.obj); f.position.set(...placa); node.add(f); }
+    const { door, water: wet, vortice } = r.model.startsWith('obra|') ? {} : assets.make(r.model).userData.parts;
     for (const p of [door, wet, vortice]) {
       if (!p) continue;
       node.add(p); // porta, água e vórtice são filhos diretos da raiz do modelo, com o pivô na posição local
@@ -699,12 +766,15 @@ export function createProps(ctx) {
 
   function attach(r) {
     r.model = modelo(r.obj);
-    if (!assets.has(r.model)) {
+    r.junto = junto(r.obj);
+    r.dorme = dorme(r.obj);
+    r.cortado = r.obj.corte !== undefined;
+    if (!temModelo(r.model) || (r.model.startsWith('obra|') && !obraGeo(r.model))) {
       console.warn('Modelo ausente:', r.model);
       return false;
     }
     r.def = isBuilding(r.obj.type) ? BUILDINGS[r.obj.type] : null;
-    r.halo = r.model === 'lamp' || (!!r.def?.acao && !r.obj.obra); // obra não acende
+    r.halo = r.model === 'lamp' || r.model === 'pier_ponta' || (!!r.def?.acao && !r.obj.obra); // obra não acende
     if (r.def) build(r);
     else {
       const looks = LOOKS[r.model];
@@ -780,7 +850,7 @@ export function createProps(ctx) {
     return {
       x: r.x, y: r.y, z: r.z,
       ...(def && porch(r.obj)),
-      s: !def ? 1.9 : def.w > 5 ? 2.1 : def.w > 4 ? 1.5 : 1.3,
+      s: r.model === 'pier_ponta' ? 0.95 : !def ? 1.9 : def.w > 5 ? 2.1 : def.w > 4 ? 1.5 : 1.3,
     };
   }
   function writeHalos() {
@@ -826,7 +896,8 @@ export function createProps(ctx) {
     const r = recs.get(obj.id);
     if (!r) { add(obj, true); return; }
     r.obj = obj;
-    if (modelo(obj) !== r.model) {
+    if (modelo(obj) !== r.model || junto(obj) !== r.junto || dorme(obj) !== r.dorme) {
+      if (obj.corte !== undefined && !r.cortado && r.batch) derruba(r);
       // cresceu: troca de modelo com pulinho
       remove(obj);
       add(obj, true);
@@ -852,7 +923,66 @@ export function createProps(ctx) {
     }
   });
 
+  // ---------- história: golpes, árvore que tomba, obra pronta, píer e o que muda com o dia ----------
+  const efeitos = ctx.historia.ativa ? criaEfeitos(ctx, group) : null;
+  const puff = (...a) => ctx.terrain?.puff?.(...a);
+  /** Caiu no último golpe: a que estava em pé tomba, e o toco já está no lugar. */
+  function derruba(r) {
+    compose(r);
+    if (LEAF[r.model]) efeitos?.tomba(r.batch.lots[0].geo, r.batch.lots[0].mat, mat, { x: r.x, z: r.z, top: r.batch.box.top * r.size, folha: LEAF[r.model] });
+    else puff(r.x, r.y + 0.35, r.z, LASCA.pedra[0], 9, { spread: 0.4, up: 2 });
+  }
+  /** Peças do píer: uma por célula de ponte atrás de um porto pronto, a da ponta com o lampião. */
+  function pier() {
+    const quer = new Map();
+    const { obj: porto, pier: cells = [] } = world.cais() ?? {};
+    cells.forEach(([cx, cz], i) => quer.set(`${PIER}${cx},${cz}`, { id: `${PIER}${cx},${cz}`, type: i === cells.length - 1 ? 'pier_ponta' : 'pier', cx, cz, rot: porto.rot }));
+    for (const r of [...recs.values()]) if (String(r.obj.id).startsWith(PIER)) { const q = quer.get(r.obj.id); if (!q || q.type !== r.obj.type || q.rot !== r.obj.rot) remove(r.obj); }
+    for (const o of quer.values()) add(o, true);
+  }
+  /** Refaz o desenho de quem passar no teste, se mudou (o dia ou a estação virou, a plaquinha abriu). */
+  function confere(teste) {
+    for (const r of [...recs.values()]) {
+      if (!teste(r.obj) || (modelo(r.obj) === r.model && dorme(r.obj) === r.dorme)) continue;
+      remove(r.obj);
+      add(r.obj, true);
+    }
+  }
+  if (ctx.historia.ativa) {
+    events.on('golpe', ({ obj, material = 'madeira' }) => {
+      const r = recs.get(obj?.id);
+      if (!r) return;
+      r.shake = SHAKE;
+      active.add(r);
+      const p = ctx.player?.pos, dx = (p?.x ?? r.x) - r.x, dz = (p?.z ?? r.z + 1) - r.z, d = Math.hypot(dx, dz) || 1, [a, b] = LASCA[material] ?? LASCA.madeira;
+      const x = r.x + dx / d * 0.3, z = r.z + dz / d * 0.3, y = r.y + (material === 'pedra' ? 0.3 : 0.45);
+      puff(x, y, z, a, 4, { spread: 0.08, up: 1.7 });
+      puff(x, y, z, b, 2, { spread: 0.12, up: 2.1 });
+      if (LEAF[r.model]) puff(r.x, r.y + 1.3 * r.size, r.z + 0.2, LEAF[r.model], 5, { spread: 0.5, up: 0.4, gravity: 2.2, life: 0.95 });
+    });
+    events.on('colheita', ({ obj }) => puff(cellX(obj.cx), world.topY(obj.cx, obj.cz) + 0.3, cellZ(obj.cz), '#7cc65a', 5, { spread: 0.15, up: 1.6 }));
+    events.on('obra', ({ obj, fase: f }) => {
+      const r = recs.get(obj.id), { cx, cz } = doorOf(obj), [fx, fz] = frontOf(obj), x = cellX(cx), z = cellZ(cz), y = world.topY(cx, cz);
+      if (f === 'pronta') { pier(); efeitos.festa(still, { x: x - fx * 0.35, y, z: z - fz * 0.35, fx, fz, topo: r?.box?.top ?? 3 }); }
+      else if (f === 'material') puff(x - fx * 0.9, y + 0.3, z - fz * 0.9, '#d9c39a', 6, { spread: 0.5, up: 0.9 });
+    });
+    for (const n of ['terrain', 'object:remove', 'object:move', 'object:change']) events.on(n, ({ obj }) => { if (!obj || obj.type === 'porto') pier(); });
+    events.on('day', () => confere((o) => o.corte !== undefined || o.type === 'horta'));
+    events.on('estacao', () => confere((o) => o.type === 'horta'));
+    events.on('abriu', () => confere((o) => o.type === 'placa_ilha'));
+  }
+  let brilho = 0;
+  /** De vez em quando, uma planta pronta para colher dá uma piscadinha. */
+  function brilha(dt) {
+    if ((brilho -= dt) > 0) return;
+    brilho = 0.7;
+    const prontas = [...recs.values()].filter((r) => r.vis && r.obj.type === 'horta' && !r.dorme && r.model.endsWith('_3'));
+    const r = prontas[Math.floor(Math.random() * prontas.length)];
+    if (r) puff(r.x, r.y + r.batch.box.top + 0.05, r.z, '#fff1a8', 2, { spread: 0.22, up: 0.7, gravity: 1.2, life: 0.6 });
+  }
+
   for (const o of world.objects) add(o, false);
+  if (ctx.historia.ativa) pier();
   writeFruits();
   setNight(0);
 
@@ -885,6 +1015,7 @@ export function createProps(ctx) {
     },
     update(dt) {
       uTime.value += dt;
+      if (efeitos) { efeitos.update(dt); brilha(dt); }
       const free = ctx.cam?.solta ?? null, high = ctx.cam?.emEdicao > 0; // menu e edição: a câmera não está no jogador
       const p = ctx.mode === 'dentro' ? null : free ?? ctx.player?.pos; // dentro de casa a posição é a da sala
       const c = ctx.camera;

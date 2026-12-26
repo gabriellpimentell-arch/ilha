@@ -45,7 +45,7 @@ const cabinho = (d, w = 2) => L(d, escuro(COR.folhaE), w + 2.6) + L(d, COR.folha
 // ---------------------------------------------------------------- ENVELOPES DE SEMENTE
 const semente = (x, y, a, c, k = 1) => G(`translate(${x} ${y}) rotate(${a}) scale(${k})`, `<path d="M-3.2 0C-2.5-2.6 1.5-2.8 3.6 0 1.5 2.8-2.5 2.6-3.2 0z" fill="${c}" stroke="${escuro(c)}" stroke-width="1.3"/>` + L('M-1.2-.8q1.3-.7 2.5-.2', '#fff', 0.9, 0.8));
 /** Envelope de papel com a aba dobrada, costura e janela com o desenho. */
-function envelope(cor, corpo, aba, janela, graos) {
+export function envelope(cor, corpo, aba, janela, graos) {
   return V('M12 16.5h40l1.5 38c.1 2-1.2 3.5-3.2 3.5H13.7c-2 0-3.3-1.5-3.2-3.5z', corpo, { tipo: 'plano', dentro: nuvem(52, 56, 26, sombra(cor), 22, 0.2) + L('M15.5 20v35M48.5 20v35', '#fff', 1, 0.45) + L('M11 54.5h42', fundo(corpo), 1, 0.5) })
     + janela
     + F('M13 20.5q19 6 38 0v3q-19 6-38 0z', fundo(corpo), 0.35)

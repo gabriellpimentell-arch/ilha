@@ -30,6 +30,17 @@ export const BARRACAS = {
   stall_food: { x: 0, y: 0, z: 0.13 },
 };
 
+/**
+ * Ilha do Recomeço: rotina de quem já chegou e ainda não tem casa nem loja. Fica por perto do cais; se o terreno dele
+ * já foi posto (ponto `obra`), passa o dia ao lado, para conversar e receber o que pediu. À noite dorme junto da prefeitura.
+ */
+export const AGENDA_ESPERA = [
+  { h: 6, ponto: 'chegada', fazer: ['olharMar', 'acenar', 'passear', 'sentar'] },
+  { h: 8.5, ponto: 'obra', fazer: ['acenar', 'passear', 'conversar', 'cheirar'] },
+  { h: 18, ponto: 'chegada', fazer: ['sentar', 'conversar', 'olharMar', 'passear'] },
+  { h: 21.5, ponto: 'prefeitura', fazer: ['dormir'] },
+];
+
 const BALCAO = ['atender', 'atender', 'atender', 'acenar'];
 
 /**
@@ -38,7 +49,7 @@ const BALCAO = ['atender', 'atender', 'atender', 'acenar'];
  * `posto`: tipo da construção onde atende dia e noite, sem nunca sair (a sala dela, ou BARRACAS).
  * `sono`: [das, às] horas em que cochila em pé, se não houver ninguém no balcão. `loja`: id em SHOPS.
  * `corre`: anda sempre correndo. `ritmo`: multiplica a velocidade. `distraido`: para no meio do caminho.
- * `neve`: pula de alegria no inverno.
+ * `neve`: pula de alegria no inverno. `sempre`: atende até com a construção em obra (na história, o prefeito na ruína).
  */
 export const NPCS = [
   {
@@ -89,6 +100,7 @@ export const NPCS = [
     ocupacao: 'prefeito',
     casa: 'prefeitura',
     posto: 'townhall',
+    sempre: true,
     sono: [22, 6],
     surpresas: ['acenar', 'cheirar', 'sentar'],
     agenda: [{ h: 0, ponto: 'prefeitura', sala: 'townhall', fazer: ['atender'] }],
