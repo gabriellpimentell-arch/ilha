@@ -70,11 +70,38 @@ let graphics = null;
 let menu = null;
 let moradores = []; // jogador, vizinhos, bichos e efeitos deles na cena de fora
 
+// ---------- a placa de vídeo caiu ----------
+// Ao abrir o programa, o navegador pode trocar o processo da placa (tenta a de verdade, não consegue e recomeça por software).
+// Quem pediu o vídeo nesse instante o perde sem ter culpa. Antes de o jogo começar, a página se refaz sozinha, uma vez só.
+const VIDEO = 'ilha-video'; // sessionStorage: '1' = já se refez nesta abertura; 'leve' = e caiu desenhando, então volta com gráficos leves
+let desenhou = false;
+const refeita = (() => { try { return sessionStorage.getItem(VIDEO); } catch { return null; } })();
+let leve = refeita === 'leve'; // até a pessoa escolher os gráficos em Opções
+const nivelGrafico = () => (leve ? 'leve' : ctx.options.get('graficos'));
+function esqueceQueda() { try { sessionStorage.removeItem(VIDEO); } catch { /* bloqueado */ } }
+/** Recarrega se ainda não recarregou nesta abertura. false = mostre o erro. */
+function refaz() {
+  if (stage === 'jogo' && ctx?.save) return false; // no meio do jogo quem decide é a pessoa
+  try {
+    if (sessionStorage.getItem(VIDEO)) return false;
+    sessionStorage.setItem(VIDEO, desenhou ? 'leve' : '1');
+    if (!sessionStorage.getItem(VIDEO)) return false;
+    if (stage === 'chegando' || stage === 'criando') sessionStorage.setItem(JA, '1'); // já tinha saído do menu
+  } catch { return false; } // sem onde anotar, poderia virar um laço
+  ctx?.save?.stop();
+  $('carregando').hidden = false;
+  setTimeout(() => location.reload(), 600); // a placa leva um instante para voltar
+  return true;
+}
+
 // ---------- erros ----------
+let caiu = false; // a montagem não continua por baixo do erro
 function showError(e) {
   console.error(e);
   running = false;
+  caiu = true;
   if (e?.video) ctx?.save?.saveNow(); // a ilha está boa, só a imagem parou: guarda até aqui
+  if (e?.video && refaz()) return;
   ctx?.save?.stop(); // não grava um estado possivelmente quebrado
   $('carregando').hidden = true;
   $('erroTexto').textContent = e?.video || TEST ? e?.message || String(e) : 'O jogo tropeçou em alguma coisa. Tente abrir de novo.'; // o detalhe técnico fica no console
@@ -99,6 +126,7 @@ $('erroRecarregar').onclick = () => {
     if (ctx?.save) ctx.save.reset();
     else clearSave(undefined, VAGA);
   }
+  esqueceQueda(); // abertura nova
   location.reload();
 };
 $('erroApagar').onclick = () => confirmaApagar(ERRO.texto === null);
@@ -143,7 +171,7 @@ function applyOption(id, v) {
   const { audio } = ctx;
   if (id === 'som') {
     if (ctx.state.muted === v) audio.setMuted(!v);
-  } else if (id === 'graficos') graphics.set(v);
+  } else if (id === 'graficos') { leve = false; graphics.set(v); }
   else if (id === 'musica' || id === 'efeitos' || id === 'ambiente') audio.setVolume(id, v);
   if (id !== 'musica' && id !== 'ambiente') audio.play('ui_select'); // nesses dois, o próprio som é a resposta
 }
@@ -160,8 +188,10 @@ function addCullMargin(scene) {
 }
 
 async function start() {
+  const assets = await loadAssets(); // antes do vídeo: dá tempo de a placa se assentar quando o programa acabou de abrir
   const renderer = createRenderer();
-  const assets = await loadAssets();
+  await new Promise((ok) => setTimeout(ok, 120)); // se a placa ia cair, cai aqui, antes de montar a ilha
+  if (caiu) return;
   const saved = loadState(undefined, VAGA);
   const state = saved ?? newState(VAGA);
 
@@ -218,20 +248,18 @@ async function start() {
   ctx.player.setTool(state.tool);
   ctx.audio.setMuted(!ctx.options.get('som'));
   for (const g of ['musica', 'efeitos', 'ambiente']) ctx.audio.setVolume(g, ctx.options.get(g));
-  graphics.set(ctx.options.get('graficos'));
+  graphics.set(nivelGrafico());
   ctx.options.on(applyOption);
   // No Automático, girar ou trocar de aparelho pode pedir outro nível.
   let tipo = ctx.device.tipo;
-  ctx.device.on((d) => { if (d.tipo !== tipo) { tipo = d.tipo; graphics.set(ctx.options.get('graficos')); } });
+  ctx.device.on((d) => { if (d.tipo !== tipo) { tipo = d.tipo; graphics.set(nivelGrafico()); } });
   addCullMargin(ctx.scene);
   for (const n of ['terrain', 'object:add', 'object:remove', 'object:change']) ctx.events.on(n, mudou);
   bindInput();
   hasGame = !!saved;
   menu = createMenu(ctx, { temJogo: () => hasGame, continuar: play, novo: newGame });
 
-  // Prepara os shaders das salas já na carga, para a primeira entrada não engasgar.
-  renderer.compile(ctx.home.scene, ctx.camera);
-  for (const r of [...ctx.rooms.list, ctx.deserto]) renderer.compile(r.scene, ctx.camera);
+  aPreparar = [ctx.home, ...ctx.rooms.list, ctx.deserto];
   ctx.cam.snap();
   if (TEST) startTestMode();
 
@@ -248,12 +276,20 @@ async function start() {
   requestAnimationFrame(loop);
 }
 
+/** Salas cujos shaders ainda faltam: uma por quadro, depois do primeiro desenho, para a primeira entrada não engasgar nem a abertura prender a placa. */
+let aPreparar = [];
+function preparaSala() {
+  const sala = aPreparar.shift();
+  if (sala) ctx.renderer.compile(sala.scene, ctx.camera);
+}
+
 // ---------- menu principal ----------
 let hasGame = false; // há ilha para continuar
 
 /** O jogo passa a valer: interface na tela e salvamento ligado (no menu nada é gravado). */
 function begin(abre = true) {
   stage = 'jogo';
+  esqueceQueda();
   ctx.save ??= createSave(ctx, savedPos, undefined, VAGA);
   ctx.ui.show();
   if (ctx.historia.ativa) {
@@ -795,7 +831,7 @@ function from(x, y, z, fn) {
   try { fn(); } finally { pos.set(px, py, pz); }
 }
 
-const render = () => graphics.render(ctx.mode === 'dentro' ? ctx.interior.scene : ctx.scene);
+const render = () => { desenhou = true; graphics.render(ctx.mode === 'dentro' ? ctx.interior.scene : ctx.scene); };
 
 let last = 0;
 function loop(now) {
@@ -808,6 +844,7 @@ function loop(now) {
     tick(Math.min(MAX_DT, real));
     if (ctx.criador.aberto) return; // a tela do personagem cobre tudo e tem desenho próprio
     render();
+    if (aPreparar.length) preparaSala();
     if (!TEST) graphics.ease(real);
     onFrame?.(real);
   } catch (e) {
