@@ -98,15 +98,11 @@
 <div id="erro" role="alert" hidden>
   <div>
     <h2>Opa, a ilha tropeçou!</h2>
-    <p>Fique tranquilo: o que já estava guardado continua guardado.</p>
+    <p>O que já estava guardado continua guardado.</p>
+    <!-- main.js: o motivo e, ao apagar, a pergunta (nos mesmos dois botões) -->
+    <p id="erroTexto"></p>
     <button id="erroRecarregar">Tentar de novo</button>
-    <!-- Apagar pede dois passos, só com HTML: funciona mesmo que o jogo nem tenha carregado -->
-    <details class="apagar">
-      <summary><span class="fechado">Começar esta ilha de novo</span><span class="aberto">Não, deixar como está</span></summary>
-      <p>Isto apaga esta ilha para sempre. A outra não muda. Quer mesmo?</p>
-      <button id="erroApagar">Sim, apagar esta ilha</button>
-    </details>
-    <details class="detalhes"><summary>Para quem for consertar</summary><p id="erroTexto"></p></details>
+    <button id="erroApagar" class="suave">Começar esta ilha de novo</button>
   </div>
 </div>
 <!--JS-->

@@ -21,6 +21,7 @@ SO = tuple(filter(None, os.environ.get('SO', '').split(',')))
 L = np.linspace
 F = cabeca_jogador()
 raiz = None
+P.LEVE = .8  # pecas pequenas com um quinto a menos de triangulos: todas juntas cabem no orcamento
 PIV_ORELHA, PIV_CAUDA = (.165, .010, .965), (0, .115, .235)
 
 
@@ -312,7 +313,7 @@ def cabelos_novos():
 
     def faz(nome, fs, tris, extra=(), k=.012, sombra=.42):
         if quer('hair_' + nome):
-            poe('hair_' + nome, 'cabeca', [massa(C1, funde(k, *fs), tris, .009, sombra, cresce(F, -.004), pinta_cabelo, alcance=.03), *(extra() if callable(extra) else extra)])
+            poe('hair_' + nome, 'cabeca', [massa(C1, funde(k, *fs), round(tris * .8), .009, sombra, cresce(F, -.004), pinta_cabelo, alcance=.03), *(extra() if callable(extra) else extra)])
 
     cai = lambda x, y, z1, r=.05, ond=0.0: gomo([(x * (1 + .10 * math.sin(t * 3.0)) + ond * math.sin(t * 13 + x * 9), y * (1 + .16 * math.sin(t * 3)) + ond * .6 * math.cos(t * 13), .86 + (z1 - .86) * t, r * (1 - .72 * max(0, t - .62) / .38)) for t in L(0, 1, 12)])
     # ondulado: comprido, em ondas, repartido no meio
@@ -542,7 +543,7 @@ def calcas():
     MEIO_S = [(.127, .190), (.146, .176), (.166, .163), (.190, .154)]
 
     if q('pelagem'):
-        faz('pelagem', [quadril(PELE, .003)], [torno([(.150, .034, .034), (.215, .038, .038), (JOELHO, .041, .042), (.270, .046, .048), (.320, .056, .062), (B_QUADRIL, .061, .072), (.420, .048, .058), (.432, .026, .030)], PELE, 12)])
+        faz('pelagem', [quadril(PELE, .003)], [torno([(.196, .030, .030), (.202, .0375, .0375), (.215, .038, .038), (JOELHO, .041, .042), (.270, .046, .048), (.320, .056, .062), (B_QUADRIL, .061, .072), (.420, .048, .058), (.432, .026, .030)], PELE, 12)])
     if q('xadrez'):
         def faixa(i):
             return lambda a: ((CLARO, C1), (C1, SOMBRA))[i % 2][int(a // 30) % 2]

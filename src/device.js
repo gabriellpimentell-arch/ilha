@@ -149,6 +149,8 @@ export function createGraphics(ctx, cenas) {
     ctx.renderer.shadowMap.autoUpdate = !g.alterna;
     if (ctx.grass?.setLevel) ctx.grass.setLevel(g.grama);
     else if (ctx.grass) ctx.grass.quality = GRAMA[g.grama];
+    // Ilha do Recomeço: muito mais chão de grama que a vila; um pouco menos de tufos paga a cidade inteira (0.8 para cima não muda o piso).
+    if (ctx.historia?.ativa && ctx.grass?.quality > 0.82) ctx.grass.quality = 0.82;
   }
 
   /**

@@ -863,7 +863,7 @@ export function createUI(ctx) {
     return b;
   };
   const optionPages = {
-    ajustes: () => [ctx.criador && big(arte('ui_personagem', 'ui_star'), 'Mudar meu personagem', () => criar('opcoes')), ctx.options ? optionsPanel(ctx.options)
+    ajustes: () => [ctx.criador && big(arte('ui_personagem', 'ui_star'), 'Mudar o visual', () => criar('opcoes')), ctx.options ? optionsPanel(ctx.options)
       : big(state.muted ? 'ui_mute' : 'ui_sound', state.muted ? 'Ligar o som' : 'Desligar o som', () => { toggleMute(); refresh(); })],
     ajuda: () => [
       el('div', { className: 'ajuda' }, ...(onTouch() ? HELP_TOUCH : HELP).map(([keys, text]) => el('div', {},

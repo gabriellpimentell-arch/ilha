@@ -8,9 +8,9 @@ import { clamp, damp, lerp } from './core.js';
 const OMBRO = [-0.09, 0.287, 0], ALCANCE = 0.268; // do ombro à palma, com um fio de folga
 export const DUAS_MAOS = {
   shovel: {
-    pega: 0.2, minimo: 0.06, // m da mão esquerda à direita, ao longo do cabo; ela escorrega até onde o braço alcança
-    parado: [0.062, 0.2, 0.135, -0.42, -0.86, 0.26],
-    correndo: [0.085, 0.215, 0.135, -0.8, -0.56, 0.2],
+    pega: 0.25, minimo: 0.06, // m da mão esquerda à direita, ao longo do cabo; ela escorrega até onde o braço alcança
+    parado: [0.03, 0.25, 0.135, -0.6, -0.78, 0.14],
+    correndo: [0.05, 0.24, 0.135, -0.84, -0.5, 0.16],
     acoes: {
       // ergue, crava à frente, alavanca e tira a terra
       dig: [
@@ -24,9 +24,9 @@ export const DUAS_MAOS = {
     },
   },
   hoe: {
-    pega: 0.21, minimo: 0.06, baixo: true, // a lâmina olha para a frente; com o cabo apontado para a frente, morde o chão
-    parado: [0.062, 0.2, 0.135, -0.42, -0.86, 0.26],
-    correndo: [0.085, 0.215, 0.135, -0.8, -0.56, 0.2],
+    pega: 0.25, minimo: 0.06, baixo: true, // a lâmina olha para a frente; com o cabo apontado para a frente, morde o chão
+    parado: [0.03, 0.25, 0.135, -0.6, -0.78, 0.14],
+    correndo: [0.05, 0.24, 0.135, -0.84, -0.5, 0.16],
     acoes: {
       // ergue ao lado da cabeça, desce no chão à frente, morde e puxa a terra para si
       hoe: [
@@ -48,24 +48,24 @@ export const DUAS_MAOS = {
   },
   // Machadinho e picareta (1.0): medidas da pá. fio: para onde a lâmina olha, quando não é a regra de cima; a pose pode trazer o seu nos 3 últimos.
   axe: {
-    pega: 0.19, minimo: 0.06, fio: [-0.25, -0.1, 1],
-    parado: [0.062, 0.2, 0.135, -0.42, -0.86, 0.26],
-    correndo: [0.085, 0.215, 0.135, -0.8, -0.56, 0.2],
+    pega: 0.25, minimo: 0.06, fio: [-0.25, -0.1, 1], cai: true, // cai: a descida acelera até bater
+    parado: [0.03, 0.25, 0.135, -0.64, -0.75, 0.14],
+    correndo: [0.05, 0.24, 0.135, -0.84, -0.5, 0.16],
     acoes: {
       // deita atrás do ombro direito, varre de lado e crava o fio no tronco, que está em frente; fica preso um instante
       axe: [
-        [0.14, -0.01, 0.21, 0.15, -0.84, 0.52, -0.14, 0.3, 0.2, 1], [0.24, 0.06, 0.22, 0.15, -0.56, 0.18, 0.81, 0.82, -0.2, 0.57], [0.33, 0.06, 0.215, 0.15, -0.54, 0.17, 0.82, 0.82, -0.2, 0.57],
+        [0.17, -0.01, 0.21, 0.15, -0.84, 0.52, -0.14, 0.3, 0.2, 1], [0.33, 0.11, 0.2, 0.1, -0.68, 0.18, 0.72, 0.72, -0.2, 0.68], [0.43, 0.11, 0.195, 0.1, -0.66, 0.17, 0.74, 0.72, -0.2, 0.68],
       ],
     },
   },
   pick: {
-    pega: 0.19, minimo: 0.06, baixo: true,
-    parado: [0.062, 0.2, 0.14, -0.6, -0.68, 0.42], // mais aberta: a ponta de trás não encosta na canela
+    pega: 0.25, minimo: 0.06, baixo: true, cai: true,
+    parado: [0.03, 0.25, 0.14, -0.68, -0.6, 0.42], // mais aberta: a ponta de trás não encosta na canela
     correndo: [0.085, 0.215, 0.14, -0.84, -0.42, 0.33],
     acoes: {
       // ergue ao lado da cabeça, crava a ponta e dá um pulinho para trás
       pick: [
-        [0.18, -0.03, 0.22, 0.155, -0.84, 0.54, -0.04], [0.28, 0.05, 0.2, 0.15, -0.14, 0.36, 0.92], [0.34, 0.05, 0.21, 0.15, -0.15, 0.48, 0.86], [0.42, 0.05, 0.2, 0.145, -0.16, 0.34, 0.92],
+        [0.18, -0.03, 0.22, 0.155, -0.84, 0.54, -0.04], [0.33, 0.05, 0.2, 0.15, -0.14, 0.36, 0.92], [0.39, 0.05, 0.21, 0.15, -0.15, 0.48, 0.86], [0.47, 0.05, 0.2, 0.145, -0.16, 0.34, 0.92],
       ],
     },
   },
@@ -99,7 +99,7 @@ export function createGrip() {
           if (t < c[0]) { ate = c; t1 = c[0]; k = 1; break; }
           de = c; t0 = c[0];
         }
-        const w = suave((t - t0) / Math.max(1e-3, t1 - t0)), d = de === inicio ? 0 : 1;
+        const q = clamp((t - t0) / Math.max(1e-3, t1 - t0), 0, 1), w = def.cai && de === chaves[0] ? q * q * (1.6 - 0.6 * q) : suave(q), d = de === inicio ? 0 : 1;
         const v = (i, c, j) => c[i + j] - (baixo && j && i === 4 && c !== chaves[0] ? 0.32 * baixo : 0); // rasteiro: o cabo desce mais no golpe
         for (let i = 0; i < 6; i++) agora[i] = lerp(v(i, de, d), v(i, ate, k), w);
         if (def.fio) for (let i = 0; i < 3; i++) fio[i] = lerp(d ? de[7 + i] ?? def.fio[i] : fioInicio[i], k ? ate[7 + i] ?? def.fio[i] : def.fio[i], w);

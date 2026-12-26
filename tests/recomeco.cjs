@@ -218,6 +218,19 @@ function naPagina() {
       for (let r = 0; r < 14; r++) for (let z = t.cz - r; z <= t.cz + r; z++) for (let x = t.cx - r; x <= t.cx + r; x++) if (Math.max(Math.abs(x - t.cx), Math.abs(z - t.cz)) === r && c.world.h(x, z) === 1 && !c.world.blocked(x, z) && c.world.path(...c.player.cell(), x, z)) livre.push([x, z]);
       return livre;
     }, [lote, s]);
+    if (lote === 'lote_porto') { // de frente para o mar e na distância certa: a mesma conta de lotAhead (buildings.js)
+      const certo = await js(() => {
+        const c = __jogo, w = c.world, l = [];
+        for (let z = 1; z < 63; z++) for (let x = 1; x < 63; x++) if (w.h(x, z) && !w.blocked(x, z)) for (const [dx, dz, rot] of [[0, 1, 2], [1, 0, 3], [0, -1, 0], [-1, 0, 1]]) {
+          const a = x + dx, b = z + dz, at = dx ? { cx: dx > 0 ? a + 1 : a - 2, cz: b - 1 } : { cx: a - 1, cz: dz > 0 ? b + 1 : b - 2 };
+          if (!c.obra.canPor('lote_porto', at, rot).ok) continue;
+          const r = w.path(...c.player.cell(), x, z);
+          if (r) l.push([r.length, x, z, dx, dz]);
+        }
+        return l.sort((p, q) => p[0] - q[0])[0];
+      });
+      if (certo) { await anda(certo[1], certo[2]); await js(([a, b]) => T.vira(a, b), certo.slice(3)); await foto('terreno-lote_porto'); await usa("!__jogo.state.inv.lote_porto", 1.6); if (!await inv(lote)) return; }
+    }
     for (const [x, z] of onde.slice(0, 12)) {
       if (await js(([a, b]) => T.anda(a, b), [x, z])) continue;
       for (const [a, b] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
@@ -343,7 +356,7 @@ function naPagina() {
     },
     async plantar() {
       const l = canteiro; await da({ semente_beterraba: 8 });
-      await tecla('KeyI', 0.4); await page.click('[data-item=semente_beterraba]'); await passo(0.2); await foto('semente-na-mochila');
+      await tecla('KeyI', 0.4); await page.click('#corpo [data-item=semente_beterraba]'); await passo(0.2); await foto('semente-na-mochila');
       await page.locator('#janela button:visible').filter({ hasText: /Segurar|Plantar/ }).first().click().catch(() => erra('a semente não tem botão de segurar')); await passo(0.3); await fecha();
       if (await js(() => __jogo.state.hold) !== 'semente_beterraba') erra('a semente não foi para a mão');
       for (const i of [-1, 0, 1]) { await anda(l[0] + i, l[1] + 1); await js(() => T.vira(0, -1)); await page.keyboard.press('Space'); await passo(1.4); }
@@ -366,7 +379,7 @@ function naPagina() {
     async dormir() {
       await da({ galho: 2, fibra: 4 });
       if (await bancada()) { await faz('cama_folhas'); await fecha(); }
-      await js(() => { __jogo.state.tool = 'hand'; }); await tecla('KeyI', 0.4); await page.click('[data-item=cama_folhas]').catch(() => erra('sem cama de folhas na mochila')); await passo(0.2);
+      await js(() => { __jogo.state.tool = 'hand'; }); await tecla('KeyI', 0.4); await page.click('#corpo [data-item=cama_folhas]').catch(() => erra('sem cama de folhas na mochila')); await passo(0.2);
       await page.locator('#janela button:visible').filter({ hasText: /Segurar/ }).first().click().catch(() => erra('a cama não se segura')); await passo(0.3); await fecha();
       for (const v of [[0, 1], [1, 0], [-1, 0], [0, -1]]) { await js(([a, c]) => T.vira(a, c), v); await usa("__jogo.world.objects.some((o) => o.type === 'cama_folhas')", 1.5); if (await perto("o.type === 'cama_folhas'")) break; }
       const c = await perto("o.type === 'cama_folhas'"); if (!c) { erra(`a cama não foi para o chão (${await avisos()})`); await js(() => __jogo.systems.sleep()); return; }
@@ -402,14 +415,16 @@ function naPagina() {
       // o canal: a mesma procura do robô, mas cavado com a pá
       const l = await js(() => {
         const c = __jogo, w = c.world, mar = w.mar(), o = w.building('porto'), g = [];
-        const vale = (x, z) => w.h(x, z) === 1 && w.eraTerra(x, z) && w.canEdit('lower', x, z).ok, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+        const vale = (x, z) => w.h(x, z) === 1 && !!w.path(...c.player.cell(), x, z) && w.eraTerra(x, z) && w.canEdit('lower', x, z).ok, D = [[0, 1], [1, 0], [0, -1], [-1, 0]];
         const dist = (x, z) => Math.max(Math.max(o.obj.cx - x, x - o.obj.cx - 2, 0), Math.max(o.obj.cz - z, z - o.obj.cz - 2, 0));
         for (let z = 1; z < 63; z++) for (let x = 1; x < 63; x++) if (vale(x, z) && dist(x, z) <= 3 && D.some(([a, b]) => mar[(z + b) * 64 + x + a])) { const s = [[x, z]]; for (let i = 0; i < s.length && s.length < 6; i++) for (const [a, b] of D) { const q = [s[i][0] + a, s[i][1] + b]; if (s.length < 6 && vale(...q) && !s.some((v) => v[0] === q[0] && v[1] === q[1])) s.push(q); } if (s.length === 6) g.push(s); }
         return g[0] ?? null;
       });
       if (!l) { erra('sem lugar para o canal'); return; }
       await js(() => { __jogo.state.shovel = 'lower'; });
-      for (const c of l.reverse()) { if (!await junto({ type: 'canal', cx: c[0], cz: c[1] })) continue; await page.keyboard.press('Space'); await passo(1); }
+      while (l.length) { // cava primeiro o bloco que não deixa os outros sem chão ao lado
+        const i = Math.max(0, l.findIndex((c, k) => l.every((o, m) => m === k || [[0, 1], [1, 0], [0, -1], [-1, 0]].filter(([a, b]) => (o[0] + a !== c[0] || o[1] + b !== c[1]) && !l.some((q) => q !== o && q[0] === o[0] + a && q[1] === o[1] + b)).length > 1))), [c] = l.splice(i, 1);
+        if (!await junto({ type: 'canal', cx: c[0], cz: c[1] })) continue; await page.keyboard.press('Space'); await passo(1); }
       await passo(2.5); await foto('canal'); console.log('festa:', (await conversa()).join(' / ')); await passo(1.5);
       if (!await feita('porto')) { erra(`o porto não fechou: ${await missoes()} (${await avisos()})`); }
     },

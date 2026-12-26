@@ -34,10 +34,10 @@ const TOOLS = {
   pick: { actions: ['pick'], scale: 0.86, y: 0, maos: DUAS_MAOS.pick },
 };
 // Distância (m) do jogador ao meio da célula do alvo em que o golpe encosta: ao agir, ele dá um passinho até lá.
-const PARA = { axe: 0.8, pick: 0.93, water: 0.84, encher: 0.8, dig: 0.85, build: 0.85, hoe: 0.85, martelar: 0.9 }, PASSINHO = 0.32;
+const PARA = { axe: 0.8, pick: 0.93, water: 0.68, encher: 0.8, dig: 0.85, build: 0.85, hoe: 0.85, martelar: 0.9 }, PASSINHO = 0.32;
 // Regador, no espaço do jogador: [instante, quanto o bico desce (rad)]. JORRO: de quando a quando sai água.
 const TOMBA = {
-  water: [[0, 0], [0.18, 0.05], [0.42, 0.98], [0.56, 0.9], [0.7, 1], [0.84, 0.92], [1.04, 0]],
+  water: [[0, 0], [0.16, 0.05], [0.42, 0.92], [0.84, 0.96], [1.04, 0]],
   encher: [[0, 0], [0.34, -0.36], [0.56, -0.4], [0.76, -0.1], [0.95, 0]],
 };
 const JORRO = [0.4, 0.88], GOTAS = 64, POR_S = 90, QUEDA = 0.3, PESO = 9;
@@ -393,7 +393,7 @@ export function createPlayer(ctx) {
     return mostra ? umaMao : grip;
   };
   function updateTool(dt) {
-    rig.load = 0;
+    rig.load = rig.abre = 0;
     if (!tool || tool.def.maos) return;
     if (rig.playing === 'mostra') { // erguida ao lado da cabeça: a vara para o alto, o regador em pé
       tool.holder.visible = true;
@@ -406,9 +406,10 @@ export function createPlayer(ctx) {
     const using = tool.def.actions.includes(rig.playing);
     if (!tool.def.carry) tool.holder.quaternion.identity(); // depois de `mostra`
     tool.holder.visible = !inside() && (!rig.playing || using);
+    if (using) rig.load = 0.4;
     if (using && TOMBA[rig.playing]) { rega(dt); return; }
     if (tool.holder.visible) rig.load = tool.def.carry ? 0.7 : 0.4;
-    if (!tool.def.carry) return;
+    if (!tool.def.carry) { if (tool.holder.visible) rig.abre = 0.09; return; }
     // ao andar, compensa quase todo o balanço do braço: a ponta não bate no chão nem na cabeça
     if (using) aim.copy(GRIP);
     else aim.setFromAxisAngle(SIDE, -0.8 * rig.reach).multiply(CARRY);
@@ -422,7 +423,7 @@ export function createPlayer(ctx) {
     group.updateWorldMatrix(true, false);
     rig.parts.handR.updateWorldMatrix(true, false);
     rig.parts.handR.getWorldQuaternion(qa).invert().multiply(group.getWorldQuaternion(qb));
-    qb.setFromEuler(eulR.set(inclina[0], playing === 'water' ? 0.42 : 0.15, 0));
+    qb.setFromEuler(eulR.set(inclina[0], playing === 'water' ? 0.38 + 0.13 * Math.sin((clock - 0.42) * 11) : 0.15, 0));
     holder.quaternion.identity().slerp(qa.multiply(qb), w);
     if (playing !== 'water' || !alvo || clock < JORRO[0] || clock > JORRO[1]) { sobra = 0; return; }
     jorro ??= criaJorro(ctx.scene);

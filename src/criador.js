@@ -65,7 +65,7 @@ export function createCriador(ctx) {
       api.aberto = false;
       api.passo = () => {};
       fim(look);
-    }); } catch (e) { api.aberto = false; sessao = null; throw e; }
+    }); } catch (e) { document.getElementById('criador')?.remove(); api.aberto = false; sessao = null; throw e; }
     sessao.promessa = promessa;
     api.passo = sessao.passo;
     return promessa;

@@ -61,8 +61,7 @@ function naPagina() {
   function margem() { // olhando para +Z, com água funda à frente
     for (let z = 3; z < N - 5; z++) for (let x = 3; x < N - 3; x++) {
       if (w.h(x, z) !== 1 || w.objectAt(x, z) || w.blocked(x, z)) continue;
-      if ([1, 2, 3, 4].every((k) => w.h(x, z + k) === 0) && w.h(x - 1, z) === 1 && w.h(x + 1, z) === 1
-        && !w.objects.some((o) => Math.abs(o.cx - x) < 5 && Math.abs(o.cz - z) < 5)) return [x, z]; // nada tapando a vista
+      if ([1, 2, 3, 4].every((k) => w.h(x, z + k) === 0) && w.h(x - 1, z) === 1 && w.h(x + 1, z) === 1) return [x, z];
     }
     return null;
   }
@@ -241,7 +240,7 @@ function naPagina() {
     if (k > 3) olho.copy(rig.parts.handL.getWorldPosition(v)).lerp(rig.parts.handR.getWorldPosition(new V()), 0.5);
     cam.fov = k > 3 ? 7 : 18;
     cam.position.set(olho.x + Math.sin(g) * DIST * Math.cos(sobe), olho.y + DIST * Math.sin(sobe), olho.z + Math.cos(g) * DIST * Math.cos(sobe));
-    cam.near = (k === 0 || k === 4) && Q.obj ? DIST - (k ? 0.25 : 0.42) : 1; cam.far = 14; // de frente, o alvo é cortado: ele taparia o personagem
+    cam.near = (k === 0 || k === 4) && Q.obj ? DIST - (k ? 0.25 : 0.42) : a.agua ? DIST - 0.9 : 1; cam.far = 14; // de frente, o alvo é cortado: ele taparia o personagem (na beira da água, as árvores de perto também)
     cam.lookAt(olho); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     renderer.shadowMap.autoUpdate = k === 0;
     desenha(c.mode === 'dentro' ? c.interior.scene : c.scene, cam);

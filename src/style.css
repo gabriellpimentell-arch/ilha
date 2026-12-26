@@ -691,16 +691,8 @@ kbd {
 #erro h2 { margin: 0 0 8px; }
 #erro p { overflow-wrap: anywhere; font-weight: 500; user-select: text; -webkit-user-select: text; }
 #erro button { display: block; width: 100%; margin-top: 10px; background: var(--ouro); }
+#erro .suave { background: var(--creme2); }
 #erro > div { max-height: 100%; overflow-y: auto; }
-#erro summary { display: grid; place-items: center; min-height: 44px; margin-top: 10px; border-radius: 1em; font-weight: 700; cursor: pointer; list-style: none; }
-#erro summary::-webkit-details-marker { display: none; }
-#erro summary:focus-visible { outline: 3px solid var(--foco); outline-offset: 2px; }
-#erro .apagar summary { background: var(--creme2); }
-#erro .apagar p { margin: 14px 0 0; }
-#erro .apagar:not([open]) .aberto, #erro .apagar[open] .fechado { display: none; }
-#erro #erroApagar { background: #fbdcd4; color: #a63a26; }
-#erro .detalhes summary { margin-top: 4px; font-size: 14px; font-weight: 500; color: var(--tinta2); text-decoration: underline; }
-#erro .detalhes p { margin: 0; font-size: 13px; color: var(--tinta2); }
 #ui > #teste {
   position: absolute; right: var(--r); top: calc(var(--fila3) - 4 * var(--u)); z-index: 2; padding: 2px 8px; border-radius: 8px;
   background: rgba(0, 0, 0, .7); color: #fff; font: 12px/18px monospace; pointer-events: none;

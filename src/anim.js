@@ -102,16 +102,17 @@ const ACTIONS = {
   water: {
     dur: 1.1, hit: 0.5,
     tracks: {
-      'armR.rx': [0, 0, 0.12, 0.12, 0.36, -1.62, 0.88, -1.58, 1.1, 0],
+      'armR.rx': [0, 0, 0.12, 0.12, 0.36, -1.72, 0.88, -1.7, 1.1, 0],
       'armR.rz': [0, 0, 0.36, -0.12, 0.88, -0.12, 1.1, 0],
-      'armL.rx': [0, 0, 0.36, 0.15, 0.85, 0.15, 1.1, 0],
-      'armL.rz': [0, 0, 0.36, 0.3, 0.85, 0.28, 1.1, 0],
-      'body.rx': [0, 0, 0.12, -0.05, 0.4, 0.16, 0.86, 0.16, 1.1, 0],
+      'armL.rx': [0, 0, 0.36, -0.5, 0.86, -0.5, 1.1, 0], // a esquerda se apoia na coxa
+      'armL.rz': [0, 0, 0.36, -0.3, 0.86, -0.3, 1.1, 0],
+      'body.rx': [0, 0, 0.12, -0.05, 0.4, 0.28, 0.86, 0.28, 1.1, 0],
+      crouch: [0, 0, 0.12, 0, 0.38, 0.06, 0.86, 0.06, 1.1, 0],
       'body.rz': [0, 0, 0.4, 0.05, 0.86, 0.05, 1.1, 0],
-      'head.rx': [0, 0, 0.4, 0.1, 0.86, 0.1, 1.1, 0],
+      'head.rx': [0, 0, 0.4, 0.02, 0.86, 0.02, 1.1, 0],
       'head.ry': [0, 0, 0.4, -0.08, 0.86, -0.08, 1.1, 0],
       'root.sq': [0, 0, 0.12, -0.03, 0.36, 0.04, 0.5, 0, 1.1, 0],
-      elbR: [0, 0, 0.12, 0.25, 0.36, 0.2, 0.88, 0.22, 1.1, 0], elbL: [0, 0, 0.36, 0.45, 0.85, 0.45, 1.1, 0],
+      elbR: [0, 0, 0.12, 0.25, 0.36, 0.2, 0.88, 0.22, 1.1, 0], elbL: [0, 0, 0.36, 0.12, 0.86, 0.12, 1.1, 0],
       footL: [0, 0, 0.3, 0.05, 0.88, 0.05, 1.1, 0], footR: [0, 0, 0.3, -0.05, 0.88, -0.05, 1.1, 0],
     },
   },
@@ -466,39 +467,39 @@ const ACTIONS = {
   // ---------- a ilha da história (1.0) ----------
   // Machadinho e picareta: o cabo e as mãos seguem empunha.js; aqui vão o tronco, a cabeça e os pés.
   axe: { // de lado: recolhe por cima do ombro direito, gira o corpo e crava à frente
-    dur: 0.5, hit: 0.24,
+    dur: 0.65, hit: 0.33,
     tracks: {
-      'armR.rx': [0, 0, 0.14, -1.9, 0.24, -1.2, 0.33, -1.2, 0.5, 0],
-      'armL.rx': [0, 0, 0.14, -1.6, 0.24, -1.2, 0.33, -1.2, 0.5, 0],
-      'body.ry': [0, 0, 0.14, -0.5, 0.24, 0.3, 0.33, 0.27, 0.5, 0],
-      'body.rx': [0, 0, 0.14, -0.1, 0.24, 0.2, 0.33, 0.17, 0.5, 0],
-      'body.rz': [0, 0, 0.14, -0.07, 0.24, 0.05, 0.5, 0],
-      'body.pz': [0, 0, 0.14, -0.03, 0.24, 0.05, 0.33, 0.045, 0.5, 0],
-      'head.ry': [0, 0, 0.14, 0.42, 0.24, -0.22, 0.33, -0.2, 0.5, 0], // o olhar não larga a árvore
-      'head.rx': [0, 0, 0.14, 0.06, 0.24, -0.1, 0.5, 0],
-      'root.sq': [0, 0, 0.14, 0.06, 0.24, -0.08, 0.3, 0.03, 0.4, 0],
-      eyes: [0, 0, 0.17, 0, 0.22, -0.6, 0.34, -0.5, 0.4, 0],
-      mouth: [0, 0, 0.15, 0, 0.21, -0.6, 0.33, -0.5, 0.4, 0],
-      elbR: [0, 0, 0.14, 0.7, 0.24, 0.2, 0.5, 0], elbL: [0, 0, 0.14, 0.8, 0.24, 0.3, 0.5, 0],
-      crouch: [0, 0, 0.14, 0.01, 0.24, 0.05, 0.34, 0.045, 0.5, 0],
-      footL: [0, 0, 0.13, 0.08, 0.36, 0.08, 0.5, 0], footR: [0, 0, 0.13, -0.07, 0.36, -0.07, 0.5, 0],
+      'armR.rx': [0, 0, 0.17, -1.9, 0.33, -1.2, 0.43, -1.2, 0.65, 0],
+      'armL.rx': [0, 0, 0.17, -1.6, 0.33, -1.2, 0.43, -1.2, 0.65, 0],
+      'body.ry': [0, 0, 0.17, -0.5, 0.33, 0.3, 0.43, 0.27, 0.65, 0],
+      'body.rx': [0, 0, 0.17, -0.1, 0.33, 0.2, 0.43, 0.17, 0.65, 0],
+      'body.rz': [0, 0, 0.17, -0.07, 0.33, 0.05, 0.65, 0],
+      'body.pz': [0, 0, 0.17, -0.03, 0.33, 0.05, 0.43, 0.045, 0.65, 0],
+      'head.ry': [0, 0, 0.17, 0.42, 0.33, -0.22, 0.43, -0.2, 0.65, 0], // o olhar não larga a árvore
+      'head.rx': [0, 0, 0.17, 0.06, 0.33, -0.1, 0.65, 0],
+      'root.sq': [0, 0, 0.17, 0.06, 0.33, -0.08, 0.397, 0.03, 0.521, 0],
+      eyes: [0, 0, 0.218, 0, 0.298, -0.6, 0.443, -0.5, 0.521, 0],
+      mouth: [0, 0, 0.186, 0, 0.282, -0.6, 0.43, -0.5, 0.521, 0],
+      elbR: [0, 0, 0.17, 0.7, 0.33, 0.2, 0.65, 0], elbL: [0, 0, 0.17, 0.8, 0.33, 0.3, 0.65, 0],
+      crouch: [0, 0, 0.17, 0.01, 0.33, 0.05, 0.443, 0.045, 0.65, 0],
+      footL: [0, 0, 0.158, 0.08, 0.469, 0.08, 0.65, 0], footR: [0, 0, 0.158, -0.07, 0.469, -0.07, 0.65, 0],
     },
   },
   pick: { // de cima: ergue, desce com o peso do corpo e quica na pedra
-    dur: 0.58, hit: 0.28,
+    dur: 0.66, hit: 0.33,
     tracks: {
-      'armR.rx': [0, 0, 0.18, -2, 0.28, -0.8, 0.4, -0.9, 0.58, 0],
-      'armL.rx': [0, 0, 0.18, -1.7, 0.28, -0.8, 0.4, -0.9, 0.58, 0],
-      'body.rx': [0, 0, 0.18, -0.2, 0.28, 0.4, 0.34, 0.34, 0.42, 0.3, 0.58, 0],
-      'body.ry': [0, 0, 0.18, -0.16, 0.28, 0.06, 0.58, 0],
-      'body.pz': [0, 0, 0.18, -0.03, 0.28, 0.05, 0.42, 0.03, 0.58, 0],
-      'head.rx': [0, 0, 0.18, 0.12, 0.28, -0.18, 0.42, -0.12, 0.58, 0],
-      'root.sq': [0, 0, 0.18, 0.08, 0.28, -0.12, 0.35, 0.05, 0.44, -0.02, 0.58, 0],
-      eyes: [0, 0, 0.2, 0, 0.26, -0.6, 0.4, -0.5, 0.46, 0],
-      mouth: [0, 0, 0.18, 0, 0.25, -0.6, 0.4, -0.5, 0.46, 0],
-      elbR: [0, 0, 0.18, 0.7, 0.28, 0.2, 0.58, 0], elbL: [0, 0, 0.18, 0.8, 0.28, 0.3, 0.58, 0],
-      crouch: [0, 0, 0.18, 0, 0.28, 0.06, 0.42, 0.045, 0.58, 0],
-      footL: [0, 0, 0.16, 0.08, 0.44, 0.08, 0.58, 0], footR: [0, 0, 0.16, -0.07, 0.44, -0.07, 0.58, 0],
+      'armR.rx': [0, 0, 0.18, -2, 0.33, -0.8, 0.45, -0.9, 0.66, 0],
+      'armL.rx': [0, 0, 0.18, -1.7, 0.33, -0.8, 0.45, -0.9, 0.66, 0],
+      'body.rx': [0, 0, 0.18, -0.2, 0.33, 0.4, 0.39, 0.34, 0.47, 0.3, 0.66, 0],
+      'body.ry': [0, 0, 0.18, -0.16, 0.33, 0.06, 0.66, 0],
+      'body.pz': [0, 0, 0.18, -0.03, 0.33, 0.05, 0.47, 0.03, 0.66, 0],
+      'head.rx': [0, 0, 0.18, 0.12, 0.33, -0.18, 0.47, -0.12, 0.66, 0],
+      'root.sq': [0, 0, 0.18, 0.08, 0.33, -0.12, 0.4, 0.05, 0.494, -0.02, 0.66, 0],
+      eyes: [0, 0, 0.21, 0, 0.3, -0.6, 0.45, -0.5, 0.518, 0],
+      mouth: [0, 0, 0.18, 0, 0.285, -0.6, 0.45, -0.5, 0.518, 0],
+      elbR: [0, 0, 0.18, 0.7, 0.33, 0.2, 0.66, 0], elbL: [0, 0, 0.18, 0.8, 0.33, 0.3, 0.66, 0],
+      crouch: [0, 0, 0.18, 0, 0.33, 0.06, 0.47, 0.045, 0.66, 0],
+      footL: [0, 0, 0.16, 0.08, 0.494, 0.08, 0.66, 0], footR: [0, 0, 0.16, -0.07, 0.494, -0.07, 0.66, 0],
     },
   },
   martelar: { // três marteladas na estaca, que a esquerda segura. Martelo, estaca e mãos: player.js. O impacto avisado é o da primeira
@@ -602,11 +603,12 @@ const eixo = new Vector3(), ponta = new Vector3();
 /**
  * Membro de uma peça só que dobra macio. dir = [x, y] do pivô até a ponta; joints = [{ at, h }] da raiz para a
  * ponta (distância do pivô e meia largura da dobra). pose(a, b) gira cada junta no plano de dir e +Z.
+ * punho = { at, r }: a mão, que pose(..., f) fecha (0..1) numa bola em volta do cabo.
  * Só mexe na malha quando o ângulo muda, e refaz a cópia se o guarda-roupa trocar a geometria da peça.
  */
-function makeLimb(mesh, [dx, dy], joints) {
+function makeLimb(mesh, [dx, dy], joints, punho = null) {
   let own = null, base = null;
-  const now = [0, 0];
+  const now = [0, 0, 0];
   const J0 = joints[0], J1 = joints[1];
   function prepare() {
     own?.dispose();
@@ -616,7 +618,7 @@ function makeLimb(mesh, [dx, dy], joints) {
     own.computeBoundingSphere();
     own.boundingSphere.radius *= 1.3; // dobrado continua dentro
     const p = own.attributes.position, m = own.attributes.normal, n = p.count, w = (s, j) => (j ? smooth((s - j.at + j.h) / (2 * j.h)) : 0);
-    base = { i: [], s: [], t: [], ox: [], oy: [], ns: [], nt: [], nx: [], ny: [], a: [], b: [] };
+    base = { i: [], s: [], t: [], ox: [], oy: [], ns: [], nt: [], nx: [], ny: [], a: [], b: [], k: [] };
     for (let i = 0; i < n; i++) {
       const x = p.getX(i), y = p.getY(i), s = x * dx + y * dy, a = w(s, J0);
       if (!a) continue; // acima da junta nada muda
@@ -624,19 +626,23 @@ function makeLimb(mesh, [dx, dy], joints) {
       base.i.push(i); base.s.push(s); base.t.push(p.getZ(i)); base.ox.push(x - s * dx); base.oy.push(y - s * dy);
       base.ns.push(ns); base.nt.push(m.getZ(i)); base.nx.push(u - ns * dx); base.ny.push(v - ns * dy);
       base.a.push(a); base.b.push(w(s, J1));
+      const mao = punho ? smooth((s - punho.at + 0.05) / 0.025) : 0, raio = mao && Math.hypot(s - punho.at, x - s * dx, y - s * dy, p.getZ(i) - punho.z);
+      base.k.push(mao && raio > 0 ? mao * (punho.r / raio - 1) : 0); // quanto encolhe até a bola do punho
     }
-    now[0] = now[1] = 0;
+    now[0] = now[1] = now[2] = 0;
     mesh.geometry = own;
   }
   return {
     mesh,
-    pose(a, b = 0) {
+    pose(a, b = 0, f = 0) {
       if (mesh.geometry !== own) prepare();
-      if (Math.abs(a - now[0]) < 0.002 && Math.abs(b - now[1]) < 0.002) return;
-      now[0] = a; now[1] = b;
+      if (Math.abs(a - now[0]) < 0.002 && Math.abs(b - now[1]) < 0.002 && Math.abs(f - now[2]) < 0.01) return;
+      now[0] = a; now[1] = b; now[2] = f;
       const p = own.attributes.position, m = own.attributes.normal, P = p.array, M = m.array, q = base;
       for (let k = 0; k < q.i.length; k++) {
         let s = q.s[k], t = q.t[k], u = q.ns[k], v = q.nt[k], c, d, e;
+        const g = 1 + f * q.k[k];
+        if (g !== 1) { s = punho.at + (s - punho.at) * g; t = punho.z + (t - punho.z) * g; }
         if (b && q.b[k]) {
           c = Math.cos(b * q.b[k]); d = Math.sin(b * q.b[k]); e = s - J1.at;
           s = J1.at + e * c - t * d; t = e * d + t * c;
@@ -646,7 +652,7 @@ function makeLimb(mesh, [dx, dy], joints) {
         s = J0.at + e * c - t * d; t = e * d + t * c;
         e = u; u = e * c - v * d; v = e * d + v * c;
         const i = q.i[k] * 3;
-        P[i] = q.ox[k] + s * dx; P[i + 1] = q.oy[k] + s * dy; P[i + 2] = t;
+        P[i] = q.ox[k] * g + s * dx; P[i + 1] = q.oy[k] * g + s * dy; P[i + 2] = t;
         M[i] = q.nx[k] + u * dx; M[i + 1] = q.ny[k] + u * dy; M[i + 2] = v;
       }
       p.needsUpdate = m.needsUpdate = true;
@@ -681,7 +687,7 @@ export function createRig(group) {
   for (const s of ['L', 'R']) {
     const side = s === 'L' ? 1 : -1, leg = parts['leg' + s], arm = parts['arm' + s], hand = parts['hand' + s];
     if (leg?.isMesh) legs[s] = makeLimb(leg, [0, -1], [{ at: bone, h: 0.036 }, { at: bone * 2, h: 0.026 }]);
-    if (arm?.isMesh) arms[s] = { ...makeLimb(arm, [Math.sin(ARM) * side, -Math.cos(ARM)], [{ at: ELBOW, h: 0.04 }]), hand, pos: hand?.position.clone(), q: hand?.quaternion.clone() };
+    if (arm?.isMesh) arms[s] = { ...makeLimb(arm, [Math.sin(ARM) * side, -Math.cos(ARM)], [{ at: ELBOW, h: 0.04 }], hand && { at: hand.position.x * Math.sin(ARM) * side - hand.position.y * Math.cos(ARM), z: hand.position.z, r: 0.042 }), hand, pos: hand?.position.clone(), q: hand?.quaternion.clone() };
   }
   const feet = { L: { x: 0, y: 0, a: 0, side: 0 }, R: { x: 0, y: 0, a: 0, side: 0 } }; // passo de cada pé: à frente, altura, giro
 
@@ -697,6 +703,7 @@ export function createRig(group) {
   let lastSpeed = 0, accel = 0, pitch = 0, pitchV = 0, bank = 0, glance = 0;
   let landT = 9, wasAir = false, guardW = 0;
   const holdW = { L: 0, R: 0 }; // quanto cada mão está no cabo
+  let punhoR = 0; // mão direita fechada numa ferramenta de uma mão só
   let blinkIn = 1 + Math.random() * 3, blinkT = 9;
   let lookIn = 2, lookY = 0, lookX = 0, headY = 0, headX = 0;
   let twitchIn = 3, twitchT = 9, twitchEar = 'earL.rz', twitchDir = 1;
@@ -1008,7 +1015,7 @@ export function createRig(group) {
       if (!arm) continue;
       let e = out[C['elb' + s]];
       if (holdW[s] > 0.001) e = grab(arm, parts['arm' + s], s === 'L' ? 1 : -1, palmas[s], e, holdW[s]);
-      arm.pose(e);
+      arm.pose(e, 0, s === 'R' ? Math.max(holdW.R, punhoR) : holdW.L);
       if (!arm.hand) continue;
       const h = arm.hand, b = s === 'R' ? PARTS.indexOf('handR') * CH.length : -1;
       h.position.copy(arm.pos);
@@ -1047,6 +1054,7 @@ export function createRig(group) {
     still: false, // true: não fica olhando em volta (guarda-roupa)
     guard: 0, // 0..1: escudo erguido à frente
     hold: null, // fn(dt) => { L, R } ou null: pontos (espaço do tronco) que as duas mãos seguram (null = essa mão está solta); ver empunha.js
+    abre: 0, // rad: braço direito mais aberto (o que ele leva não encosta na perna)
     load: 0, // 0..1: quanto a mão direita está ocupada (balança menos ao andar)
     onStep: null, // fn(run): chamada em cada contato do pé
     get playing() { return cur ? cur.name : null; },
@@ -1103,6 +1111,8 @@ export function createRig(group) {
         if (pegando?.[s]) palmas[s].copy(pegando[s]);
         holdW[s] = damp(holdW[s], pegando?.[s] ? 1 : 0, 26, dt); // ao largar, as mãos descem macio
       }
+      punhoR = damp(punhoR, rig.load > 0 ? 1 : 0, 26, dt);
+      if (!cur) P[C['armR.rz']] -= rig.abre;
       P[C['body.py']] -= P[C.crouch];
       solveLeg('L', stepW);
       solveLeg('R', stepW);

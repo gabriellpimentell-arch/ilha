@@ -18,6 +18,8 @@ function devolve(o) {
   const id = ITEMS[o.type]?.coloca || ITEMS[o.type]?.colocaHistoria || o.type === 'shell' ? o.type : seedOf(o);
   return ITEMS[id] ? { [id]: 1 } : null;
 }
+const LADOS = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+const TRANCA = 'Assim uma porta ficaria sem caminho. Um pouquinho mais para lá?', SEM_CAMINHO = 'Falta um caminho a pé até esta porta.';
 const maiuscula = (t) => t[0].toUpperCase() + t.slice(1);
 /** 'Construa a casa do Zeca' → 'Casa do Zeca'. */
 const nomeDoLote = (l) => maiuscula(l.aviso.replace(/^Construa (a |o )?/, ''));
@@ -48,6 +50,37 @@ export function createObra(ctx) {
   // ---------- pôr o terreno ----------
   const nao = (reason) => ({ ok: false, reason, saem: [] });
   const cantoDe = (at) => (Array.isArray(at) ? { cx: at[0], cz: at[1] } : { cx: at?.cx, cz: at?.cz });
+  const temPorta = (o) => !!BUILDINGS[o.type].acao || o.type === 'celeiro';
+  const celula = ({ cx, cz }) => cz * N + cx;
+  /**
+   * A pé, da porta da prefeitura, chega-se a quais destas portas (índices de célula)? Devolve as que ficaram de fora.
+   * cheias: células do terreno novo; livres: as que ele esvazia. Para assim que acha todas.
+   */
+  function semCaminho(portas, cheias = null, livres = null) {
+    const faltam = new Set(portas), vista = new Uint8Array(N * N), inicio = celula(world.house.door), fila = [];
+    const passa = (k, cx, cz) => !cheias?.has(k) && world.h(cx, cz) > 0 && (livres?.has(k) || !world.blocked(cx, cz));
+    if (passa(inicio, inicio % N, Math.floor(inicio / N))) { fila.push(inicio); vista[inicio] = 1; faltam.delete(inicio); }
+    for (let i = 0; i < fila.length && faltam.size; i++) {
+      const cx = fila[i] % N, cz = (fila[i] - cx) / N, h = world.h(cx, cz);
+      for (const [dx, dz] of LADOS) {
+        const x = cx + dx, z = cz + dz, k = z * N + x;
+        if (x < 0 || z < 0 || x >= N || z >= N || vista[k] || !passa(k, x, z) || Math.abs(world.h(x, z) - h) > 1) continue;
+        vista[k] = 1;
+        faltam.delete(k);
+        fila.push(k);
+      }
+    }
+    return faltam;
+  }
+  /** Motivo para não pôr este terreno: a porta dele, ou uma que hoje se alcança, ficaria sem caminho a pé. null = tudo bem. */
+  function tranca(o, lote, saem) {
+    const outras = world.buildings.filter((b) => temPorta(b.obj)).map((b) => celula(b.door)), minha = temPorta(o) ? celula(doorOf(o)) : -1;
+    const fora = semCaminho(minha < 0 ? outras : [...outras, minha], new Set(lote.map(([x, z]) => z * N + x)), new Set(saem.map(celula)));
+    if (!fora.size) return null;
+    const semMinha = fora.delete(minha);
+    const antes = semCaminho(fora); // porta que já estava sem caminho não é culpa deste terreno
+    return [...fora].some((k) => !antes.has(k)) ? TRANCA : semMinha ? SEM_CAMINHO : null;
+  }
   /**
    * O terreno (item `lote_*`) cabe com o canto noroeste em `at` ({cx,cz}, ver lotAhead), virado para `rot`?
    * occupied: [[cx,cz]] de quem está em pé por ali. saem: o que voltariam para a mochila.
@@ -81,7 +114,9 @@ export function createObra(ctx) {
     const alturas = todas.map(([x, z]) => world.h(x, z));
     if (Math.max(...alturas) !== Math.min(...alturas)) return nao(AVISOS.terreno_degrau);
     const r = world.fits(o, o.cx, o.cz, o.rot);
-    return r.ok ? { ok: true, reason: '', saem } : nao(l.type === 'porto' ? AVISOS.porto_costas : r.reason);
+    if (!r.ok) return nao(l.type === 'porto' ? AVISOS.porto_costas : r.reason);
+    const presa = tranca(o, lote, saem);
+    return presa ? nao(presa) : { ok: true, reason: '', saem };
   }
 
   /** Finca as estacas: gasta o item e põe a obra no mundo. */

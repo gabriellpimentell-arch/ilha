@@ -247,7 +247,8 @@ export function createBag(ctx) {
   function poseBag(dt) {
     if (!sack) return;
     const { playing } = player.rig;
-    bag.visible = playing !== 'sit' && playing !== 'sleep' && playing !== 'faint'; // tira das costas para sentar e deitar
+    const { costas = 'nenhum' } = ctx.state.look ?? {}; // capa, asas ou mochila no lugar da bolsa
+    bag.visible = costas === 'nenhum' && playing !== 'sit' && playing !== 'sleep' && playing !== 'faint'; // tira das costas para sentar e deitar
     let open = 0;
     if (cur) {
       const { t } = cur;
