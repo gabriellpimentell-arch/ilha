@@ -627,7 +627,7 @@ export function createInteract(ctx) {
       const o = plantAt(front) ?? plantAt(player.cell());
       const reason = !o ? 'Nenhuma planta aqui.' : o.watered ? 'Já está regada.' : '';
       return {
-        cx: o?.cx ?? cx, cz: o?.cz ?? cz, ok: !reason, reason, anim: 'water',
+        cx: o?.cx ?? cx, cz: o?.cz ?? cz, ok: !reason, reason, calmo: !!o?.watered, anim: 'water',
         hit() { ctx.systems.water(o); }, // systems já avisa se algo mudou
       };
     }
@@ -671,7 +671,7 @@ export function createInteract(ctx) {
       const cheio = horta.agua >= horta.cabe;
       return { cx, cz, ok: !cheio, reason: cheio ? AVISOS.regador_cheio : '', anim: 'water', label: 'Encher', hit() { horta.encher(); } };
     }
-    return { cx: aqui?.cx ?? cx, cz: aqui?.cz ?? cz, ok: false, reason: horta.sede(aqui), anim: 'water', label: 'Regar' };
+    return { cx: aqui?.cx ?? cx, cz: aqui?.cz ?? cz, ok: false, reason: horta.sede(aqui), calmo: !!aqui?.watered, anim: 'water', label: 'Regar' };
   }
   /** Machadinho e picareta: a árvore, o toco ou a pedra à frente. */
   function planoGolpe(tool, cx, cz) {
@@ -753,6 +753,7 @@ export function createInteract(ctx) {
     const p = plan();
     if (!p) { ui.toast('Mãos livres! Escolha uma ferramenta ou um item da mochila.'); return; }
     if (p.pensa) { (ui.pensa ?? ui.toast)(p.pensa); return; }
+    if (p.calmo) { ui.toast(p.reason); return; } // já está regada: avisa, sem cara de erro
     if (!p.ok) { fail(p.reason); return; }
     start(p);
   }
@@ -835,7 +836,7 @@ export function createInteract(ctx) {
       return;
     }
     outline.position.set(cellX(p.cx) + wobble, Math.max(world.topY(p.cx, p.cz), WATER_Y + 0.03) + 0.04, cellZ(p.cz));
-    outline.material.color.set(p.ok && shakeT === 0 ? COLOR_OK : COLOR_NO);
+    outline.material.color.set((p.ok || p.calmo) && shakeT === 0 ? COLOR_OK : COLOR_NO);
     if (!p.ghost) return;
     const [mx, mz] = p.ghost === 'cama_folhas' ? frontOf(p).map((v) => v / 2) : [0, 0]; // 1x2: o desenho fica no meio das duas células
     const chao = p.ghost === 'ponte' ? Math.max(0.5, world.topY(p.cx, p.cz)) : world.topY(p.cx, p.cz);

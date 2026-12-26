@@ -18,7 +18,7 @@ const NPCS = ['coelho', 'raposa', 'capivara', 'gato', 'coruja', 'ovelha', 'porco
 /** Segundos que cada cenário leva com três navegadores ao mesmo tempo (abrir o jogo já são uns 10 s). Só serve para repartir o trabalho: ver partes(). */
 const TEMPO = {
   carregar: 30, mochila: 24, pa: 35, rede: 20, bichos: 21, pescar: 52, lojas: 63, prefeitura: 16,
-  andar: 37, conversas: 88, casa: 44, guardaroupa: 49, migracao: 28, desempenho: 92, desempenho_longe: 85, desempenho_90: 85,
+  andar: 37, conversas: 88, casa: 44, guardaroupa: 90, visual: 100, migracao: 28, desempenho: 92, desempenho_longe: 85, desempenho_90: 85,
   desempenho_180: 85, desempenho_270: 94, celular: 32, celular_deitado: 32, computador: 34, tablet: 35, celular_pequeno: 27, combate: 23,
   portal: 34, menu: 56, janela: 27, frutas: 19, camera: 35, camera_toque: 16, ferramentas: 23, testes: 61,
   enxada: 31, edicao: 85, loja_virada: 45, fazenda: 88, vendedores: 90, sair_da_loja: 35, moradores: 87,
@@ -258,6 +258,12 @@ async function abrir({ antes = {}, vivo = false, url = '', ...opcoes } = {}) {
   await j.carregar();
   return j;
 }
+
+/** A tela do personagem (criador.js) tem laço próprio: com os quadros parados, é o teste que a move. */
+const criador = (j) => ({
+  passo: (s) => j.js(async (v) => { for (let t = 0; t < v; t += 0.05) { __jogo.criador.passo(0.05); await new Promise((ok) => setTimeout(ok)); } }, s),
+  aba: (id) => j.page.click(`#criador .cr-abas [data-aba=${id}]`),
+});
 
 // ---------- cenários ----------
 const HUD = ['#relogio', '#dica', '#btUsar', '#btAgir', '#btModo', '#btEditar', '#editor', '#btFerramentas', '#btTestes', '#btCamEsq', '#btCamDir', '#btVirar']; // #direcional é só uma área: fica atrás de tudo
@@ -774,39 +780,115 @@ const CENARIOS = {
     return j;
   },
 
+  /** Os 6 visuais guardados, e cada espécie andando e usando cada ferramenta. */
+  async visual() {
+    const j = await abrir({ url: '&ilha=historia' }), c = criador(j), ruins = [];
+    const abre = async () => { await j.js(() => { __jogo.ui.wardrobe(); }); await j.passo(0.1); deve(await j.vis('#criador'), 'a tela do personagem não abriu'); };
+    const bichos = ['cachorro', 'gato', 'coelho', 'raposa', 'urso', 'ovelha'], feitos = [];
+    for (let i = 0; i < 6; i++) { // cada volta: veste uma espécie, guarda numa vaga
+      await abre();
+      await c.aba('especie');
+      await j.page.click(`#criador [data-f="/${bichos[i]}"]`);
+      await c.aba('guardados');
+      deve(await j.page.locator('#criador .cr-vagas > div').count() === 6, 'não são 6 vagas');
+      await j.page.click(`#criador [data-f="guarda${i}"]`);
+      await j.page.keyboard.press('Escape');
+      await j.passo(0.2);
+      feitos.push(await j.js(() => JSON.stringify(__jogo.state.look)));
+    }
+    await j.recarregar();
+    for (const i of [0, 3, 5]) {
+      await abre();
+      await c.aba('guardados');
+      await c.passo(0.5);
+      if (!i) await j.foto('11-guardados');
+      await j.page.click(`#criador [data-f="usa${i}"]`);
+      await j.page.keyboard.press('Escape');
+      await j.passo(0.2);
+      if (await j.js(() => JSON.stringify(__jogo.state.look)) !== feitos[i]) ruins.push(`a vaga ${i + 1} voltou diferente`);
+    }
+    // lista de visuais estragada não derruba a tela
+    await j.js(() => localStorage.setItem('ilha-visuais', '[1,{"hair":"x"},null,"oi"'));
+    await abre();
+    await c.aba('guardados');
+    await j.page.keyboard.press('Escape');
+    await j.passo(0.2);
+    await j.js(() => { const h = __jogo.historia; for (const f of ['shovel', 'can', 'net', 'rod', 'hoe', 'axe', 'pick']) h.ganha(f); const [x, z] = T.lugar(); T.ir(x, z, 0); });
+    await abre();
+    await c.aba('especie');
+    const especies = await j.js(() => [...document.querySelectorAll('#criador .cr-lista section:first-child .cr-item')].map((b) => b.dataset.f.slice(1)));
+    deve(especies.length === 15, `${especies.length} espécies`);
+    await j.page.keyboard.press('Escape');
+    for (const id of especies) {
+      await abre();
+      await j.page.click(`#criador [data-f="/${id}"]`);
+      await j.page.keyboard.press('Escape');
+      const r = await j.js(async () => {
+        const { player: p, state } = __jogo, ruim = [], acoes = { hand: 'pickup', shovel: 'dig', can: 'water', net: 'net', hoe: 'hoe', axe: 'axe', pick: 'pick', rod: null };
+        for (const [f, acao] of Object.entries(acoes)) {
+          state.tool = f; state.hold = null;
+          await __passo(0.3);
+          if (acao) { p.act(acao); await __passo(0.4); }
+          p.group.updateMatrixWorld(true);
+          p.group.traverse((o) => { if (!o.matrixWorld.elements.every(Number.isFinite)) ruim.push(`${f}: ${o.name} com posição inválida`); });
+          await __passo(1.6);
+          if (p.busy) ruim.push(`${f}: a ação não acaba`);
+        }
+        state.tool = 'axe';
+        await __passo(0.3);
+        return ruim;
+      });
+      ruins.push(...r.map((t) => `${id}, ${t}`));
+      await j.foto(`11-${id}`);
+    }
+    deve(!ruins.length, ruins.slice(0, 8).join('; '));
+    await j.livre('depois de trocar de espécie');
+    return j;
+  },
+
   async guardaroupa() {
     const j = await abrir();
     await j.js(() => { __jogo.enterHouse(); }); // sem esperar: só anda com __passo
     deve(await j.ate((c) => c.mode === 'dentro' && !c.switching && !c.ui.isOpen, 4) >= 0, 'não entrou em casa');
     await j.js(() => { const p = __jogo.interior.interactables.find((o) => o.id === 'wardrobe'); __jogo.player.teleport(p.x, p.z, Math.PI); });
     await j.agir();
-    deve(await j.titulo() === 'Guarda-roupa', `abriu "${await j.titulo()}"`);
-    const estilos = [['Olhos', 'eyes', 8], ['Cabelo', 'hair', 11], ['Blusa', 'top', 8], ['Calça', 'bottom', 6]];
+    const c = criador(j);
+    deve(await j.vis('#criador'), 'o guarda-roupa não abriu');
+    const estilos = [['rosto', 'eyes', 8], ['hair', 'hair', 24], ['top', 'top', 20], ['bottom', 'bottom', 15], ['sapato', 'sapato', 8], ['chapeu', 'chapeu', 22], ['oculos', 'oculos', 11], ['costas', 'costas', 7], ['pescoco', 'pescoco', 7]];
     const ruins = [];
-    const abas = await j.page.locator('#corpo .abas button').allTextContents();
-    deve(abas.length === 4, `abas: ${abas}`);
-    for (let a = 0; a < 4; a++) {
-      const [, slot, n] = estilos[a];
-      await j.page.locator('#corpo .abas button').nth(a).click();
-      await j.passo(0.1);
-      const botoes = j.page.locator('#corpo .estilos button');
-      if (await botoes.count() !== n) ruins.push(`${slot}: ${await botoes.count()} estilos, esperado ${n}`);
-      const vistos = new Set();
+    const abas = await j.page.locator('#criador .cr-abas button').allTextContents();
+    deve(abas.length === 12, `abas: ${abas}`);
+    for (const [aba, slot, n] of estilos) {
+      await c.aba(aba);
+      const botoes = j.page.locator('#criador .cr-lista section').first().locator('.cr-item');
+      if (await botoes.count() < n) ruins.push(`${slot}: ${await botoes.count()} estilos, esperado ${n}`);
       for (let i = 0; i < await botoes.count(); i++) {
         await botoes.nth(i).click();
-        await j.passo(0.3);
-        vistos.add(await j.js((s) => __jogo.state.look[s], slot));
-        if (slot === 'eyes' || slot === 'hair') await j.foto(`10-${slot}-${i}`);
+        if (await botoes.nth(i).getAttribute('aria-pressed') !== 'true') ruins.push(`${slot}: o botão ${i} não escolhe`);
       }
-      if (vistos.size !== await botoes.count()) ruins.push(`${slot}: só ${vistos.size} estilos aplicados`);
-      await j.page.locator('#corpo .cores button').nth(3).click();
-      await j.passo(0.2);
+      await botoes.nth(Math.min(3, n - 1)).click();
+      await c.passo(0.3);
+      if (['rosto', 'hair', 'chapeu'].includes(aba)) await j.foto(`10-${aba}`);
+      const cor = j.page.locator('#criador .cr-cores .cr-cor').nth(3);
+      if (await cor.count()) await cor.click();
     }
+    // desfazer, refazer e Esc
+    await c.aba('hair');
+    const escolhido = () => j.js(() => document.querySelector('#criador .cr-item.ativo')?.dataset.f);
+    await j.page.click('#criador [data-f="/coque"]');
+    await j.page.click('#criador [data-f="/longo"]');
+    await j.page.keyboard.press('Control+KeyZ');
+    deve(await escolhido() === '/coque', `Ctrl+Z deixou ${await escolhido()}`);
+    await j.page.keyboard.press('Control+KeyY');
+    deve(await escolhido() === '/longo', `Ctrl+Y deixou ${await escolhido()}`);
     deve(!ruins.length, ruins.join('; '));
+    await c.passo(0.3);
     await j.foto('10-visual');
-    const look = await j.js(() => JSON.stringify(__jogo.state.look));
     await j.page.keyboard.press('Escape');
     await j.passo(0.3);
+    deve(!(await j.vis('#criador')), 'Esc não fechou o guarda-roupa');
+    const look = await j.js(() => JSON.stringify(__jogo.state.look));
+    deve(await j.js(() => __jogo.state.look.hair) === 'longo', 'o visual escolhido não ficou');
     await j.livre('depois do guarda-roupa');
     await j.recarregar();
     deve(await j.js(() => JSON.stringify(__jogo.state.look)) === look, 'o visual não voltou depois de recarregar');
@@ -1703,8 +1785,10 @@ async function telas(opcoes, nome) {
   await tocar('#btPronto');
   await j.passo(0.3);
   await j.js(() => __jogo.ui.wardrobe());
-  await conferir('guarda-roupa', ['#fechar', '#corpo .abas', '#corpo .rola']);
-  await tocar('#fechar');
+  await criador(j).passo(0.3);
+  await conferir('guarda-roupa', ['#criador .cr-abas', '#criador .cr-lista', '#criador .cr-pronto', '#criador .cr-tela']);
+  await tocar('#criador .cr-pronto');
+  if (await j.vis('#criador')) ruins.push('Pronto não fecha o guarda-roupa');
   await j.passo(0.2);
   deve(!ruins.length, [...new Set(ruins)].join('; '));
   return j;

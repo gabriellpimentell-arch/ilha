@@ -19,7 +19,7 @@ import { GOALS } from '../src/data/goals.js';
 import { getDialogue, CONVERSAS } from '../src/data/dialogues.js';
 import { NPCS, ATIVIDADES, BARRACAS } from '../src/data/npcs.js';
 import { ROOMS, QUARTER } from '../src/data/rooms.js';
-import { LOOK, LOOK_SLOTS, DEFAULT_LOOK, validLook } from '../src/outfit.js';
+import { CORES, DEFAULT_LOOK, ESPECIES, GUARDA, LOOK, LOOK_SLOTS, MEDIDAS, PARTES, SUGESTAO, validLook } from '../src/outfit.js';
 
 const { MAP, OFFSET_V2, OLD_OFFSET, V2_ROWS } = mapa;
 const { ITEMS, START } = itens;
@@ -2398,6 +2398,42 @@ function checkLook() {
   const mix = validLook({ hair: 'coque', hairColor: '#f29ab6', top: 'nada', bottom: 'saia', bottomColor: '#000000' });
   must(mix.hair === 'coque' && mix.hairColor === '#f29ab6' && mix.top === DEFAULT_LOOK.top && mix.bottom === 'saia' && mix.bottomColor === DEFAULT_LOOK.bottomColor,
     `visual misturado errado: ${JSON.stringify(mix)}`);
+  checkGuarda();
+}
+/** O que o criador de personagem somou: vagas novas, partes do corpo, medidas e espécies. */
+function checkGuarda() {
+  const vagas = { ...GUARDA, ...PARTES };
+  for (const [slot, G] of Object.entries(vagas)) {
+    const ids = G.estilos.map(([id]) => id);
+    must(G.nome && new Set(ids).size === ids.length && G.estilos.every(([, nome]) => nome), 'estilo repetido ou sem nome', slot);
+    for (const id of ids) must(validLook({ [slot]: id })[slot] === id, `${id} não passa na validação`, slot);
+    for (const ruim of ['nao_existe', '__proto__', 7, null, {}]) must(validLook({ [slot]: ruim })[slot] === DEFAULT_LOOK[slot], `aceitou ${ruim}`, slot);
+    if (!G.cor) continue;
+    for (const c of [G.cor, G.cor2]) {
+      must(validLook({ [c]: '#12aBcD' })[c] === '#12abcd', 'cor livre recusada', c);
+      for (const ruim of ['red', '#fff', '#000000', 3]) must(validLook({ [c]: ruim })[c] === DEFAULT_LOOK[c], `aceitou a cor ${ruim}`, c);
+    }
+    for (const [hex] of G.cores) must(validLook({ [G.cor]: hex })[G.cor] === hex, `cor pronta ${hex} recusada`, slot);
+  }
+  for (const slot of LOOK_SLOTS) if (GUARDA[slot]) for (const [id] of LOOK[slot].estilos) must(GUARDA[slot].estilos.some(([o]) => o === id), `o guarda-roupa novo perdeu ${id}`, slot);
+  for (const c in CORES) for (const [hex] of CORES[c][1]) must(validLook({ [c]: hex })[c] === hex, `cor pronta ${hex} recusada`, c);
+  for (const [m, [, min, max, def]] of Object.entries(MEDIDAS)) {
+    must(validLook({ [m]: 99 })[m] === max && validLook({ [m]: -99 })[m] === min && validLook({ [m]: NaN })[m] === def && validLook({ [m]: '1' })[m] === def, 'medida fora do limite passou', m);
+  }
+  for (const [slot, l] of Object.entries(SUGESTAO)) for (const [id, cores] of Object.entries(l)) {
+    must(GUARDA[slot].estilos.some(([o]) => o === id), `sugestão para ${id}, que não existe`, slot);
+    must(validLook({ [GUARDA[slot].cor]: cores[0], [GUARDA[slot].cor2]: cores[1] })[GUARDA[slot].cor2] === cores[1], `sugestão de cor inválida em ${id}`, slot);
+  }
+  must(Object.keys(ESPECIES).length === 15 && ESPECIES.pessoa, `${Object.keys(ESPECIES).length} espécies (14 bichos e pessoa)`);
+  for (const [id, e] of Object.entries(ESPECIES)) {
+    const v = validLook(e.look);
+    for (const k in e.look) must(v[k] === e.look[k], `${k} "${e.look[k]}" não passa na validação`, id);
+  }
+  // visual salvo antes do criador: abre igual, com corpo de gente e sem enfeite, e validar de novo não muda nada
+  const velho = { eyes: 'gatinho', eyesColor: '#3f8f5b', hair: 'chiquinhas', hairColor: '#f0c75e', top: 'jardineira', topColor: '#5fc0b8', bottom: 'jogger', bottomColor: '#4a4548' }, v = validLook(velho);
+  for (const k in velho) must(v[k] === velho[k], `o visual antigo mudou: ${k}`);
+  must(v.focinho === 'pessoa' && v.orelha === 'pessoa' && v.cauda === 'nenhuma' && v.sapato === 'tenis' && ['chapeu', 'oculos', 'costas', 'pescoco'].every((k) => v[k] === 'nenhum') && v.altura === 1 && v.corpo === 0 && v.cabeca === 1, `o visual antigo ganhou o que não tinha: ${JSON.stringify(v)}`);
+  must(same(validLook(v), v) && same(validLook(JSON.parse(JSON.stringify(v))), v), 'validar duas vezes muda o visual');
 }
 
 // ==================== 9. SAVE ====================

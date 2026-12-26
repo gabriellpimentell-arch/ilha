@@ -3,8 +3,11 @@ import * as THREE from 'three';
 import { N, KINDS, WATER_Y, isGrass, inMap, idx, cellX, cellZ, toCell, clamp, damp, dampAngle } from './core.js';
 import { isBuilding } from './data/buildings.js';
 import { curve, curveUniform, focusUniform } from './material.js';
+import { criaJunta } from './longe.js';
 
 const LONGE = 18; // m: além disso a criatura fica invisível e parada
+const MIUDO = 13; // m da câmera: além disso, pernas em movimento não se notam
+const PERNAS = 'legL,legR', TUDO = 'legL,legR,wingL,wingR';
 const LIMITE = N / 2 - 2.5; // voadores não passam daqui
 const PATO_Y = WATER_Y - 0.075; // boia com a barriga na água
 const MAX_EXTRAS = 8; // soltas pelo jogador além da população normal
@@ -252,10 +255,11 @@ export function createCritters(ctx) {
       if (parts.halo) parts.halo.material = matHalo;
       parts.glow.castShadow = false;
     }
+    const junta = criaJunta(g, 'body', [PERNAS, TUDO]);
     g.visible = false;
     ctx.scene.add(g);
     const c = {
-      model, esp: ESPECIES[model], g, parts, base, pos: g.position, extra,
+      model, esp: ESPECIES[model], g, parts, base, junta, pos: g.position, extra,
       presente: false, volta: 0, min: 3, saindo: false, parte: 0, calmo: 0, migra: rand(5, 20),
       rot: rand(-3, 3), quer: 0, esc: 0, escQuer: 0, fase: rand(0, 6),
       cx: 0, cz: 0, nx: 0, nz: 0, modo: 'parado', espera: rand(0.5, 2), preso: 0, d: 99,
@@ -376,6 +380,14 @@ export function createCritters(ctx) {
     c.g.scale.setScalar(Math.max(0.03, c.esc));
     c.rot = dampAngle(c.rot, c.quer, 9, dt);
     c.g.rotation.y = c.rot;
+    // pernas e asas paradas (ou pernas longe) são desenhadas junto com o corpo
+    const pernas = (parada(c, 'legL') && parada(c, 'legR')) || c.pos.distanceTo(ctx.camera.position) > MIUDO;
+    c.junta(!pernas ? '' : c.parts.wingL && parada(c, 'wingL') && parada(c, 'wingR') ? TUDO : PERNAS);
+  }
+  /** A peça está na posição de repouso (ou não existe)? */
+  function parada(c, nome) {
+    const p = c.parts[nome], b = c.base[nome];
+    return !p || Math.abs(p.rotation.x - b.x) + Math.abs(p.rotation.y - b.y) + Math.abs(p.rotation.z - b.z) < 0.02;
   }
 
   const foge = (c) => c.d < raio && c.calmo <= 0 && !c.saindo;

@@ -10,6 +10,7 @@ import { BUILDINGS, cellAt, doorOf, footprint, frontOf, yawOf } from './data/bui
 import { AGENDA_ESPERA, NPCS, ATIVIDADES, BARRACAS } from './data/npcs.js';
 import { curve } from './material.js';
 import { usaTempo } from './data/dialogues.js';
+import { criaJunta, foraDaTela } from './longe.js';
 
 const VEL = 1.3; // m/s
 const VEL_VIAGEM = 1.8; // m/s em trajetos longos
@@ -26,6 +27,8 @@ const LADO = 0.3; // m: na ponte, anda junto do corrimão da direita e sobra pas
 const MOLHADO = 1.2; // na chuva todos apertam o passo
 const SECO = ['regar', 'sentar']; // o que não se faz na chuva
 const PULO = 4; // células: até onde pula, na primeira tentativa, para voltar à ilha se cavarem em volta
+const MIUDO = [16, 15]; // m da câmera: além disso, orelhas e rabo entram na malha da cabeça e do corpo; volta ao chegar a 15
+const PASSO_FORA = 0.1; // s entre poses de quem está perto, mas fora da tela
 const PASSO_LONGE = 0.25; // s entre atualizações de quem ninguém vê
 const DIRS = [[0, 1], [1, 0], [-1, 0], [0, -1]]; // sul primeiro (lado da câmera)
 const MUDANCA = 25; // s que o lojista tem para andar até a loja que ficou pronta
@@ -489,6 +492,7 @@ export function createNpcs(ctx) {
     if (n.senta && n.rig.playing !== 'sit') n.rig.play('sit');
     anima(n, dt);
     if (n.senta) aceno(n, dt);
+    if (!n.sala) miudezas(n);
     if (n.sono > 0.01) {
       n.balanco = (n.balanco + dt / 5) % 1; // cai devagar e levanta depressa
       n.group.userData.parts.head?.rotateX(n.sono * (0.06 + 0.2 * suave(0, 0.8, n.balanco) * (1 - suave(0.86, 1, n.balanco))));
@@ -874,6 +878,15 @@ export function createNpcs(ctx) {
     else if (n.falhas > 0) passeia(n); // sem caminho: fica por perto
   }
 
+  /** De longe, orelhas e rabo são desenhados junto com a cabeça e o corpo. */
+  function miudezas(n) {
+    const m = n.pos.distanceTo(ctx.camera.position) > MIUDO[n.miudo ? 1 : 0];
+    if (m === n.miudo) return;
+    n.miudo = m;
+    n.cabeca(m ? 'earL,earR' : '');
+    n.corpo(m ? 'tail' : '');
+  }
+
   function anima(n, dt) {
     n.rot = dampAngle(n.rot, n.quer, 10, dt);
     n.group.rotation.y = n.rot;
@@ -933,7 +946,11 @@ export function createNpcs(ctx) {
       } else {
         n.acc = 0;
         vive(n, dt);
-        anima(n, dt);
+        n.semPose += dt;
+        if (n.semPose < PASSO_FORA && !n.talking && foraDaTela(ctx.camera, n.pos)) continue;
+        anima(n, Math.min(n.semPose, PASSO_LONGE));
+        n.semPose = 0;
+        miudezas(n);
       }
     }
   }
@@ -980,9 +997,12 @@ export function createNpcs(ctx) {
       item: -1, plano: null, chegou: false, falhas: 0, retry: 0, espera: 0,
       rota: null, ri: 0, depois: null, indo: false, preso: 0, travas: 0, vel: VEL, atraso: 0,
       acao: null, acaoT: 0, fora: false, acenou: false, itens: {},
+      semPose: 0, miudo: false, cabeca: null, corpo: null,
       oculto: false, acc: (k / NPCS.length) * PASSO_LONGE, // cada um no seu quadro
       anim: { speed: 0, run: false, air: false, talking: false },
     };
+    n.cabeca = criaJunta(group, 'head', ['earL,earR']);
+    n.corpo = criaJunta(group, 'body', ['tail']);
     if (hist) {
       n.alto = new THREE.Box3().setFromObject(group).max.y;
       n.bracoQ = group.userData.parts?.armR?.quaternion.clone();

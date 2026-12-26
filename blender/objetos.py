@@ -990,7 +990,7 @@ def prefeitura_fundos(c, v):
 def celeiro():
     """Celeiro da fazendinha: tabuas vermelho-tijolo, telhado redondo, portao grande em X e janelinha de feno."""
     c, v = [], []
-    yf, yb, hx = -1.24, 1.26, 1.68
+    yf, yb, hx = -1.24, 1.245, 1.68  # yb: as tabuas dos fundos ficam por fora do rodape'
     verm, verm2, escuro = '#b3483a', '#d5674f', '#7d2f28'
     fora = [(1.98 * math.cos(math.radians(a)) ** .86, 1.4 + 1.68 * math.sin(math.radians(a)) ** .94) for a in (0, 14, 28, 42, 56, 70, 82)] + [(0, 3.08)]
     nf = len(fora)
@@ -1014,7 +1014,7 @@ def celeiro():
             k = g.uniform(.93, 1.06)
             h = alto(abs(x) + w * .3)
             c.append(box(tom_hex(verm, k), (w - .022, .045, h - .2), (x, yf - .012, .2 + (h - .2) / 2), top=tom_hex(verm2, k)))
-        canto(c, hx + .02, yf, 1.86, BRANCO, None, .15, .12)
+        canto(c, hx + .035, yf - .015, 1.86, BRANCO, None, .15, .12)  # 1,5 cm para fora das tabuas: no mesmo plano elas piscam
         c.append(box(BRANCO, (2 * hx, .06, .12), (0, yf - .045, 1.86), bevel=.015))
     fachada(c, v)
     lado(c, v, 180, fachada)
@@ -1034,15 +1034,15 @@ def celeiro():
         x, w, h, z0 = s * .405, .78, 1.42, .06
         c.append(box('#8f3a30', (w, .05, h), (x, y - .02, z0 + h / 2), top='#b9503f'))
         for i in range(4):
-            c.append(box(tom_hex('#a5443a', (1, .94, 1.04, .97)[i]), (.15, .03, h - .16), (x - .255 + i * .17, y - .05, z0 + h / 2), top=tom_hex('#c65a48', (1, .94, 1.04, .97)[i])))
-        for z in (z0 + .055, z0 + h / 2, z0 + h - .055):
-            c.append(box(BRANCO, (w, .035, .11), (x, y - .07, z)))
+            c.append(box(tom_hex('#a5443a', (1, .94, 1.04, .97)[i]), (.15, .03, h - .16), (x - .255 + i * .17, y - .046, z0 + h / 2), top=tom_hex('#c65a48', (1, .94, 1.04, .97)[i])))
+        for z in (z0 + .063, z0 + h / 2, z0 + h - .063):
+            c.append(box(BRANCO, (w - .016, .035, .11), (x, y - .066, z)))
         for k in (-1, 1):
-            c.append(box(BRANCO, (.11, .035, h), (x + k * (w / 2 - .055), y - .072, z0 + h / 2)))
+            c.append(box(BRANCO, (.11, .035, h), (x + k * (w / 2 - .055), y - .076, z0 + h / 2)))
         for zc in (z0 + .29 + .02, z0 + h - .29 - .02):
             for k in (-1, 1):
                 a = math.degrees(math.atan2(h / 2 - .1, w - .2))
-                c.append(box('#f3ead8', (.76, .022, .075), (x, y - .066 - .004 * k, zc), (0, k * a, 0)))
+                c.append(box('#f3ead8', (.76, .022, .075), (x, y - .062 - .005 * k, zc), (0, k * a, 0)))
         c.append(box('#5a4b46', (.045, .05, .2), (x - s * .3, y - .1, z0 + .62)))
         for k in (-1, 1):  # roldanas
             c.append(disco('#5a4b46', .055, y - .1, x + k * .24, 1.62, .03, 7))

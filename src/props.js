@@ -24,7 +24,7 @@ const SHADOW_CELL = 0.04; // m: a malha da sombra junta os pontos mais próximos
 // O último de cada lista é o da vista de edição, onde 1 ponto da tela passa de 5 cm; o das peças é feito no primeiro uso.
 const OBRA = [{ d: 19, cell: 0.07 }, { d: 26, cell: 0.1 }, { d: 33, cell: 0.14 }], LIGHT = [{ d: 19, cell: 0.06 }, { d: 44, cell: 0.14 }];
 const ALTO = LIGHT.length, SLACK = 0.6; // folga na troca, para não ficar indo e voltando
-const FINA = { lamp: 0.14, flower_purple: 0.1, palm: 0.1 }; // peças de partes finas, que os cubinhos já poupam: aguentam `cell` maior
+const FINA = { lamp: 0.14, flower_purple: 0.1, palm: 0.1, rock: 0.12, rock_b: 0.12, rock_c: 0.12 }; // peças de partes finas, que os cubinhos já poupam: aguentam `cell` maior
 const MIUDO = 1300; // triângulos: peça mais simples que isso não tem versão de longe (não vale mais um desenho)
 const RALA = { fica: 2, cresce: 1.4 }; // copa de longe: 1 folha em cada `fica`, `cresce` vezes maior
 const FRUTA_LEVE = 14; // m da câmera ao ponto olhado: além disso as frutas são as leves
@@ -412,7 +412,7 @@ export function createProps(ctx) {
       b.lots.push(newLot(name, geo, mat, 'slot', b.tint, !fruit));
       b.longe = !fruit && geo.index.count / 3 > MIUDO;
       if (b.longe) b.lots.push(newLot(`${name}-longe`, lighten(geo.userData.copa ? rala(geo) : geo, FINA[name] ?? LIGHT[0].cell), mat, 'far', b.tint, true));
-      if (!semSombra(name)) b.lots.push(newLot(`${name}-sombra`, lighten(geo, SHADOW_CELL, { bare: true }), mat, 'shade', 0, false));
+      if (!semSombra(name)) b.lots.push(newLot(`${name}-sombra`, lighten(geo, kin(name) === 'rock' ? FINA.rock : SHADOW_CELL, { bare: true }), mat, 'shade', 0, false));
       batches.set(name, b);
     }
     return b;
@@ -952,16 +952,57 @@ export function createProps(ctx) {
       add(r.obj, true);
     }
   }
+  /** Lascas miúdas do golpe: saltam de onde a lâmina bateu, para o lado de quem bate, e caem depressa. */
+  const lascas = [];
+  let mLascas = null;
+  function solta(x, y, z, dx, dz, cores) {
+    if (!mLascas) {
+      const g = new THREE.BoxGeometry(0.05, 0.016, 0.03);
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+      mLascas = new THREE.InstancedMesh(g, curve(new THREE.MeshLambertMaterial({ vertexColors: true })), 14);
+      mLascas.frustumCulled = false;
+      for (let i = 0; i < 14; i++) lascas.push({ t: 9, p: new THREE.Vector3(), v: new THREE.Vector3(), chao: 0, a: 0 });
+      group.add(mLascas);
+    }
+    let falta = 7;
+    lascas.forEach((l, i) => {
+      if (!falta || l.t < 0.45) return;
+      falta--;
+      const lado = Math.random() * 1.6 - 0.8, f = 0.5 + Math.random() * 0.6;
+      Object.assign(l, { t: 0, chao: world.groundY(x, z) + 0.02, a: Math.random() * 6 });
+      l.p.set(x, y, z);
+      l.v.set(dx * f - dz * lado, 0.9 + Math.random() * 0.9, dz * f + dx * lado);
+      mLascas.setColorAt(i, hue.set(cores[falta % 3 ? 0 : 1]));
+    });
+    mLascas.instanceColor.needsUpdate = true;
+    mLascas.visible = true;
+  }
+  function voa(dt) {
+    if (!mLascas?.visible) return;
+    let viva = false;
+    lascas.forEach((l, i) => {
+      l.t += dt;
+      l.v.y -= 9 * dt;
+      l.p.addScaledVector(l.v, dt);
+      if (l.p.y < l.chao) { l.p.y = l.chao; l.v.set(0, 0, 0); }
+      viva ||= l.t < 0.55;
+      const k = Math.max(0, Math.min(1, (0.55 - l.t) / 0.15));
+      mLascas.setMatrixAt(i, mat.compose(l.p, quat.setFromEuler(eul.set(l.a + l.t * 9, l.a * 2, l.t * 7)), scl.setScalar(k)));
+    });
+    mLascas.instanceMatrix.needsUpdate = true;
+    mLascas.visible = viva;
+  }
   if (ctx.historia.ativa) {
+    const ponta = new THREE.Vector3();
     events.on('golpe', ({ obj, material = 'madeira' }) => {
       const r = recs.get(obj?.id);
       if (!r) return;
       r.shake = SHAKE;
       active.add(r);
       const p = ctx.player?.pos, dx = (p?.x ?? r.x) - r.x, dz = (p?.z ?? r.z + 1) - r.z, d = Math.hypot(dx, dz) || 1, [a, b] = LASCA[material] ?? LASCA.madeira;
-      const x = r.x + dx / d * 0.3, z = r.z + dz / d * 0.3, y = r.y + (material === 'pedra' ? 0.3 : 0.45);
-      puff(x, y, z, a, 4, { spread: 0.08, up: 1.7 });
-      puff(x, y, z, b, 2, { spread: 0.12, up: 2.1 });
+      let x = r.x + dx / d * 0.2, z = r.z + dz / d * 0.2, y = r.y + (material === 'pedra' ? 0.3 : 0.45);
+      if (ctx.player?.toolTip?.(ponta) && Math.hypot(ponta.x - r.x, ponta.z - r.z) < 0.7) { x = ponta.x; y = Math.max(r.y + 0.05, ponta.y); z = ponta.z; } // o fio da lâmina
+      solta(x, y, z, dx / d, dz / d, [a, b]);
       if (LEAF[r.model]) puff(r.x, r.y + 1.3 * r.size, r.z + 0.2, LEAF[r.model], 5, { spread: 0.5, up: 0.4, gravity: 2.2, life: 0.95 });
     });
     events.on('colheita', ({ obj }) => puff(cellX(obj.cx), world.topY(obj.cx, obj.cz) + 0.3, cellZ(obj.cz), '#7cc65a', 5, { spread: 0.15, up: 1.6 }));
@@ -1035,7 +1076,7 @@ export function createProps(ctx) {
     },
     update(dt) {
       uTime.value += dt;
-      if (efeitos) { efeitos.update(dt); brilha(dt); }
+      if (efeitos) { efeitos.update(dt); brilha(dt); voa(dt); }
       const free = ctx.cam?.solta ?? null, high = ctx.cam?.emEdicao > 0; // menu e edição: a câmera não está no jogador
       const p = ctx.mode === 'dentro' ? null : free ?? ctx.player?.pos; // dentro de casa a posição é a da sala
       const c = ctx.camera;
