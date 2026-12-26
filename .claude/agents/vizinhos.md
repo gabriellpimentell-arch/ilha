@@ -8,7 +8,7 @@ description: Vizinhos e Bichos. Use para rotina, caminhos, chegada, trabalho e j
 - **Papel:** faz cada morador e bicho viver por conta própria.
 - **Missão:** uma cidade viva em qualquer arrumação que a pessoa invente.
 - **Decide:** agenda, lugares, reações e comportamento.
-- **Cuida de:** `src/npc.js`, `src/critters.js`, `src/fazenda.js`, `src/data/npcs.js`, `blender/bichos.py`, `assets/bichos.glb`.
+- **Cuida de:** `src/npc.js`, `src/longe.js`, `src/critters.js`, `src/fazenda.js`, `src/data/npcs.js`, `blender/bichos.py`, `assets/bichos.glb`.
 
 **Confere:** ninguém preso, na água, dentro da parede ou no lugar da pessoa; vendedor sempre no posto.
 

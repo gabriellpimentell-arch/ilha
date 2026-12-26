@@ -120,7 +120,7 @@ export function criaEfeitos(ctx, group) {
     c.mesh.instanceMatrix.needsUpdate = true;
     if (depois >= 0 && !c.bateu) {
       c.bateu = true;
-      for (const k of [0.45, 0.8]) puff(c.x + c.dx * c.top * k, y + 0.3, c.z + c.dz * c.top * k, c.folha, 8, { spread: 0.5, up: 1.1, gravity: 3, life: 0.9 });
+      for (const k of [0.45, 0.8]) puff(c.x + c.dx * c.top * k, y + 0.3, c.z + c.dz * c.top * k, c.folha, 8, { spread: 0.5, up: 1.1, gravity: 3, life: 0.9, size: 0.5 });
       puff(c.x + c.dx * c.top * 0.6, y + 0.1, c.z + c.dz * c.top * 0.6, '#d9c39a', 6, { spread: 0.7, up: 0.7 });
     }
     if (depois < FICA + SOME) return true;

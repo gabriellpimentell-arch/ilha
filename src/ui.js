@@ -105,6 +105,8 @@ const DIRS = { ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
 const STEP = { ArrowUp: -1, ArrowLeft: -1, KeyW: -1, KeyA: -1, ArrowDown: 1, ArrowRight: 1, KeyS: 1, KeyD: 1 };
 
 const $ = (id) => document.getElementById(id);
+/** 'Tábua' → 'Tábuas', 'Piso de pedra' → 'Pisos de pedra', 'Cerca branca' → 'Cercas brancas'. */
+const plural = (nome) => nome.replace(/^.*?(?= d[eo] | da |$)/, (p) => p.replace(/sol\b/, 'sóis').replace(/([^s\s])(?=\s|$)/g, '$1s'));
 const el = (tag, props = {}, ...kids) => {
   const { data, ...rest } = props;
   const e = Object.assign(document.createElement(tag), rest);
@@ -627,15 +629,15 @@ export function createUI(ctx) {
       chips(chip(`Você tem ${state.inv[bagItem]}`), heal > 0 ? chip(...hearts(heal, heal).map((h) => pic(h, 22)))
         : vale(bagItem) > 0 && usaMoeda() && chip('Vale', coins(vale(bagItem)))),
       act.texto ? buttons(action(act.texto, () => useItem(bagItem))) : note(act.aviso),
-      ITEMS[bagItem].tipo === 'material' && montar(),
+      ITEMS[bagItem].tipo === 'material' && montar(false),
     ];
   }
   /** Preço de venda nesta ilha; 0 = não se vende. */
   const vale = (id) => ctx.shop?.preco(id) ?? ITEMS[id].venda;
-  /** História: a bancada se faz aqui mesmo, com troncos, e vai direto para a mão. */
-  function montar() {
+  /** História: a bancada se faz aqui mesmo, com troncos, e vai direto para a mão. Já dá: botão no alto da mochila; falta tronco: no detalhe do material. */
+  function montar(pronta) {
     const r = nova && ctx.oficina.receitas(null).find((o) => o.id === 'bancada');
-    if (!r || r.jaTem) return null;
+    if (!r || r.jaTem || r.pode !== pronta) return null;
     const monta = () => {
       const feito = ctx.oficina.fazer('bancada', 1, null);
       if (!feito.ok) { toast(feito.reason); play('error'); return; }
@@ -679,7 +681,7 @@ export function createUI(ctx) {
         confirm: () => useItem(id),
       });
       const partes = materiais.length ? [el('h3', { textContent: 'Materiais' }), grid(materiais.map(bloco)), el('h3', { textContent: 'O resto da mochila' }), grid(outros.map(bloco), 1)] : [grid(outros.map(bloco), MIN_BLOCKS)];
-      return [pane([!armed() && toolbar(), scroll(...partes)], bagTool ? toolDetail() : itemDetail())];
+      return [pane([!armed() && toolbar(), nova && montar(true), scroll(...partes)], bagTool ? toolDetail() : itemDetail())];
     },
   };
 
@@ -971,7 +973,7 @@ export function createUI(ctx) {
         setTool(r.ferramenta);
         const t = TOOLS.findIndex((o) => o.id === r.ferramenta);
         toast(`${nomeDe(r)} na mão!${onTouch() ? '' : ` Tecla ${t + 1}.`}`, artOf(r));
-      } else toast(`+${(feito.fez || 1) * r.da} ${nomeDe(r)}`, artOf(r), `fazer_${r.id}`);
+      } else toast(`+${(feito.fez || 1) * r.da} ${(feito.fez || 1) * r.da > 1 ? plural(nomeDe(r)) : nomeDe(r)}`, artOf(r), `fazer_${r.id}`);
       drawHud();
       refresh();
     }
@@ -1525,6 +1527,13 @@ export function createUI(ctx) {
       $('btUsar').setAttribute('aria-label', label || 'Usar');
       $('btUsar').title = label;
     }
+    // No teclado, a dica do Espaço só aparece quando a ferramenta faria algo ali.
+    const uso = !nova || armed() ? '' : !state.hold && ['axe', 'pick', 'can', 'hoe'].includes(state.tool) ? ctx.interact.acaoFerramenta : label;
+    if (changed('uso', uso)) {
+      $('dicaUso').hidden = !uso;
+      $('dicaUsoTexto').textContent = uso;
+      duasDicas();
+    }
   }
 
   function toggleMute() {
@@ -1533,15 +1542,18 @@ export function createUI(ctx) {
     toast(state.muted ? 'Som desligado' : 'Som ligado', state.muted ? 'ui_mute' : 'ui_sound');
   }
 
+  const duasDicas = () => root.classList.toggle('duas-dicas', !$('dica').hidden && !$('dicaUso').hidden);
   let promptText = null;
   function prompt(text) {
     if (text === promptText) return;
     promptText = text;
     $('dica').hidden = $('btAgir').hidden = !text;
     if (text) $('dicaTexto').textContent = text;
+    duasDicas();
   }
   $('relogio').onclick = () => hub();
   $('dica').onclick = () => ctx.interact?.act();
+  $('dicaUso').onclick = () => ctx.interact?.useTool();
   $('btAgirIcone').innerHTML = icon('tool_hand', 34);
 
   events.on('goal', ({ goal }) => toast(`${goal.titulo}: feito! Ganhou ${prizeText(goal.premio)}.`, 'ui_star'));

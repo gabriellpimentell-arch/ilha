@@ -14,13 +14,17 @@ const OPEN = 0.1, FLY = 0.12, ENTER = 0.62, STAGGER = 0.06, CLOSE = 0.86, END = 
 const SLOTS = 6;            // ícones no ar ao mesmo tempo
 const COPIES = 3;           // vários do mesmo item: no máximo 3 desenhos
 const ICON = 0.36;          // m
-const FLAP_OPEN = 1.9;      // rad: a aba sobe e encosta nas costas
+const FLAP_OPEN = 1.2;      // rad: a aba sobe sem entrar no cabelo
+const FLAP_LONGO = 0.8;     // o mesmo, com o cabelo caindo sobre ela
 const LEAN = -0.3;          // rad: a bolsa se inclina para fora e mostra a boca
 const ARCH = 0.7;           // m: passa por cima da cabeça
 const GROW = 1.18;          // aberta, fica um pouco maior
 const FIT = [0.8, 0.96, 0.8]; // o modelo é para um tronco mais largo: encolhe nos lados até as alças assentarem
 
 const ease = (k) => { k = clamp(k, 0, 1); return k * k * (3 - 2 * k); };
+// Visual que disputa o lugar da bolsa: cabelo que desce até ela (m a baixar) e cauda comprida (rad a girar em volta do corpo, para o lado esquerdo).
+const DESCE = { longo: 0.09, ondulado: 0.13, dreads: 0.08, samurai: 0.05, mullet: 0.04, repicado: 0.03 };
+const LADEIA = { cachorro: 1, gato: 1, raposa: 0.95, guaxinim: 0.95, esquilo: 1.1, dragao: 0.95 };
 /** Passa um pouco do ponto e volta. */
 const back = (k, s = 1.7) => { k = clamp(k, 0, 1) - 1; return 1 + (s + 1) * k * k * k + s * k * k; };
 
@@ -116,12 +120,14 @@ export function createBag(ctx) {
   // O modelo já vem na posição certa em relação ao corpo: body (saco) > flap (aba), e straps (alças).
   const bag = new Group();
   let sack = null, flap = null;
+  const lugar = new Group(); // onde o saco fica nas costas (o balanço e a abertura são dele mesmo)
   if (ctx.assets.has('bag') && spine) {
     const model = ctx.assets.make('bag');
     const { parts } = model.userData;
     model.traverse((o) => { o.castShadow = o === parts.body; });
     sack = parts.body;
     flap = parts.flap;
+    if (sack) { sack.parent.add(lugar); lugar.add(sack); }
     model.scale.set(...FIT);
     bag.add(model);
     spine.add(bag);
@@ -247,8 +253,11 @@ export function createBag(ctx) {
   function poseBag(dt) {
     if (!sack) return;
     const { playing } = player.rig;
-    const { costas = 'nenhum' } = ctx.state.look ?? {}; // capa, asas ou mochila no lugar da bolsa
+    const { costas = 'nenhum', hair, cauda } = ctx.state.look ?? {}; // capa, asas ou mochila no lugar da bolsa
     bag.visible = costas === 'nenhum' && playing !== 'sit' && playing !== 'sleep' && playing !== 'faint'; // tira das costas para sentar e deitar
+    const desce = DESCE[hair] ?? 0;
+    lugar.position.y = -desce / FIT[1];
+    lugar.rotation.y = -(LADEIA[cauda] ?? 0);
     let open = 0;
     if (cur) {
       const { t } = cur;
@@ -256,8 +265,8 @@ export function createBag(ctx) {
       const c = t - CLOSE - 0.1; // quiquinho ao bater
       if (c > 0) open += 0.14 * Math.exp(-14 * c) * Math.abs(Math.sin(c * 28));
     }
-    flap.rotation.x = FLAP_OPEN * open;
-    sack.rotation.x = LEAN * open - 0.45 * player.rig.sway; // balança com o corpo
+    flap.rotation.x = (desce ? FLAP_LONGO : FLAP_OPEN) * open;
+    sack.rotation.x = LEAN * (desce ? 1.5 : 1) * open - 0.45 * player.rig.sway; // balança com o corpo
     // engolida: incha e volta
     gulp += dt;
     const g = gulp < 0.6 ? Math.exp(-8 * gulp) * Math.cos(gulp * 22) : 0;

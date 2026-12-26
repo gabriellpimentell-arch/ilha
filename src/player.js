@@ -7,6 +7,7 @@ import { createOutfit } from './outfit.js';
 import { DUAS_MAOS, createGrip } from './empunha.js';
 import { curve, toon } from './material.js';
 import { isCrop } from './systems.js';
+import { isBuilding } from './data/buildings.js';
 
 const R = 0.28;
 const WALK = 2.1, RUN = 3.9;
@@ -34,13 +35,17 @@ const TOOLS = {
   pick: { actions: ['pick'], scale: 0.86, y: 0, maos: DUAS_MAOS.pick },
 };
 // Distância (m) do jogador ao meio da célula do alvo em que o golpe encosta: ao agir, ele dá um passinho até lá.
-const PARA = { axe: 0.82, pick: 0.95, water: 0.68, encher: 0.8, dig: 0.74, build: 0.8, hoe: 0.85, martelar: 0.9 }, PASSINHO = 0.32;
+const PARA = { axe: 0.82, pick: 0.95, water: 0.6, encher: 0.8, dig: 0.74, build: 0.8, hoe: 0.85, martelar: 0.9, plant: 0.52, pickup: 0.44, shake: 0.78 }, PASSINHO = 0.45;
+const DESLOCA = 0.22; // s do passinho
+// Mãos vazias que vão até a coisa: [de, até] em s, com a mão nela. Ao sacudir, o corpo chega mais perto do que a colisão deixa (só no desenho): raio do tronco + PERTO.
+const TOCA = { pickup: [0.12, 0.34], plant: [0.14, 0.62], shake: [0.08, 0.58] };
+const TRONCO = { tree: 0.17, palm: 0.15, pine: 0.14, bush: 0.36 }, PERTO = 0.27;
 // Regador, no espaço do jogador: [instante, quanto o bico desce (rad)]. JORRO: de quando a quando sai água.
 const TOMBA = {
-  water: [[0, 0], [0.16, 0.05], [0.42, 0.92], [0.84, 0.96], [1.04, 0]],
+  water: [[0, 0], [0.16, 0.05], [0.42, 0.92], [0.82, 0.95], [1.16, 0]],
   encher: [[0, 0], [0.34, -0.36], [0.56, -0.4], [0.76, -0.1], [0.95, 0]],
 };
-const JORRO = [0.4, 0.88], GOTAS = 64, POR_S = 90, QUEDA = 0.3, PESO = 9;
+const JORRO = [0.4, 0.84], GOTAS = 64, POR_S = 90, QUEDA = 0.3, PESO = 9;
 // Marteladas, no espaço do jogador: [instante, mão (x,y,z), direção do cabo até a cabeça]. A estaca fica em ESTACA e desce a cada batida.
 const ESTACA = { x: 0.03, z: 0.38, alto: 0.44, desce: 0.055, bate: [0.22, 0.5, 0.79] };
 const batida = (i) => [-0.115, ESTACA.alto - ESTACA.desce * i + 0.075, 0.17, 0.57, -0.02, 0.82], ergue = [-0.23, 0.6, 0.2, -0.3, 0.62, 0.72];
@@ -156,6 +161,7 @@ export function createPlayer(ctx) {
 
   const inclina = [0], pose = new Float64Array(6), v1 = new Vector3(), v2 = new Vector3(), v3 = new Vector3(), qc = new Quaternion(), m4 = new Matrix4();
   let alvo = null;                    // o que a ação em curso acerta: { x, y, z, dx, dz, n, baixo }
+  let faltaT = 0, entra = 0, entrou = 0; // s do passinho; m que o desenho chega além da colisão (pedido e atual)
   let faltaX = 0, faltaZ = 0;         // passinho que falta para o golpe encostar
   let jorro = null, sobra = 0;
 
@@ -382,16 +388,39 @@ export function createPlayer(ctx) {
     const bate = martela();
     if (bate) return bate;
     const maos = tool?.def.maos;
-    if (!maos) return null;
+    if (!maos) return maosNoAlvo();
     const { playing } = rig, { holder } = tool;
     const mostra = playing === 'mostra'; // "olha o que ganhei": vale também dentro de casa
     holder.visible = mostra || (!inside() && !armed && (!playing || tool.def.actions.includes(playing)));
-    if (!holder.visible) { grip.reset(); return null; }
+    if (!holder.visible) { grip.reset(); return maosNoAlvo(); }
     grip.update(maos, dt, { nome: playing, t: rig.clock, dur: rig.length, corre: rig.running, passo: rig.beat, baixo: alvo?.baixo ? 1 : 0 });
     holder.position.copy(grip.pos);
     holder.quaternion.copy(grip.quat);
     return mostra ? umaMao : grip;
   };
+  const toque = { L: null, R: null }, toqueL = new Vector3(), toqueR = new Vector3();
+  /** Catar, colher, plantar e sacudir: as mãos vão até a coisa. Devolve os pontos delas no espaço do tronco, ou null. */
+  function maosNoAlvo() {
+    const { playing, clock } = rig, k = TOCA[playing];
+    if (!k || !alvo?.pega || clock < k[0] || clock > k[1]) return null;
+    // lado = para a esquerda do personagem; frente = para longe dele
+    const s = Math.sin(rot), c = Math.cos(rot), { body } = rig.parts, r = alvo.raio;
+    const poe = (v, lado, frente, alto) => body.worldToLocal(v.set(alvo.x + lado * c + frente * s, alvo.y + alto, alvo.z - lado * s + frente * c));
+    group.updateWorldMatrix(true, false);
+    body.updateWorldMatrix(true, false);
+    toque.L = toque.R = null;
+    if (playing === 'pickup') toque.R = poe(toqueR, -0.02, -0.03, alvo.alto);
+    else if (playing === 'plant') { // aperta a terra, uma mão de cada vez
+      const m = 0.02 * Math.sin((clock - 0.14) * 26);
+      toque.L = poe(toqueL, 0.07, -0.08, 0.015 + m);
+      toque.R = poe(toqueR, -0.07, -0.08, 0.015 - m);
+    } else {
+      toque.L = poe(toqueL, r * 0.7, -r * 0.6, alvo.alto);
+      toque.R = poe(toqueR, -r * 0.7, -r * 0.6, alvo.alto);
+    }
+    return toque;
+  }
+  let usaVara = 0; // s de uso: a vara vai do ombro ao arremesso por cima, sem passar pelo chão
   function updateTool(dt) {
     rig.load = rig.abre = 0;
     if (!tool || tool.def.maos) return;
@@ -408,9 +437,22 @@ export function createPlayer(ctx) {
     tool.holder.visible = !inside() && (!rig.playing || using);
     if (using) rig.load = 0.4;
     if (using && TOMBA[rig.playing]) { rega(dt); return; }
-    if (tool.holder.visible) rig.load = tool.def.carry ? 0.7 : 0.4;
-    if (!tool.def.carry) { if (tool.holder.visible) rig.abre = 0.09; return; }
+    if (tool.holder.visible) rig.load = tool.def.carry ? 0.7 : 0.9;
+    if (!tool.def.carry) { // regador de pé, seja qual for o balanço do braço
+      tool.holder.quaternion.setFromAxisAngle(SIDE, -rig.reach);
+      if (tool.holder.visible) rig.abre = 0.12;
+      return;
+    }
     // ao andar, compensa quase todo o balanço do braço: a ponta não bate no chão nem na cabeça
+    if (!using) usaVara = 0;
+    else if ((usaVara += dt) < 0.3) {
+      const k = usaVara / 0.3;
+      rig.group.updateWorldMatrix(true, false);
+      rig.parts.handR.updateWorldMatrix(true, false);
+      rig.parts.handR.getWorldQuaternion(qa).invert().multiply(rig.group.getWorldQuaternion(qb)).multiply(CARRY);
+      tool.holder.quaternion.copy(qa).slerp(GRIP, k * k * (3 - 2 * k));
+      return;
+    }
     if (using) aim.copy(GRIP);
     else aim.setFromAxisAngle(SIDE, -0.8 * rig.reach).multiply(CARRY);
     tool.holder.quaternion.slerp(aim, 1 - Math.exp(-(using ? 22 : 16) * dt));
@@ -418,12 +460,12 @@ export function createPlayer(ctx) {
 
   /** Regador em uso: o bico olha para a planta e tomba, seja qual for a dobra do braço; a água sai dele e cai no alvo. */
   function rega(dt) {
-    const { playing, clock } = rig, { holder } = tool, w = clamp(clock / 0.2, 0, 1) * clamp((rig.length - clock) / 0.2, 0, 1);
+    const { playing, clock } = rig, { holder } = tool, w = clamp(clock / 0.2, 0, 1) * clamp((rig.length - clock) / 0.3, 0, 1);
     le(TOMBA[playing], clock, inclina);
     group.updateWorldMatrix(true, false);
     rig.parts.handR.updateWorldMatrix(true, false);
     rig.parts.handR.getWorldQuaternion(qa).invert().multiply(group.getWorldQuaternion(qb));
-    qb.setFromEuler(eulR.set(inclina[0], playing === 'water' ? 0.38 + 0.13 * Math.sin((clock - 0.42) * 11) : 0.15, 0));
+    qb.setFromEuler(eulR.set(inclina[0], playing === 'water' ? 0.5 + 0.13 * Math.sin((clock - 0.42) * 11) : 0.15, 0));
     holder.quaternion.identity().slerp(qa.multiply(qb), w);
     if (playing !== 'water' || !alvo || clock < JORRO[0] || clock > JORRO[1]) { sobra = 0; return; }
     jorro ??= criaJorro(ctx.scene);
@@ -449,11 +491,14 @@ export function createPlayer(ctx) {
     martelo.position.set(pose[0], pose[1], pose[2]);
     v1.set(-pose[3], -pose[4], -pose[5]).normalize();         // +Y do martelo
     v2.set(0, -1, 0).addScaledVector(v1, v1.y).normalize();   // +Z: a face que bate olha para baixo
+    martelo.scale.setScalar(clamp(Math.min(t, rig.length - t) / 0.1, 0.01, 1)); // cresce na mão e some encolhendo
     martelo.quaternion.setFromRotationMatrix(m4.makeBasis(v3.crossVectors(v1, v2), v1, v2));
     let fundo = 0;
     for (const b of ESTACA.bate) fundo += ESTACA.desce * clamp((t - b) / 0.035, 0, 1);
-    estaca.position.set(ESTACA.x, ESTACA.alto - fundo, ESTACA.z);
-    estaca.scale.setScalar(clamp(t / 0.1, 0.01, 1));
+    // a estaca brota do chão (o topo sobe, a ponta já está enterrada) e no fim volta para ele
+    const sobe = clamp(Math.min(t / 0.12, (rig.length - t) / 0.1), 0.01, 1);
+    estaca.position.set(ESTACA.x, (ESTACA.alto - fundo) * sobe, ESTACA.z);
+    estaca.scale.set(1, sobe, 1);
     group.updateWorldMatrix(true, false);
     const { body } = rig.parts;
     body.updateWorldMatrix(true, false);
@@ -504,16 +549,39 @@ export function createPlayer(ctx) {
 
   /** Tem ali uma planta de regar? (muda, flor ou horta) */
   const bebe = (cx, cz) => { const o = ctx.world.objectAt(cx, cz); return !!o && (o.type === 'horta' || isCrop(o)); };
+  const curva = (t) => { const q = clamp(t / DESLOCA, 0, 1); return q * q * (3 - 2 * q); };
   /** A célula em que a ação acerta, e o passinho até a distância certa dela (sem trocar de célula nem de alvo). */
   function mira(name) {
     alvo = null;
-    faltaX = faltaZ = 0;
+    faltaX = faltaZ = faltaT = entra = 0;
     if (!PARA[name] || inside()) return;
-    const [ax, az] = player.cell(), [cx, cz] = player.frontCell(), w = ctx.world;
+    const w = ctx.world, [ax, az] = player.cell();
+    if (name === 'pickup' || name === 'shake') { // quem chamou já virou o corpo para a coisa
+      let o = null, melhor = 0.12;
+      for (let z = az - 1; z <= az + 1; z++) for (let x = ax - 1; x <= ax + 1; x++) {
+        const q = w.objectAt(x, z);
+        if (!q || isBuilding(q.type)) continue;
+        const dx = cellX(q.cx) - pos.x, dz = cellZ(q.cz) - pos.z, e = Math.abs(wrap(Math.atan2(dx, dz) - rotTo)) + 0.02 * Math.hypot(dx, dz);
+        if (e < melhor) { melhor = e; o = q; }
+      }
+      if (!o) { const q = w.objectAt(...player.frontCell()); if (q && !isBuilding(q.type)) o = q; }
+      if (!o) return;
+      const duro = w.blocked(o.cx, o.cz), x = cellX(o.cx), z = cellZ(o.cz), d = Math.hypot(x - pos.x, z - pos.z);
+      if (d < 0.05 || (name === 'pickup' && duro)) return;
+      const r = TRONCO[o.type] ?? 0.12, para = duro ? PARA.shake : name === 'shake' ? r + PERTO + 0.05 : PARA.pickup;
+      const k = clamp(d - para, -PASSINHO, PASSINHO);
+      rotTo = Math.atan2(x - pos.x, z - pos.z);
+      faltaX = (x - pos.x) / d * k;
+      faltaZ = (z - pos.z) / d * k;
+      if (duro) entra = Math.max(0, d - k - r - PERTO);
+      alvo = { x, y: w.topY(o.cx, o.cz), z, pega: true, raio: r, alto: name === 'pickup' ? 0.06 : duro ? 0.52 : 0.25 };
+      return;
+    }
+    const [cx, cz] = player.frontCell();
     const own = name === 'water' && !bebe(cx, cz) && bebe(ax, az);
     const x = cellX(own ? ax : cx), z = cellZ(own ? az : cz), o = own ? null : w.objectAt(cx, cz);
     const fx = Math.round(Math.sin(rotTo)), fz = Math.round(Math.cos(rotTo)), reto = Math.abs(fx) + Math.abs(fz) === 1;
-    alvo = { x, y: w.topY(own ? ax : cx, own ? az : cz) + 0.05, z, dx: fx, dz: fz, n: ctx.historia?.ativa && reto ? ctx.horta?.alcance || 1 : 1, baixo: o?.corte !== undefined };
+    alvo = { x, y: w.topY(own ? ax : cx, own ? az : cz) + 0.05, z, dx: fx, dz: fz, n: ctx.historia?.ativa && reto ? ctx.horta?.alcance || 1 : 1, baixo: o?.corte !== undefined, pega: name === 'plant' && !o && w.h(cx, cz) > 0 };
     if (own) { alvo.x = pos.x + Math.sin(rotTo) * 0.5; alvo.z = pos.z + Math.cos(rotTo) * 0.5; return; }
     const d = Math.hypot(x - pos.x, z - pos.z);
     if (d < 1e-3) return;
@@ -587,7 +655,7 @@ export function createPlayer(ctx) {
             if (name === 'encher' && alvo) ctx.terrain.puff?.(alvo.x + (pos.x - alvo.x) * 0.4, WATER_Y + 0.06, alvo.z + (pos.z - alvo.z) * 0.4, '#f4fffb', 6, { spread: 0.14, up: 1.2 });
             opts.onHit?.();
           },
-          onDone() { player.busy = false; alvo = null; done(true); },
+          onDone() { player.busy = false; alvo = null; entra = 0; done(true); },
         });
       });
     },
@@ -596,7 +664,7 @@ export function createPlayer(ctx) {
       pos.x = x;
       pos.z = z;
       if (r !== undefined && r !== null) rot = rotTo = r;
-      vx = vz = speed = spin = shown = offX = offZ = kx = kz = 0;
+      vx = vz = speed = spin = shown = offX = offZ = kx = kz = entra = entrou = 0;
       mode = ctx.mode;
       if (rig.holding) rig.stop();
       snapHeight();
@@ -637,12 +705,10 @@ export function createPlayer(ctx) {
         evict();
         const ox = pos.x, oz = pos.z;
         move(vx * dt, vz * dt, dt);
-        rig.passinho = Math.hypot(faltaX, faltaZ) * 14;
-        if (faltaX || faltaZ) { // passinho até o golpe encostar
-          const k = 1 - Math.exp(-14 * dt);
-          move(faltaX * k, faltaZ * k, dt);
-          faltaX *= 1 - k; faltaZ *= 1 - k;
-          if (!player.busy || Math.hypot(faltaX, faltaZ) < 0.004) faltaX = faltaZ = 0;
+        if (faltaX || faltaZ) { // passinho até a mão ou o golpe encostar: arranca e para macio
+          const a = curva(faltaT), b = curva(faltaT += dt);
+          move(faltaX * (b - a), faltaZ * (b - a), dt);
+          if (!player.busy || faltaT >= DESLOCA) faltaX = faltaZ = 0;
         }
         const real = Math.hypot(pos.x - ox, pos.z - oz) / dt;
         if (kx || kz) {
@@ -660,7 +726,10 @@ export function createPlayer(ctx) {
 
       offX = damp(offX, 0, 14, dt);
       offZ = damp(offZ, 0, 14, dt);
-      group.position.set(pos.x + offX, pos.y, pos.z + offZ);
+      entrou = damp(entrou, entra, 16, dt);
+      rig.vai = entra - entrou + (faltaX || faltaZ ? (faltaX * Math.sin(rot) + faltaZ * Math.cos(rot)) * (1 - curva(faltaT)) : 0);
+      if (entrou < 0.002) entrou = 0;
+      group.position.set(pos.x + offX + Math.sin(rot) * entrou, pos.y, pos.z + offZ + Math.cos(rot) * entrou);
       group.rotation.y = rot;
       rig.update(dt, { speed: shown, run, air: hop ? Math.max(0.01, hop.t / HOP) : 0, look: wants && !player.locked ? wrap(rotTo - rot) : 0, dir });
       updateTool(dt);

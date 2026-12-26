@@ -932,12 +932,12 @@ function makeParticles() {
   return {
     mesh,
     puff(x, y, z, hex, n = 6, opt = {}) {
-      const { spread = 0.35, up = 1.8, gravity = 6, life = 0.5 } = opt;
+      const { spread = 0.35, up = 1.8, gravity = 6, life = 0.5, size = 1 } = opt; // size: 1 = 7 cm de raio
       for (let k = 0; k < n; k++) {
         const o = list[next], a = (k + Math.random() * 0.7) / n * Math.PI * 2;
         o.x = x + Math.cos(a) * spread; o.y = y; o.z = z + Math.sin(a) * spread;
         o.vx = Math.cos(a) * 0.9; o.vz = Math.sin(a) * 0.9; o.vy = up * (0.7 + Math.random() * 0.5);
-        o.g = gravity; o.size = 0.8 + Math.random() * 0.6;
+        o.g = gravity; o.size = (0.8 + Math.random() * 0.6) * size;
         o.max = o.life = life * (0.8 + Math.random() * 0.4);
         mesh.setColorAt(next, col.set(hex));
         next = (next + 1) % MAXP;

@@ -992,8 +992,43 @@ export function createProps(ctx) {
     mLascas.instanceMatrix.needsUpdate = true;
     mLascas.visible = viva;
   }
+  // Torrão na lâmina da pá: ao cavar, sai do buraco e voa; ao erguer, vem cheio e cai na célula da frente.
+  const ponta = new THREE.Vector3(), alvo = new THREE.Vector3(), TERRA = ['#8a5a38', '#b98a5a'];
+  let torrao = null, cavou = false;
+  function terraNaPa() {
+    const { player } = ctx, acao = player?.rig.playing, vai = ctx.mode === 'fora' && (acao === 'dig' || acao === 'build') && player.toolTip(ponta);
+    if (!vai) { if (torrao) torrao.visible = false; cavou = false; return; }
+    const t = player.rig.clock;
+    if (!torrao) {
+      const bolas = [[0, 0, 0, 0.075, 0], [0.055, -0.012, 0.02, 0.05, 1], [-0.05, -0.012, -0.012, 0.052, 1], [0.008, 0.035, -0.03, 0.045, 0]].map(([x, y, z, raio, c]) => {
+        const g = new THREE.SphereGeometry(raio, 9, 6).scale(1, 0.72, 1).translate(x, y, z), cor = new THREE.Color(TERRA[c]);
+        g.deleteAttribute('uv');
+        g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => cor.toArray()).flat(), 3));
+        return g;
+      });
+      torrao = new THREE.Mesh(mergeGeometries(bolas), still);
+      torrao.frustumCulled = false;
+      group.add(torrao);
+    }
+    const { x, z } = player.pos, dx = x - ponta.x, dz = z - ponta.z, d = Math.hypot(dx, dz) || 1;
+    ponta.x += dx / d * 0.07; ponta.z += dz / d * 0.07; ponta.y += 0.045; // no meio da lâmina
+    let k = 0;
+    if (acao === 'dig') {
+      if (t >= 0.2 && !cavou) { cavou = true; solta(ponta.x, ponta.y, ponta.z, dx / d, dz / d, TERRA); }
+      k = clamp((t - 0.2) / 0.05, 0, 1) * clamp((0.47 - t) / 0.08, 0, 1);
+    } else {
+      k = clamp((t - 0.04) / 0.06, 0, 1) * clamp((0.36 - t) / 0.06, 0, 1);
+      if (t > 0.2) { // solta da lâmina e cai no lugar do bloco
+        const [cx, cz] = player.frontCell(), q = Math.min(1, (t - 0.2) / 0.14);
+        ponta.lerp(alvo.set(cellX(cx), world.topY(cx, cz) + 0.05, cellZ(cz)), q);
+        ponta.y += 0.12 * Math.sin(q * Math.PI);
+      }
+    }
+    torrao.visible = k > 0.01;
+    torrao.position.copy(ponta);
+    torrao.scale.setScalar(Math.max(0.01, k));
+  }
   if (ctx.historia.ativa) {
-    const ponta = new THREE.Vector3();
     events.on('golpe', ({ obj, material = 'madeira' }) => {
       const r = recs.get(obj?.id);
       if (!r) return;
@@ -1003,7 +1038,7 @@ export function createProps(ctx) {
       let x = r.x + dx / d * 0.2, z = r.z + dz / d * 0.2, y = r.y + (material === 'pedra' ? 0.3 : 0.45);
       if (ctx.player?.toolTip?.(ponta) && Math.hypot(ponta.x - r.x, ponta.z - r.z) < 0.7) { x = ponta.x; y = Math.max(r.y + 0.05, ponta.y); z = ponta.z; } // o fio da lâmina
       solta(x, y, z, dx / d, dz / d, [a, b]);
-      if (LEAF[r.model]) puff(r.x, r.y + 1.3 * r.size, r.z + 0.2, LEAF[r.model], 5, { spread: 0.5, up: 0.4, gravity: 2.2, life: 0.95 });
+      if (LEAF[r.model]) puff(r.x, r.y + 1.3 * r.size, r.z + 0.2, LEAF[r.model], 5, { spread: 0.5, up: 0.4, gravity: 2.2, life: 0.95, size: 0.45 });
     });
     events.on('colheita', ({ obj }) => puff(cellX(obj.cx), world.topY(obj.cx, obj.cz) + 0.3, cellZ(obj.cz), '#7cc65a', 5, { spread: 0.15, up: 1.6 }));
     events.on('obra', ({ obj, fase: f }) => {
@@ -1076,7 +1111,9 @@ export function createProps(ctx) {
     },
     update(dt) {
       uTime.value += dt;
-      if (efeitos) { efeitos.update(dt); brilha(dt); voa(dt); }
+      terraNaPa();
+      voa(dt);
+      if (efeitos) { efeitos.update(dt); brilha(dt); }
       const free = ctx.cam?.solta ?? null, high = ctx.cam?.emEdicao > 0; // menu e edição: a câmera não está no jogador
       const p = ctx.mode === 'dentro' ? null : free ?? ctx.player?.pos; // dentro de casa a posição é a da sala
       const c = ctx.camera;

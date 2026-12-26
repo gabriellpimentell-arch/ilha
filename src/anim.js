@@ -33,6 +33,7 @@ const ARM = 24 * Math.PI / 180;   // quanto o braço abre em repouso
 const ELBOW = 0.138;              // m do ombro ao cotovelo
 const HEEL = 0.055, TOE = 0.1;     // m do tornozelo ao ponto em que a sola rola, atrás e à frente
 const TOE_UP = 0.24;              // rad: ponta do pé erguida ao tocar o chão
+const PASSO = 0.12;                // s de um passinho parado (pés plantados)
 const DEITA = -1.52;              // rad: de costas na areia, com a cabeça um tico mais alta
 
 const smooth = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
@@ -100,17 +101,18 @@ const ACTIONS = {
   },
   // Regador: aqui vão o braço, que o ergue ao lado do peito, e o corpo; quem tomba o bico e solta a água é player.js.
   water: {
-    dur: 1.1, hit: 0.5,
+    dur: 1.2, hit: 0.5,
     tracks: {
-      'armR.rx': [0, 0, 0.12, 0.12, 0.36, -1.72, 0.88, -1.7, 1.1, 0],
-      'armR.rz': [0, 0, 0.36, -0.12, 0.88, -0.12, 1.1, 0],
+      'armR.rx': [0, 0, 0.12, 0.12, 0.36, -1.72, 0.84, -1.7, 1.2, 0],
+      'armR.rz': [0, 0, 0.36, 0.02, 0.84, 0.02, 1.2, 0],
+      'body.ry': [0, 0, 0.38, 0.24, 0.86, 0.24, 1.2, 0],
       'armL.rx': [0, 0, 0.36, -0.5, 0.86, -0.5, 1.1, 0], // a esquerda se apoia na coxa
       'armL.rz': [0, 0, 0.36, -0.3, 0.86, -0.3, 1.1, 0],
       'body.rx': [0, 0, 0.12, -0.05, 0.4, 0.28, 0.86, 0.28, 1.1, 0],
       crouch: [0, 0, 0.12, 0, 0.38, 0.06, 0.86, 0.06, 1.1, 0],
       'body.rz': [0, 0, 0.4, 0.05, 0.86, 0.05, 1.1, 0],
       'head.rx': [0, 0, 0.4, 0.02, 0.86, 0.02, 1.1, 0],
-      'head.ry': [0, 0, 0.4, -0.08, 0.86, -0.08, 1.1, 0],
+      'head.ry': [0, 0, 0.4, -0.2, 0.86, -0.2, 1.2, 0],
       'root.sq': [0, 0, 0.12, -0.03, 0.36, 0.04, 0.5, 0, 1.1, 0],
       elbR: [0, 0, 0.12, 0.25, 0.36, 0.2, 0.88, 0.22, 1.1, 0], elbL: [0, 0, 0.36, 0.12, 0.86, 0.12, 1.1, 0],
       footL: [0, 0, 0.3, 0.05, 0.88, 0.05, 1.1, 0], footR: [0, 0, 0.3, -0.05, 0.88, -0.05, 1.1, 0],
@@ -131,20 +133,18 @@ const ACTIONS = {
       crouch: [0, 0, 0.34, 0.21, 0.54, 0.21, 0.76, 0], footL: [0, 0, 0.3, 0.06, 0.6, 0.06, 0.9, 0], footR: [0, 0, 0.3, -0.05, 0.6, -0.05, 0.9, 0],
     },
   },
-  plant: {
+  plant: { // agacha, abre a terra e aperta com as duas mãos (elas vão até a célula: maosNoAlvo em player.js)
     dur: 0.8, hit: 0.36,
     tracks: {
-      'armR.rx': [0, 0, 0.12, -0.5, 0.34, -1.15, 0.45, -0.85, 0.54, -1.15, 0.62, -0.9, 0.8, 0],
-      'armL.rx': [0, 0, 0.12, -0.5, 0.34, -1.15, 0.45, -1.15, 0.54, -0.9, 0.62, -1.15, 0.8, 0],
+      'armR.rx': [0, 0, 0.12, -0.6, 0.34, -1.3, 0.62, -1.3, 0.8, 0],
+      'armL.rx': [0, 0, 0.12, -0.6, 0.34, -1.3, 0.62, -1.3, 0.8, 0],
       'armR.rz': [0, 0, 0.3, 0.2, 0.62, 0.2, 0.8, 0],
       'armL.rz': [0, 0, 0.3, -0.2, 0.62, -0.2, 0.8, 0],
-      'body.rx': [0, 0, 0.1, -0.08, 0.34, 0.7, 0.62, 0.66, 0.8, 0],
-      'body.pz': [0, 0, 0.34, -0.05, 0.62, -0.05, 0.8, 0],
-      'head.rx': [0, 0, 0.34, -0.15, 0.62, -0.1, 0.8, 0],
-      'root.sq': [0, 0, 0.34, -0.07, 0.45, -0.03, 0.54, -0.07, 0.68, 0.04, 0.8, 0],
-      elbR: [0, 0, 0.12, 0.7, 0.34, 0.25, 0.45, 0.55, 0.54, 0.25, 0.62, 0.5, 0.8, 0], elbL: [0, 0, 0.12, 0.7, 0.34, 0.25, 0.45, 0.25, 0.54, 0.55, 0.62, 0.25, 0.8, 0],
-      crouch: [0, 0, 0.32, 0.13, 0.62, 0.13, 0.8, 0],
-      footL: [0, 0, 0.3, 0.05, 0.62, 0.05, 0.8, 0], footR: [0, 0, 0.3, -0.05, 0.62, -0.05, 0.8, 0],
+      'body.rx': [0, 0, 0.26, 1.05, 0.6, 1.02, 0.8, 0],
+      'head.rx': [0, 0, 0.28, -0.52, 0.6, -0.48, 0.8, 0],
+      'root.sq': [0, 0, 0.34, -0.03, 0.68, 0.04, 0.8, 0],
+      crouch: [0, 0, 0.26, 0.2, 0.6, 0.2, 0.8, 0],
+      footL: [0, 0, 0.1, 0.05, 0.62, 0.05, 0.8, 0], footR: [0, 0, 0.1, -0.05, 0.62, -0.05, 0.8, 0],
     },
   },
   shake: {
@@ -152,10 +152,12 @@ const ACTIONS = {
     tracks: {
       'armR.rx': [0, 0, 0.12, -1.35, 0.57, -1.45, 0.72, 0],
       'armL.rx': [0, 0, 0.12, -1.35, 0.57, -1.45, 0.72, 0],
-      'body.pz': [0, 0, 0.12, -0.06, 0.2, 0.07, 0.27, -0.05, 0.35, 0.07, 0.42, -0.05, 0.5, 0.06, 0.57, -0.03, 0.72, 0],
-      'body.rx': [0, 0, 0.12, -0.14, 0.2, 0.2, 0.27, -0.1, 0.35, 0.2, 0.42, -0.1, 0.5, 0.18, 0.57, -0.04, 0.72, 0],
+      'body.pz': [0, 0, 0.12, 0.05, 0.2, 0.07, 0.27, 0.03, 0.35, 0.07, 0.42, 0.03, 0.5, 0.07, 0.57, 0.04, 0.72, 0],
+      'body.rx': [0, 0, 0.12, 0, 0.2, 0.1, 0.27, -0.06, 0.35, 0.1, 0.42, -0.06, 0.5, 0.1, 0.57, 0, 0.72, 0],
+      'body.rz': [0, 0, 0.12, 0, 0.2, 0.09, 0.27, -0.09, 0.35, 0.09, 0.42, -0.09, 0.5, 0.07, 0.6, 0],
       // a cabeça responde um pouco depois do corpo
-      'head.rx': [0, 0, 0.16, 0.1, 0.24, -0.16, 0.31, 0.12, 0.39, -0.16, 0.46, 0.12, 0.54, -0.12, 0.72, 0],
+      'head.rx': [0, 0, 0.16, -0.05, 0.24, -0.16, 0.31, -0.02, 0.39, -0.16, 0.46, -0.02, 0.54, -0.12, 0.72, 0],
+      'head.pz': [0, 0, 0.12, -0.04, 0.57, -0.04, 0.72, 0],
       'root.sq': [0, 0, 0.12, -0.06, 0.57, -0.03, 0.64, 0.03, 0.72, 0],
       eyes: [0, 0, 0.12, -0.55, 0.57, -0.55, 0.68, 0],
       elbR: [0, 0, 0.12, 0.35, 0.2, 0, 0.27, 0.4, 0.35, 0, 0.42, 0.4, 0.5, 0, 0.6, 0.3, 0.72, 0], elbL: [0, 0, 0.12, 0.35, 0.2, 0, 0.27, 0.4, 0.35, 0, 0.42, 0.4, 0.5, 0, 0.6, 0.3, 0.72, 0],
@@ -163,18 +165,20 @@ const ACTIONS = {
       footL: [0, 0, 0.1, 0.07, 0.57, 0.07, 0.72, 0], footR: [0, 0, 0.1, -0.06, 0.57, -0.06, 0.72, 0],
     },
   },
-  pickup: {
-    dur: 0.65, hit: 0.24,
+  pickup: { // agacha, a direita pega no chão (maosNoAlvo em player.js) e guarda na altura do peito
+    dur: 0.7, hit: 0.28,
     tracks: {
-      'armR.rx': [0, 0, 0.08, 0.2, 0.24, -0.95, 0.4, -2.2, 0.52, -2.1, 0.65, 0],
-      'armR.rz': [0, 0, 0.24, 0.15, 0.4, 0, 0.65, 0],
-      'armL.rx': [0, 0, 0.24, 0.35, 0.4, -0.15, 0.65, 0],
-      'armL.rz': [0, 0, 0.24, 0.3, 0.4, 0.2, 0.65, 0],
-      'body.rx': [0, 0, 0.08, -0.06, 0.24, 0.68, 0.4, -0.08, 0.65, 0],
-      'head.rx': [0, 0, 0.24, -0.1, 0.4, -0.18, 0.52, -0.16, 0.65, 0],
-      'root.sq': [0, 0, 0.24, -0.08, 0.38, 0.08, 0.5, -0.02, 0.65, 0],
-      elbR: [0, 0, 0.24, 0.1, 0.4, 0.9, 0.52, 0.8, 0.65, 0], elbL: [0, 0, 0.24, 0.5, 0.65, 0],
-      crouch: [0, 0, 0.24, 0.13, 0.4, 0, 0.65, 0],
+      'armR.rx': [0, 0, 0.1, -0.4, 0.26, -1.3, 0.34, -1.2, 0.5, -1.35, 0.7, 0],
+      'armR.rz': [0, 0, 0.26, 0.1, 0.5, 0.35, 0.7, 0],
+      'armL.rx': [0, 0, 0.24, 0.2, 0.46, -0.1, 0.7, 0],
+      'armL.rz': [0, 0, 0.24, 0.35, 0.46, 0.2, 0.7, 0],
+      'body.rx': [0, 0, 0.24, 1.08, 0.32, 1.05, 0.52, 0, 0.7, 0],
+      'body.ry': [0, 0, 0.24, 0.2, 0.32, 0.2, 0.52, 0],
+      'head.rx': [0, 0, 0.24, -0.52, 0.32, -0.5, 0.52, 0.04, 0.7, 0],
+      'root.sq': [0, 0, 0.26, -0.04, 0.46, 0.05, 0.58, -0.02, 0.7, 0],
+      elbR: [0, 0, 0.26, 0.1, 0.36, 0.3, 0.5, 1.2, 0.7, 0], elbL: [0, 0, 0.24, 0.5, 0.7, 0],
+      crouch: [0, 0, 0.24, 0.2, 0.32, 0.2, 0.5, 0, 0.7, 0],
+      footL: [0, 0, 0.1, -0.03, 0.4, -0.03, 0.7, 0], footR: [0, 0, 0.1, 0.05, 0.4, 0.05, 0.7, 0],
     },
   },
   wave: {
@@ -289,7 +293,7 @@ const ACTIONS = {
     dur: 0.95, hit: 0.72,
     tracks: {
       'armR.rx': [0, 0, 0.3, -2.5, 0.38, -2.4, 0.48, -0.95, 0.62, -1.1, 0.95, -1],
-      'armR.rz': [0, 0, 0.3, -0.3, 0.48, 0.15, 0.95, 0.15],
+      'armR.rz': [0, 0, 0.3, -0.55, 0.4, -0.45, 0.5, 0.15, 0.95, 0.15],
       'handR.rx': [0, 0, 0.3, -1.15, 0.38, -1.2, 0.48, -0.7, 0.6, -1.4, 0.95, -1.25],
       'armL.rx': [0, 0, 0.3, -0.6, 0.48, -0.95, 0.95, -0.85],
       'armL.rz': [0, 0, 0.3, 0.5, 0.48, -0.2, 0.95, -0.35],
@@ -703,8 +707,10 @@ export function createRig(group) {
   let lastSpeed = 0, accel = 0, pitch = 0, pitchV = 0, bank = 0, glance = 0;
   let landT = 9, wasAir = false, guardW = 0;
   const holdW = { L: 0, R: 0 }; // quanto cada mão está no cabo
-  const pisou = { L: null, R: null }, ergue = { L: 0, R: 0 };
-  let passaT = 0; // s do quadro
+  // Pés plantados: parado ou agindo, o pé só muda de lugar com um passinho no ar; se o corpo anda, ele fica onde pisou.
+  const pisa = { L: { x: 0, z: 0, x0: 0, z0: 0, q: -1, alto: 0, pulo: 0 }, R: { x: 0, z: 0, x0: 0, z0: 0, q: -1, alto: 0, pulo: 0 } };
+  const era = new Vector3();
+  let eraRaiz = 0, plantado = false;
   let punhoR = 0; // mão direita fechada numa ferramenta de uma mão só
   let blinkIn = 1 + Math.random() * 3, blinkT = 9;
   let lookIn = 2, lookY = 0, lookX = 0, headY = 0, headX = 0;
@@ -712,7 +718,9 @@ export function createRig(group) {
   let spring = 0, springV = 0, lastDrive = null; // orelhas e rabo chegam atrasados
   let cur = null; // ação atual { def, name, t, hit, done, lift, onHit, onDone }
 
-  function beginFade(s = FADE) { from.set(out); fade = 0; fadeS = s; }
+  const PERNAS = ['legL.rx', 'legR.rx', 'legL.rz', 'legR.rz', 'legL.py', 'legR.py', 'kneeL', 'kneeR', 'ankL', 'ankR'].map((c) => C[c]);
+  let dePe = true; // a transição começou com os pés plantados?
+  function beginFade(s = FADE) { dePe = plantado; from.set(out); fade = 0; fadeS = s; }
 
   /** Encerra a ação. Sempre avisa onDone (uma vez), para ninguém ficar esperando. */
   function stop() {
@@ -795,18 +803,40 @@ export function createRig(group) {
     f.side = g * sx;
   }
 
+  /** Decide onde cada pé está quando não é o passo (locomotion) que manda. Troca os canais footL e footR. */
+  function planta(dt, air) {
+    const { position: g } = group, c = Math.cos(group.rotation.y), s = Math.sin(group.rotation.y), dx = g.x - era.x, dz = g.z - era.z;
+    const raiz = P[C['root.pz']], lado = dx * c - dz * s, frente = dx * s + dz * c + raiz - eraRaiz;
+    era.copy(g);
+    eraRaiz = raiz;
+    const livre = air || stepW > 0.05 || Math.abs(P[C['root.py']]) > 0.004 || Math.abs(P[C['root.rx']]) > 0.05 || (cur && cur.def.hold && cur.name !== 'fishing') || Math.hypot(lado, frente) > 0.5;
+    plantado = !livre;
+    for (const k of ['L', 'R']) {
+      const f = pisa[k], quer = P[C['foot' + k]] + (cur ? rig.vai : 0);
+      if (livre) { f.x = 0; f.z = P[C['foot' + k]]; f.q = -1; f.alto = 0; continue; }
+      f.x -= lado; f.z -= frente; f.x0 -= lado; f.z0 -= frente;
+      const longe = Math.hypot(f.x, f.z - quer);
+      if (f.q < 0 && longe > 0.012 && pisa[k === 'L' ? 'R' : 'L'].q < 0) { f.q = 0; f.x0 = f.x; f.z0 = f.z; f.pulo = clamp(longe * 0.25, 0.012, 0.045); }
+      if (f.q >= 0) {
+        f.q = Math.min(1, f.q + dt / PASSO);
+        const e = smooth(f.q);
+        f.x = lerp(f.x0, 0, e); f.z = lerp(f.z0, quer, e);
+        f.alto = f.pulo * Math.sin(Math.PI * f.q);
+        if (f.q >= 1) { f.q = -1; f.alto = 0; }
+      }
+      P[C['foot' + k]] = f.z;
+    }
+  }
+
   /** Do pé para o quadril: dobra joelho e tornozelo para a sola ficar onde o passo (ou a ação) mandou. */
   function solveLeg(s, w) {
     const f = feet[s], leg = 'leg' + s;
     P[C[leg + '.py']] -= P[C.crouch];
     const x = f.x * w + P[C['foot' + s]] - P[C[leg + '.pz']];
-    const antes = pisou[s], anda = antes === null || !passaT ? 0 : Math.abs(P[C['foot' + s]] - antes) / passaT;
-    pisou[s] = P[C['foot' + s]];
-    ergue[s] = damp(ergue[s], clamp((anda + rig.passinho) * 0.035, 0, 0.02), 30, passaT); // pé que troca de lugar sai do chão
-    const y = hip + P[C[leg + '.py']] - lerp(sole, f.y, w) - ergue[s];
+    const y = hip + P[C[leg + '.py']] - lerp(sole, f.y, w) - (plantado ? pisa[s].alto : 0);
     const D = Math.min(Math.hypot(x, y), 2 * bone), half = Math.acos(D / (2 * bone)), a = Math.atan2(x, y);
     P[C[leg + '.rx']] -= a + half;
-    P[C[leg + '.rz']] += Math.atan2(f.side * w, hip);
+    P[C[leg + '.rz']] += Math.atan2(f.side * w + (plantado ? pisa[s].x : 0), hip);
     P[C['knee' + s]] += 2 * half;
     P[C['ank' + s]] -= f.a * w + a - half;
   }
@@ -1059,7 +1089,7 @@ export function createRig(group) {
     still: false, // true: não fica olhando em volta (guarda-roupa)
     guard: 0, // 0..1: escudo erguido à frente
     hold: null, // fn(dt) => { L, R } ou null: pontos (espaço do tronco) que as duas mãos seguram (null = essa mão está solta); ver empunha.js
-    passinho: 0, // m/s: o corpo está sendo levado para perto do alvo (os pés se erguem um pouco)
+    vai: 0, // m: quanto o corpo ainda vai andar para a frente nesta ação (o pé já pisa onde ele vai parar)
     abre: 0, // rad: braço direito mais aberto (o que ele leva não encosta na perna)
     load: 0, // 0..1: quanto a mão direita está ocupada (balança menos ao andar)
     onStep: null, // fn(run): chamada em cada contato do pé
@@ -1120,7 +1150,7 @@ export function createRig(group) {
       punhoR = damp(punhoR, rig.load > 0 ? 1 : 0, 26, dt);
       if (!cur) P[C['armR.rz']] -= rig.abre;
       P[C['body.py']] -= P[C.crouch];
-      passaT = dt;
+      planta(dt, air);
       solveLeg('L', stepW);
       solveLeg('R', stepW);
 
@@ -1137,6 +1167,7 @@ export function createRig(group) {
       fade = Math.min(1, fade + dt / fadeS);
       const k = smooth(fade);
       for (let i = 0; i < SIZE; i++) out[i] = lerp(from[i], P[i], k);
+      if (plantado && dePe) for (const i of PERNAS) out[i] = P[i]; // a transição não arrasta o pé pelo chão
       apply(dt);
     },
   };
