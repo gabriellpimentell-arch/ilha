@@ -2,7 +2,15 @@
 
 Parte 2 do prompt mestre: **o que o criador confirmou e ainda não foi construído.** A história em si está em [06-historia.md](06-historia.md).
 
-> **Situação em 25/12/2026:** confirmado pelo criador ("Sim, incluir tudo"). **Ele ainda não mandou começar a construir.**
+> **Situação em 26/12/2026: construído na versão 1.0.** O criador mandou começar com um pedido mais novo, a [08](08-ilha-nova.md), que vale sobre a 06 e sobre este plano. O texto abaixo fica como o que foi combinado; as seções 5 e 6 (ondas e 21 agentes) não valem mais: ver [equipe.md](../equipe.md).
+
+| Etapa | Situação |
+| --- | --- |
+| A1. Comprimir os modelos | **Feito.** O jogo foi de cerca de 32 MB para perto de 9 MB |
+| A2. Guardar e trazer a ilha | **Feito**, no menu (nas Opções do jogo, não conferido pelo Diretor). Os "dois lugares" viraram as duas ilhas: a vila pronta e a Ilha do Recomeço. Falta testar em celular de verdade |
+| B. História | **Feita como na 08**, não como na 06. Falta o criador jogar e aprovar |
+| Plaquinha que só move | **Feita**, trancada até 5 construções depois do porto |
+| C. Tecnologia | Continua no navegador |
 
 Marcas: **[criador]** pedido ou confirmação dele. **[escolha da equipe]** detalhe que ele não disse; pode mudar sem mudar a ideia.
 

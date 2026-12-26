@@ -268,6 +268,30 @@ const ACTIONS = {
       elbL: [0, 0, 0.4, 0.12], elbR: [0, 0, 0.4, 0.12],
     },
   },
+  sleep_chao: {
+    // cama de folhas: já nasce sentado na beirada dos pés, deita com a cabeça fora do telhadinho e escorrega para baixo dele.
+    // Mesma origem de `sleep` (os pés de quem está deitado); quem põe o quadril no lugar é a trilha CAMA, em loop.
+    dur: 1.5, hit: 0.7, hold: true, fade: 0.001,
+    tracks: {
+      'body.rx': [0, 0.08, 0.3, 0.12, 0.75, 0.05, 1, 0],
+      'head.rx': [0, 0.1, 0.3, 0.14, 0.6, 0.3, 0.95, 0.12, 1.4, 0], 'head.rz': [0, 0, 1.1, 0, 1.5, 0.1],
+      'armL.rx': [0, 0.35, 0.35, 0.45, 0.8, 0.1, 1.2, 0], 'armR.rx': [0, 0.35, 0.35, 0.45, 0.8, 0.1, 1.2, 0],
+      'armL.rz': [0, 0.05, 0.6, 0.2, 1.2, 0.1], 'armR.rz': [0, -0.05, 0.6, -0.2, 1.2, -0.1],
+      'legL.rz': [0, 0.06, 1.2, 0.08], 'legR.rz': [0, -0.06, 1.2, -0.08],
+      kneeL: [0, 1.15, 0.35, 1.1, 0.75, 0.75, 0.95, 0.5, 1.3, 0], kneeR: [0, 1.15, 0.35, 1.1, 0.75, 0.6, 0.95, 0.8, 1.3, 0],
+      eyes: [0, 0, 0.9, 0, 1.3, -0.93],
+      mouth: [0, 0, 0.15, 0.3, 0.6, 0.1, 0.9, 0],
+      elbL: [0, 0.1, 1.2, 0.12], elbR: [0, 0.1, 1.2, 0.12],
+    },
+    loop(P, t) { // [quanto está deitado (rad), quadril à frente e altura (m)]
+      const a = sample([0, 0, 0.28, 0, 0.8, 1.42, 1.25, Math.PI / 2], t), z = sample([0, 0.42, 0.75, 0.42, 1.35, -HIP], t), y = sample([0, 0.12, 0.8, 0.13, 1.3, 0.14], t);
+      P[C['root.rx']] -= a;
+      P[C['root.py']] += y - HIP * Math.cos(a);
+      P[C['root.pz']] += z + HIP * Math.sin(a);
+      P[C['legL.rx']] += a - Math.PI / 2;
+      P[C['legR.rx']] += a - Math.PI / 2;
+    },
+  },
   // Rede e vara pendem da mão (-Y). O ângulo final delas é braço + mão + corpo: 0 = para baixo,
   // -1,57 = para a frente, -3,14 = para cima.
   net: {
@@ -293,7 +317,7 @@ const ACTIONS = {
     dur: 0.95, hit: 0.72,
     tracks: {
       'armR.rx': [0, 0, 0.3, -2.5, 0.38, -2.4, 0.48, -0.95, 0.62, -1.1, 0.95, -1],
-      'armR.rz': [0, 0, 0.3, -0.55, 0.4, -0.45, 0.5, 0.15, 0.95, 0.15],
+      'armR.rz': [0, 0, 0.16, -0.6, 0.3, -0.95, 0.42, -0.85, 0.5, 0.1, 0.95, 0.15],
       'handR.rx': [0, 0, 0.3, -1.15, 0.38, -1.2, 0.48, -0.7, 0.6, -1.4, 0.95, -1.25],
       'armL.rx': [0, 0, 0.3, -0.6, 0.48, -0.95, 0.95, -0.85],
       'armL.rz': [0, 0, 0.3, 0.5, 0.48, -0.2, 0.95, -0.35],
@@ -325,7 +349,7 @@ const ACTIONS = {
     dur: 0.8, hit: 0.46,
     tracks: {
       'armR.rx': [0, -1, 0.14, -1.45, 0.24, -1.1, 0.34, -1.25, 0.48, -2.15, 0.62, -2, 0.8, -1.4],
-      'armR.rz': [0, 0.15, 0.34, 0.15, 0.48, -0.15, 0.8, 0],
+      'armR.rz': [0, 0.15, 0.14, -0.1, 0.34, -0.2, 0.48, -0.75, 0.62, -0.7, 0.8, -0.1],
       'handR.rx': [0, -1.25, 0.14, -1.35, 0.24, -1.1, 0.34, -0.9, 0.48, -1.1, 0.62, -0.95, 0.8, -1.2],
       // a mão esquerda gira a manivela
       'armL.rx': [0, -0.85, 0.07, -1.15, 0.14, -0.8, 0.21, -1.15, 0.28, -0.8, 0.36, -1.1, 0.48, -1.5, 0.62, -1.3, 0.8, 0],

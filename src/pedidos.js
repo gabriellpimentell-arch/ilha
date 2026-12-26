@@ -65,30 +65,36 @@ export function pastoDe(world, celeiro = world.buildingOf('celeiro')?.obj) {
   return { celulas, fechado: fechado && celulas.length > 0, porteira };
 }
 
-/** Quantos blocos faltam calçar no melhor trajeto a pé do porto à prefeitura; Infinity se não há passagem. */
-function falhas(world) {
+/** Os blocos [cx,cz] que faltam calçar no melhor trajeto a pé do porto à prefeitura, na ordem; null se não há passagem. */
+export function falhasDoCaminho(world) {
   const de = world.buildingOf('porto')?.obj, para = world.buildingOf('townhall')?.obj;
-  if (!de || !para) return Infinity;
+  if (!de || !para) return null;
   // A frente das portas não se calça (world.canEdit): passa como se fosse calçada.
   const portas = new Set(world.buildings.flatMap((b) => stripOf(b.obj)).map(([x, z]) => idx(x, z)));
   const fim = new Set(stripOf(para).map(([x, z]) => idx(x, z)));
-  const custo = (x, z) => (portas.has(idx(x, z)) || !(isGrass(world.kind(x, z)) || MATO.has(KINDS[world.kind(x, z)].id)) ? 0 : 1);
-  const dist = new Int32Array(N * N).fill(-1);
-  let agora = stripOf(de).filter(([x, z]) => !world.blocked(x, z)), depois = [];
+  // Flor no meio do caminho é enfeite, não falha (não dá para calçar embaixo dela).
+  const custo = (x, z) => (portas.has(idx(x, z)) || world.objectAt(x, z)?.type.startsWith('flower_') || !(isGrass(world.kind(x, z)) || MATO.has(KINDS[world.kind(x, z)].id)) ? 0 : 1);
+  const dist = new Int32Array(N * N).fill(-1), veio = new Int32Array(N * N).fill(-1);
+  let agora = stripOf(de).filter(([x, z]) => !world.blocked(x, z)).map(([x, z]) => [x, z, -1]), depois = [];
   for (let n = 0; agora.length; n++, agora = depois, depois = []) {
     for (let i = 0; i < agora.length; i++) {
-      const [x, z] = agora[i], k = idx(x, z);
+      const [x, z, antes] = agora[i], k = idx(x, z);
       if (dist[k] !== -1) continue;
       dist[k] = n;
-      if (fim.has(k)) return n;
+      veio[k] = antes;
+      if (fim.has(k)) {
+        const faltam = [];
+        for (let c = k; c >= 0; c = veio[c]) if (custo(c % N, Math.floor(c / N))) faltam.unshift([c % N, Math.floor(c / N)]);
+        return faltam;
+      }
       for (const [dx, dz] of LADOS) {
         const a = x + dx, b = z + dz;
         if (!inMap(a, b) || dist[idx(a, b)] !== -1 || !world.canStep(x, z, a, b)) continue;
-        (custo(a, b) ? depois : agora).push([a, b]);
+        (custo(a, b) ? depois : agora).push([a, b, k]);
       }
     }
   }
-  return Infinity;
+  return null;
 }
 
 /** nome → ({ world }, meta) → { valor, aviso? (chave de AVISOS), falta? } */
@@ -122,7 +128,7 @@ const OLHA = {
     return { valor, aviso: !valor && aqui.length ? 'canal_sem_mar' : null };
   },
   caminho({ world }) {
-    const falta = falhas(world);
+    const falta = falhasDoCaminho(world)?.length ?? Infinity;
     return { valor: falta === 0 ? 1 : 0, aviso: falta ? 'caminho_falha' : null, falta };
   },
   cercado({ world }, { alvo }) {

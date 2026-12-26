@@ -62,7 +62,7 @@ function le(trilha, t, out) {
   return out;
 }
 const DOWN = new Vector3(0, -1, 0), SIDE = new Vector3(1, 0, 0);
-const CARRY = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.5, 0.85, 0.12).normalize());
+const CARRY = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.72, 0.64, 0.28).normalize());
 const GRIP = new Quaternion(); // em uso: segue o braço
 // Espada: em descanso, ponta para cima, para a frente e um pouco para fora. Escudo: de lado no braço, ou de frente ao defender.
 const SWORD_REST = new Quaternion().setFromUnitVectors(DOWN, new Vector3(-0.35, 0.8, 0.5).normalize());
@@ -444,8 +444,8 @@ export function createPlayer(ctx) {
       return;
     }
     // ao andar, compensa quase todo o balanço do braço: a ponta não bate no chão nem na cabeça
-    if (!using) usaVara = 0;
-    else if ((usaVara += dt) < 0.3) {
+    if (!using) { usaVara = 0; if (tool.holder.visible) rig.abre = 0.22; // o cabo não encosta na coxa
+    } else if ((usaVara += dt) < 0.3) {
       const k = usaVara / 0.3;
       rig.group.updateWorldMatrix(true, false);
       rig.parts.handR.updateWorldMatrix(true, false);

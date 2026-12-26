@@ -640,9 +640,9 @@ def rede():
 
 
 def vara():
-    """Vara com cabo de cortica, molinete (lado +Y, embaixo quando aponta para a frente) e no' vazio `tip` na ponta."""
+    """Vara com cabo de madeira escura (claro, parecia o braco do personagem), molinete (lado +Y, embaixo quando aponta para a frente) e no' vazio `tip` na ponta."""
     raiz = group('rod')
-    ps = [cone('#d9a878', .026, .023, .20, (0, 0, .03), seg=6, top='#f0cda0'),
+    ps = [cone('#6b4030', .026, .023, .20, (0, 0, .03), seg=6, top='#8a5a40'),
           cone(CORAL, .029, .029, .030, (0, 0, .138), seg=6),
           cone(CORAL, .024, .024, .022, (0, 0, -.080), seg=6),
           box(METAL, (.020, .050, .020), (0, .035, -.115)),

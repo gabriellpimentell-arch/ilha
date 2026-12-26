@@ -1529,9 +1529,15 @@ export function createUI(ctx) {
     }
     // No teclado, a dica do Espaço só aparece quando a ferramenta faria algo ali.
     const uso = !nova || armed() ? '' : !state.hold && ['axe', 'pick', 'can', 'hoe'].includes(state.tool) ? ctx.interact.acaoFerramenta : label;
-    if (changed('uso', uso)) {
-      $('dicaUso').hidden = !uso;
-      $('dicaUsoTexto').textContent = uso;
+    const motivo = uso ? ctx.interact.motivoUso : ''; // o terreno não cabe ali: diz por quê, no lugar da tecla
+    // Se E já faz a mesma coisa (limpar, pegar, colher), basta uma dica e um botão.
+    const igual = nova && !!uso && !!promptText && !['rod', 'net'].includes(state.tool) && uso.split(' ')[0] === promptText.split(' ')[0];
+    if (changed('uso', `${uso}|${motivo}|${igual}|${label}`)) {
+      $('btUsar').hidden = !label || igual;
+      $('dicaUso').hidden = !uso || igual;
+      $('dicaUso').querySelector('kbd').hidden = !!motivo;
+      $('dicaUso').classList.toggle('motivo', !!motivo); // no toque, só o motivo aparece
+      $('dicaUsoTexto').textContent = motivo || uso;
       duasDicas();
     }
   }

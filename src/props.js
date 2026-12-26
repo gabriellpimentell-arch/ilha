@@ -9,6 +9,7 @@ import { desenhoCerca, ehCerca, vizinhasCerca } from './cercas.js';
 import { flatLeaves } from './grass.js';
 import { materialVortice } from './deserto.js';
 import { BUILDINGS, cellsOf, doorOf, footprint, frontOf, isBuilding, yawOf } from './data/buildings.js';
+import { createInaugura } from './inaugura.js';
 import { CORTE } from './data/receitas.js';
 import { RUINA, criaEfeitos, faceDaPlaca, faseDe, junta, malhaDaObra, simples } from './canteiro.js';
 
@@ -929,6 +930,7 @@ export function createProps(ctx) {
 
   // ---------- história: golpes, árvore que tomba, obra pronta, píer e o que muda com o dia ----------
   const efeitos = ctx.historia.ativa ? criaEfeitos(ctx, group) : null;
+  const inaugura = efeitos ? createInaugura(ctx) : null; // a câmera mostra a obra pronta
   const puff = (...a) => ctx.terrain?.puff?.(...a);
   /** Caiu no último golpe: a que estava em pé tomba, e o toco já está no lugar. */
   function derruba(r) {
@@ -1043,7 +1045,7 @@ export function createProps(ctx) {
     events.on('colheita', ({ obj }) => puff(cellX(obj.cx), world.topY(obj.cx, obj.cz) + 0.3, cellZ(obj.cz), '#7cc65a', 5, { spread: 0.15, up: 1.6 }));
     events.on('obra', ({ obj, fase: f }) => {
       const r = recs.get(obj.id), { cx, cz } = doorOf(obj), [fx, fz] = frontOf(obj), x = cellX(cx), z = cellZ(cz), y = world.topY(cx, cz);
-      if (f === 'pronta') { pier(); efeitos.festa(still, { x: x - fx * 0.35, y, z: z - fz * 0.35, fx, fz, topo: r?.box?.top ?? 3 }); }
+      if (f === 'pronta') { pier(); efeitos.festa(still, { x: x - fx * 0.35, y, z: z - fz * 0.35, fx, fz, topo: r?.box?.top ?? 3 }); inaugura.mostra(obj, r?.box?.top ?? 3); }
       else if (f === 'material') puff(x - fx * 0.9, y + 0.3, z - fz * 0.9, '#d9c39a', 6, { spread: 0.5, up: 0.9 });
     });
     for (const n of ['terrain', 'object:remove', 'object:move', 'object:change']) events.on(n, ({ obj }) => { if (!obj || obj.type === 'porto') pier(); });
@@ -1113,7 +1115,7 @@ export function createProps(ctx) {
       uTime.value += dt;
       terraNaPa();
       voa(dt);
-      if (efeitos) { efeitos.update(dt); brilha(dt); }
+      if (efeitos) { efeitos.update(dt); inaugura.update(dt); brilha(dt); }
       const free = ctx.cam?.solta ?? null, high = ctx.cam?.emEdicao > 0; // menu e edição: a câmera não está no jogador
       const p = ctx.mode === 'dentro' ? null : free ?? ctx.player?.pos; // dentro de casa a posição é a da sala
       const c = ctx.camera;
@@ -1133,8 +1135,10 @@ export function createProps(ctx) {
         if (longe !== frutaLeve) { frutaLeve = longe; fruitDirty = true; }
         const e = c.matrixWorldInverse.elements; // a coluna do Y do mundo dá a inclinação
         uTilt.value.set(e[5], e[6]);
-        seen.set(p.x, p.y + 0.6, p.z).applyMatrix4(c.matrixWorldInverse);
-        const talk = ctx.player?.locked, open = !free && ctx.player && hidden(p, c.position, talk ? 1 : 0.2);
+        // numa cena, o que tem de aparecer é a fachada, não o jogador atrás dela
+        const fachada = inaugura?.ponto, ve = fachada ?? p, emCena = ctx.cam?.emCena && !ctx.abertura?.deve;
+        seen.set(ve.x, ve.y + 0.6, ve.z).applyMatrix4(c.matrixWorldInverse);
+        const talk = ctx.player?.locked, open = !free && ctx.player && (fachada || !emCena) && hidden(ve, c.position, talk ? 1 : 0.2);
         hole = open ? damp(hole, talk ? 2.1 : 1.35, 9, dt) : damp(hole, 0, 7, dt);
         uSeen.value.set(seen.x, seen.y, seen.z, hole < 0.05 ? 0 : hole);
       }

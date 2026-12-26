@@ -21,6 +21,7 @@ const ACOES = {
   picareta: { tool: 'pick', obj: { type: 'rock' }, alvo: 'obj' },
   lascas: { tool: 'pick', obj: { type: 'rock', corte: 1 }, alvo: 'obj' },
   regar: { tool: 'can', obj: { type: 'horta', planta: 'cenoura', noites: 1, watered: false, day: 0 }, arada: true, alvo: 'obj' },
+  regar_vila: { tool: 'can', obj: { type: 'flower_red', stage: 0, watered: false }, alvo: 'obj', vila: true },
   encher: { tool: 'can', agua: true, alvo: 'chao' },
   pa_cavar: { tool: 'shovel', pa: 'lower', alvo: 'chao' },
   pa_morro: { tool: 'shovel', pa: 'raise', alvo: 'chao' },
@@ -35,9 +36,9 @@ const ACOES = {
   mostrar_peixe: { tool: 'rod', agua: true, direto: 'show' },
   ganhar: { tool: 'axe', direto: 'mostra' },
   martelar: { tool: 'hand', direto: 'martelar', alvo: 'chao' },
-  sentar: { tool: 'hand', obj: { type: 'bench' }, agir: true, quadros: 18 },
+  sentar: { tool: 'hand', obj: { type: 'bench', rot: 2 }, agir: true, quadros: 18 },
   porta: { tool: 'hand', porta: true, quadros: 2 },
-  dormir: { tool: 'hand', obj: { type: 'cama_folhas' }, agir: true, quadros: 27 },
+  dormir: { tool: 'hand', obj: { type: 'cama_folhas' }, agir: true, quadros: 45 },
   ...Object.fromEntries(TOOLS.flatMap((t) => [
     [`andar_${t}`, { tool: t, anda: 1, quadros: 18 }], [`correr_${t}`, { tool: t, anda: 2, quadros: 18 }]])),
 };
@@ -86,7 +87,7 @@ function naPagina() {
     c.state.minutes = 11 * 60;
     player.locked = false;
     if (a.porta) return naPorta();
-    const at = a.agua ? margem() : lugar(2, a.anda ? 8 : 3);
+    const at = a.agua ? margem() : lugar(2, a.anda ? 8 : 3) ?? lugar(1, 1);
     if (!at) throw new Error('sem lugar para gravar');
     const [x, z] = at;
     Q.at = at;
@@ -292,7 +293,14 @@ function naPagina() {
   Q.fim = () => ({ quadros, hit: Q.hit ?? null, folhas: folhas.map(([t]) => t.toDataURL('image/jpeg', 0.85)), maos: maos.map(([t]) => t.toDataURL('image/jpeg', 0.85)), impacto: maior?.[0].toDataURL('image/jpeg', 0.88) ?? null });
   // o quadro do impacto é o da chamada de onHit
   const play = rig.play;
-  Q.escuta = () => { let bateu = false; Q.hit = undefined; Q.bateu = () => bateu; rig.play = (nome, o = {}) => play(nome, { ...o, onHit: () => { bateu = true; o.onHit?.(); } }); };
+  // as esperas do jogo (cama, tela que escurece) contam no tempo gravado, não no relógio
+  const espera = [], relogio = window.setTimeout.bind(window);
+  Q.anda = async (dt) => {
+    for (const e of [...espera]) if ((e.falta -= dt) <= 0) { espera.splice(espera.indexOf(e), 1); e.fn(); }
+    await window.__passo(dt);
+    await new Promise((ok) => relogio(ok));
+  };
+  Q.escuta = () => { let bateu = false; window.setTimeout = (fn, ms = 0) => (ms > 50 ? (espera.push({ fn, falta: ms / 1000 }), 0) : relogio(fn, ms)); Q.hit = undefined; Q.bateu = () => bateu; rig.play = (nome, o = {}) => play(nome, { ...o, onHit: () => { bateu = true; o.onHit?.(); } }); };
 }
 
 const curto = (r) => [r.maoE !== undefined && `mãos E ${r.maoE} D ${r.maoD}`, r.corpo && `corpo ${JSON.stringify(r.corpo)}`, r.maoNaCabeca && `mão na cabeça ${r.maoNaCabeca}`,
@@ -306,7 +314,7 @@ async function grava(browser, acao, pasta) {
   const page = await (await browser.newContext({ viewport: { width: 520, height: 520 } })).newPage();
   page.on('pageerror', (e) => console.error(`${nome}: ${e.message}`));
   await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
-  await page.goto(`${pathToFileURL(ARQUIVO)}?teste&ilha=${a.porta ? 'vila' : 'historia'}`, { timeout: 90000 });
+  await page.goto(`${pathToFileURL(ARQUIVO)}?teste&ilha=${a.porta || a.vila ? 'vila' : 'historia'}`, { timeout: 90000 });
   await page.waitForFunction(() => window.__jogo?.ui && document.getElementById('carregando').hidden, null, { timeout: 90000, polling: 200 });
   await page.evaluate(naPagina);
   const inicio = await page.evaluate(([x, d, l]) => Q.monta(x, d, l), [a, dist, look]);
@@ -324,7 +332,7 @@ async function grava(browser, acao, pasta) {
   const total = a.quadros ?? 45;
   let depois = 0;
   for (let i = 1; i < total; i++) {
-    await page.evaluate(async ([S, C, G, n]) => { await window.__passo(1 / 30); await Q.quadro(S, C, G, n); }, [LADO, COLUNAS, GRANDE, ANGULOS]);
+    await page.evaluate(async ([S, C, G, n]) => { await Q.anda(1 / 30); await Q.quadro(S, C, G, n); }, [LADO, COLUNAS, GRANDE, ANGULOS]);
     if (!a.quadros && !(await page.evaluate(() => window.__jogo.player.rig.playing)) && ++depois > 4) break; // 5 quadros da volta ao repouso
   }
   const r = await page.evaluate(() => Q.fim()), foto = (n, d) => fs.writeFileSync(path.join(pasta, n), Buffer.from(d.split(',')[1], 'base64'));

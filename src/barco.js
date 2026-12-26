@@ -16,6 +16,7 @@ const PROA = 1.25;                   // m do centro à ponta, com uma folga
 const ASSENTO = { y: 0.06, z: -0.2 };
 const ACENA = 1.45, ESPERA = 1.9;    // s acenando a bordo; s até o barco sair depois que ela pula
 const MALA = 40;                     // s que a malinha ainda fica com ela depois de chegar
+const BOTE = 0.62;                   // tamanho do barco a remo em relação ao barquinho: 1,4 m, com água dos lados num canal de 1 bloco
 const CANAL = 5;                     // blocos do porto em que o barco a remo pode ficar parado
 const VIZ = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
@@ -321,16 +322,17 @@ export function createBarco(ctx) {
       const serve = (x, z) => inMap(x, z) && mar[idx(x, z)] === 1 && !fica.has(idx(x, z)) && !usa.has(idx(x, z));
       for (let z = z0 - CANAL; z < z0 + d + CANAL; z++) for (let x = x0 - CANAL; x < x0 + w + CANAL; x++) {
         if (!serve(x, z) || !world.eraTerra(x, z)) continue;
-        for (const [a, b] of VIZ.slice(0, 4)) { // ocupa dois blocos em linha
-          if (!serve(x + a, z + b)) continue;
+        for (const [a, b] of [VIZ[0], VIZ[2]]) { // no meio de três blocos de água em linha: sobra água na proa e na popa
+          if (!serve(x + a, z + b) || !serve(x - a, z - b)) continue;
           const margens = VIZ.slice(0, 4).filter(([i, j]) => inMap(x + i, z + j) && !mar[idx(x + i, z + j)]).length;
           const n = margens * 3 - Math.hypot(x - cais.vaga[0], z - cais.vaga[1]) * 0.2;
-          if (n > nota) { nota = n; melhor = { x: cellX(x) + a / 2, z: cellZ(z) + b / 2, rot: Math.atan2(a, b) }; }
+          if (n > nota) { nota = n; melhor = { x: cellX(x), z: cellZ(z), rot: Math.atan2(a, b) }; }
         }
       }
     }
     if (melhor && !bote) {
       bote = assets.make('barquinho');
+      bote.scale.setScalar(BOTE);
       if (bote.userData.parts?.vela) bote.userData.parts.vela.visible = false; // vela recolhida
       group.add(bote);
     }

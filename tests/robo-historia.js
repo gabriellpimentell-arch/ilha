@@ -334,6 +334,16 @@ async function meta(m, i) {
 // ---------- o jogo ----------
 const M = op.MISSOES, aberta = (m) => historia.aberta(m.id), alvo = (t) => t.alvo ?? t.n ?? t.leva?.n ?? 1;
 const cumprida = (m, i) => (h.metas[m.id]?.[i] ?? 0) >= alvo(m.metas[i]);
+// recomeco.cjs joga pela tela e só pede ao robô um pedaço: fincar um terreno ou cumprir as brincadeiras de uma missão aberta.
+if (op.finca) return { ok: await finca(op.finca), falhas };
+if (op.brinca) {
+  const m = M.find((v) => v.id === op.brinca);
+  for (let v = 0; v < 6 && !m.metas.every((t, i) => t.constroi || t.leva || cumprida(m, i)); v++) {
+    for (let i = 0; i < m.metas.length; i++) if (!m.metas[i].constroi && !m.metas[i].leva && !cumprida(m, i)) await meta(m, i);
+    await gasta(2.2);
+  }
+  return { ok: m.metas.every((t, i) => t.constroi || t.leva || cumprida(m, i)), falhas, metas: h.metas[m.id] };
+}
 let parado = 0, ultima = '';
 await gasta(0.5);
 for (let volta = 0; volta < 3000 && !M.every((m) => historia.feita(m.id)) && state.day <= DIAS && falhas.length < 5; volta++) {

@@ -8,7 +8,7 @@ description: Movimento e Animação. Use para andar, correr, ações e ferrament
 - **Papel:** faz o personagem se mexer de um jeito natural e gostoso de controlar.
 - **Missão:** cada ação clara, macia e no lugar certo.
 - **Decide:** poses, tempos, controles e câmera.
-- **Cuida de:** `src/anim.js`, `src/player.js`, `src/camera.js`, `src/empunha.js`, `src/barco.js`, `src/abertura.js`.
+- **Cuida de:** `src/anim.js`, `src/player.js`, `src/camera.js`, `src/empunha.js`, `src/barco.js`, `src/abertura.js`, `src/inaugura.js`.
 
 **Trabalha em dupla com Frames:** recebe o laudo, conserta do mais grave ao mais leve e devolve para nova gravação.
 

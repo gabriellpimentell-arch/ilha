@@ -192,3 +192,23 @@ Feita por um time de 30 chefes, trocado depois da versão pelos 17 agentes de `d
 
 ## Equipe com 21 agentes (2026-12-25)
 **Pedido do criador:** uma equipe de construção para todas as áreas. O projeto já tinha 17 agentes; ele escolheu completar em vez de recomeçar. Entraram Testes, Telas e Menus, Som e Música, Aplicativo de PC e Publicação, com partes que eram todas do Técnico, agora Engenheiro-chefe. No jogo, nada mudou.
+
+## Versão 1.0: a Ilha do Recomeço e o seu personagem (2026-12-26)
+**Pedido do criador:** dois saves (a vila como está e uma ilha nova com história e construção) e o máximo de liberdade para criar o personagem, até um cachorrinho. Falas inteiras em `docs/falas/`; ideia e números em `docs/prompt/08-ilha-nova.md`; nomes em `docs/contrato-1.0.md`.
+
+- **Duas ilhas no menu**, cada uma com o seu save, e guardar ou trazer a ilha em arquivo. A vila não devia mudar em nada: quem confere é o agente Testes.
+- **História:** acordar na praia, prefeito no banquinho da prefeitura em ruínas, machadinho, bancada com 25 receitas, prefeitura, terreno com "Construa sua casa", chafariz, praça ao gosto da pessoa, porto com canalzinho e 11 moradores que chegam de barquinho com pedidos: 20 missões.
+- **Horta:** arar, semear, encher o regador, regar, dormir, colher; 8 plantas; a beterraba vira tinta.
+- **Personagem livre:** 15 espécies, corpo, rosto, cabelo, roupa, chapéu, óculos, costas, pescoço, cor livre e 6 visuais guardados.
+- **Leveza:** modelos comprimidos; o jogo foi de cerca de 32 MB para perto de 9 MB.
+- **Equipe:** 12 agentes no lugar dos anteriores, com Frames e Visual.
+- **Revisão do Diretor: 8,3.** Do acordar à floricultura pelas teclas, com material dado pela mochila depois da primeira vez, sem erro. Abaixo de 8: festa da obra, prévia do terreno e bote no canal.
+
+**Aprendido:**
+| Erro | Regra |
+| --- | --- |
+| A obra fica pronta e a tela mostra o telhado furado, porque a pessoa estava atrás | Prêmio se mostra de frente: a câmera vai até a fachada, seja onde for que a pessoa esteja. |
+| Prévia vermelha com o botão "Fincar as estacas" aceso | Recusa se explica antes de apertar, não depois. |
+| O robô parou no caminho do Zeca por uma flor no meio do piso | Teste automático tem de tirar do caminho tudo o que a pessoa consegue tirar. |
+
+**Pendente:** as três correções acima; celular e computador de verdade; ouvir os sons; medir o tempo real até o porto (meta: 38 minutos); o criador jogar; `docs/JOGO.md` ainda descreve a 0.6.

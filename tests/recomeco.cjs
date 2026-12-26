@@ -1,13 +1,14 @@
 // Joga a Ilha do Recomeço no navegador, com teclas e botões de verdade: node tests/recomeco.cjs [pasta-fotos] [até a etapa] [inteira]
 // Rode antes: node tools/build.mjs. JOGO=outro.html testa outra versão. Um erro não para o roteiro: ele é anotado e o passo é forçado, para ver o resto.
 // "inteira": sem atalho nenhum. Corta, quebra, cata, faz, planta e entrega tudo pelas teclas (use com a etapa `casa`).
+// "toque:390x844": celular desse tamanho, só com o direcional e os botões da tela (use com a etapa `prefeitura`).
 // O que se repete (derrubar 20 árvores) é dado pela mochila depois de feito uma vez à mão.
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { chromium } = require('playwright');
 const ARQUIVO = process.env.JOGO || path.join(__dirname, '../dist/index.html');
-const [PASTA, ATE, MODO] = process.argv.slice(2), INTEIRA = MODO === 'inteira';
+const [PASTA, ATE, MODO] = process.argv.slice(2), INTEIRA = MODO === 'inteira', TOQUE = /^toque:(\d+)x(\d+)$/.exec(MODO ?? '')?.slice(1).map(Number);
 const erros = [];
 const erra = (msg) => { erros.push(msg); console.log(`ERRO ${msg}`); };
 
@@ -16,7 +17,22 @@ function naPagina() {
   const tecla = (tipo, code) => window.dispatchEvent(new KeyboardEvent(tipo, { code, key: code, bubbles: true }));
   const T = (window.T = {
     X, cel, desceu: new Set(),
+    /** Dedo de verdade não segura com os quadros parados: manda o evento de toque no meio do botão, conferindo que nada o tapa. */
+    dedo(e, tipo, dx = 0, dy = 0) {
+      const r = e.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height * (e.id === 'direcional' ? 0.6 : 0.5), em = document.elementFromPoint(x, y);
+      if (tipo === 'pointerdown' && em && !e.contains(em)) console.error(`#${e.id} tapado por ${em.id || em.className}`);
+      e.dispatchEvent(new PointerEvent(tipo, { pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, clientX: x + dx, clientY: y + dy, bubbles: true }));
+    },
+    pau: false,
     segura(quer) {
+      if (window.TOQUE) {
+        const z = document.getElementById('direcional'), x = quer.has('KeyD') - quer.has('KeyA'), y = quer.has('KeyS') - quer.has('KeyW');
+        if (!x && !y) { if (T.pau) T.dedo(z, 'pointerup'); T.pau = false; return; }
+        if (!T.pau) T.dedo(z, 'pointerdown');
+        T.pau = true;
+        T.dedo(z, 'pointermove', x * 60, y * 60);
+        return;
+      }
       for (const k of T.desceu) if (!quer.has(k)) { tecla('keyup', k); T.desceu.delete(k); }
       for (const k of quer) if (!T.desceu.has(k)) { tecla('keydown', k); T.desceu.add(k); }
     },
@@ -86,12 +102,27 @@ function naPagina() {
 (async () => {
   if (PASTA) fs.mkdirSync(PASTA, { recursive: true });
   const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await (await browser.newContext({ viewport: { width: 1024, height: 640 } })).newPage();
+  const page = await (await browser.newContext(TOQUE ? { viewport: { width: TOQUE[0], height: TOQUE[1] }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } : { viewport: { width: 1024, height: 640 } })).newPage();
   page.setDefaultTimeout(15000);
   page.on('pageerror', (e) => erra(`exceção: ${e.stack?.split('\n').slice(0, 3).join(' | ')}`));
   page.on('console', (m) => { const t = m.text(); if (['error', 'warning'].includes(m.type()) && !/GPU stall|swiftshader|software|GL Driver/i.test(t)) erra(`console: ${t.slice(0, 260)}`); });
-  await page.addInitScript(() => { window.requestAnimationFrame = () => 0; });
-  const js = (f, a) => page.evaluate(f, a), passo = (s) => js((v) => __passo(v), s), tecla = async (k, s = 0.2) => { await page.keyboard.press(k); await passo(s); };
+  await page.addInitScript((t) => {
+    window.requestAnimationFrame = () => 0;
+    window.TOQUE = t;
+    if (t) Element.prototype.setPointerCapture = () => {}; // o dedo de mentira não se prende
+  }, !!TOQUE);
+  const toca = (alvo) => (TOQUE ? alvo.tap() : alvo.click());
+  const ve = (id) => page.evaluate((i) => { const e = document.getElementById(i); return !!e && !e.closest('[hidden]') && e.getBoundingClientRect().width > 0 && getComputedStyle(e).display !== 'none'; }, id);
+  const dedo = (tipo) => page.evaluate((t) => T.dedo(document.getElementById('btUsar'), t), tipo);
+  /** O teclado; no celular, o botão da tela que faz o mesmo. */
+  const kb = !TOQUE ? page.keyboard : {
+    async down(k) { if (k !== 'Space') return; if (await ve('btUsar')) await dedo('pointerdown'); else erra('no toque, Usar não está na tela'); },
+    async up(k) { if (k === 'Space' && await ve('btUsar')) await dedo('pointerup'); },
+    async press(k) {
+      if (k === 'KeyE') { if (await ve('conversa')) await page.locator('#fala').tap(); else if (await ve('btAgir')) await page.locator('#btAgir').tap(); else erra('no toque, Agir não está na tela'); } else if (k === 'Space') { await kb.down(k); await kb.up(k); } else if (k === 'KeyI') { await page.locator('#relogio').tap(); await page.evaluate(() => __passo(0.1)); await page.locator('#abaMochila').tap(); } else if (k === 'Escape') { if (await ve('fechar')) await page.locator('#fechar').tap(); } else if (/^Digit/.test(k)) { await page.locator('#btFerramentas').tap(); await page.evaluate(() => __passo(0.1)); await page.locator(`[data-tool=${['hand', 'shovel', 'can', 'net', 'rod', 'hoe', 'axe', 'pick'][k.at(-1) - 1]}]`).first().tap(); } else erra(`toque: ${k}?`);
+    },
+  };
+  const js = (f, a) => page.evaluate(f, a), passo = (s) => js((v) => __passo(v), s), tecla = async (k, s = 0.2) => { await kb.press(k); await passo(s); };
   let n = 0;
   const foto = async (nome) => { if (!PASTA) return; await js(async () => { window.VE = true; await __passo(0.034); window.VE = false; }); await page.waitForTimeout(300); await page.screenshot({ path: path.join(PASTA, `${String(++n).padStart(2, '0')}-${nome}.png`) }); };
   const abre = async (url) => {
@@ -125,8 +156,8 @@ function naPagina() {
       if (c.ops.length) {
         const k = Math.max(0, c.ops.findIndex((t) => quer.some((q) => t.includes(q))));
         dito.push(`[${c.ops.join(' | ')}] > ${c.ops[k]}`);
-        await page.locator('#escolhas button').nth(k).click();
-      } else await page.keyboard.press('KeyE');
+        await toca(page.locator('#escolhas button').nth(k));
+      } else await kb.press('KeyE');
     }
     erra('a conversa não termina');
     return dito;
@@ -136,9 +167,9 @@ function naPagina() {
   const perto = (src) => js((s) => { const o = T.perto(new Function('o', `return ${s}`)); return o && JSON.parse(JSON.stringify(o)); }, src);
   /** Segura Usar até a condição valer; devolve s de jogo ou -1. */
   const usa = async (cond, max = 6) => {
-    await page.keyboard.down('Space');
+    await kb.down('Space');
     const t = await js(async ([c, m]) => { const f = new Function(`return ${c}`); for (let s = 0; s <= m; s += 0.1) { if (f()) return s; await __passo(0.1); } return -1; }, [cond, max]);
-    await page.keyboard.up('Space');
+    await kb.up('Space');
     await passo(0.6);
     return t;
   };
@@ -161,7 +192,7 @@ function naPagina() {
     const h = await hud();
     if (!/Conversar/.test(h.dica)) erra(`dentro da prefeitura, sem "Conversar": ${JSON.stringify(h)}`);
     await foto('sala-da-prefeitura');
-    await page.keyboard.press('KeyE');
+    await kb.press('KeyE');
     await passo(0.6);
     await foto('conversa');
     return conversa(...quer);
@@ -197,7 +228,7 @@ function naPagina() {
     await da(await material(tipo, dono));
     if (!await obraDe(tipo, dono)) return;
     await foto(`obra-${tipo}`);
-    await page.click('[data-obra=entregar]');
+    await toca(page.locator('[data-obra=entregar]'));
     await passo(0.6);
     await foto(`pronta-${tipo}`);
     if (await js(([t, d]) => !!__jogo.world.buildingOf(t, d).obj.obra, [tipo, dono])) erra(`${tipo}: entregou tudo e não ficou pronta`);
@@ -248,8 +279,8 @@ function naPagina() {
     if (await janela() !== 'Fazer') return;
     const b = page.locator(`[data-receita=${id}]`);
     if (!await b.count()) { erra(`a receita ${id} não aparece em Fazer`); return; }
-    await b.click(); await passo(0.1);
-    await (uma ? page.locator('[data-fazer]').first() : page.locator('[data-fazer]').last()).click(); await passo(0.3);
+    await toca(b); await passo(0.1);
+    await toca(uma ? page.locator('[data-fazer]').first() : page.locator('[data-fazer]').last()); await passo(0.3);
   };
   const bancada = async () => { const b = await perto("o.type === 'bancada'"); if (!b) { erra('cadê a bancada?'); return false; } await junto(b); const h = await hud(); if (!/bancada/i.test(h.dica)) erra(`ao lado da bancada, Agir diz "${h.dica}"`); await tecla('KeyE', 0.4); return await janela() === 'Fazer' || (erra('Fazer não abriu'), false); };
 
@@ -310,7 +341,8 @@ function naPagina() {
     },
     async prefeito() {
       const p = await perto("o.type === 'palm'");
-      if (p && await junto(p)) { await tecla('Space', 0.5); console.log('sem machado:', await avisos(), JSON.stringify(await hud())); }
+      if (p && await junto(p)) { if (!TOQUE) await tecla('Space', 0.5); // no toque não há botão sem ferramenta
+        console.log('sem machado:', await avisos(), JSON.stringify(await hud())); }
       const d = await js(() => __jogo.world.building('townhall').door);
       await anda(d.cx, d.cz + 3);
       await foto('prefeitura-em-ruinas');
@@ -326,7 +358,7 @@ function naPagina() {
       const a = await perto("['tree','pine'].includes(o.type) && o.corte === undefined");
       await junto(a);
       console.log('hud', JSON.stringify(await hud()));
-      await page.keyboard.down('Space'); await passo(0.35); await foto('machadada'); await page.keyboard.up('Space');
+      await kb.down('Space'); await passo(0.35); await foto('machadada'); await kb.up('Space');
       const t = await usa(`__jogo.world.find(${a.id})?.corte !== undefined`, 8);
       if (t < 0) erra('a árvore não caiu em 8 s de Usar segurado');
       if (await inv('tronco') !== antes + 4) erra(`a árvore deu ${await inv('tronco') - antes} troncos, não 4`);
@@ -335,9 +367,9 @@ function naPagina() {
     },
     async bancada() {
       await tecla('KeyI', 0.4); await page.waitForTimeout(400); await foto('mochila');
-      if (!await page.locator('#corpo button:visible').filter({ hasText: /bancada/i }).count()) { erra('com 4 troncos, a mochila abre sem mostrar "Montar bancada" (só depois de tocar num tronco)'); await page.click('#corpo [data-item=tronco]'); await passo(0.2); }
+      if (!await page.locator('#corpo button:visible').filter({ hasText: /bancada/i }).count()) { erra('com 4 troncos, a mochila abre sem mostrar "Montar bancada" (só depois de tocar num tronco)'); await toca(page.locator('#corpo [data-item=tronco]')); await passo(0.2); }
       const b = page.locator('#corpo button:visible').filter({ hasText: /bancada/i });
-      if (!await b.count()) { erra('a mochila não mostra "Montar bancada"'); await fecha(); await js(() => __jogo.oficina.fazer('bancada', 1)); } else { await b.first().click(); await passo(0.4); await foto('montar-bancada'); if (await page.locator('[data-fazer]:visible').count()) { await page.locator('[data-fazer]:visible').first().click(); await passo(0.3); } }
+      if (!await b.count()) { erra('a mochila não mostra "Montar bancada"'); await fecha(); await js(() => __jogo.oficina.fazer('bancada', 1)); } else { await toca(b.first()); await passo(0.4); await foto('montar-bancada'); if (await page.locator('[data-fazer]:visible').count()) { await toca(page.locator('[data-fazer]:visible').first()); await passo(0.3); } }
       await fecha();
       if (await js(() => __jogo.state.hold) !== 'bancada') { erra(`a bancada não foi para a mão (${await js(() => JSON.stringify([__jogo.state.hold, __jogo.state.inv]))})`); await js(() => { __jogo.state.tool = 'hand'; __jogo.state.hold = 'bancada'; }); }
       for (const v of [[0, 1], [1, 0], [-1, 0], [0, -1]]) { await js(([a, c]) => T.vira(a, c), v); await usa("__jogo.world.objects.some((o) => o.type === 'bancada')", 1.5); if (await js(() => __jogo.world.objects.some((o) => o.type === 'bancada'))) break; }
@@ -371,7 +403,7 @@ function naPagina() {
       console.log('avisos', await avisos(), await missoes());
     },
     async prefeitura() {
-      if (await obraDe('townhall')) { await foto('plaquinha-vazia'); await page.click('[data-obra=entregar]'); await passo(0.5); await foto('entrega-parcial'); await fecha(); }
+      if (await obraDe('townhall')) { await foto('plaquinha-vazia'); await toca(page.locator('[data-obra=entregar]')); await passo(0.5); await foto('entrega-parcial'); await fecha(); }
       await constroi('townhall');
       await passo(2);
       if (!await feita('prefeitura')) erra(`a missão da prefeitura não fechou: ${await missoes()}`);
@@ -394,17 +426,17 @@ function naPagina() {
       const l = await js((off) => { const c = __jogo, w = c.world, p = c.player.cell(); let m = null; for (let z = 3; z < 60; z++) for (let x = 3; x < 60; x++) if (off.every((i) => x + i < 63 && w.canEdit('till', x + i, z).ok && w.canPlace(x + i, z)) && off.every((i) => w.canPlace(x + i, z + 1) && w.h(x + i, z + 1) === w.h(x + i, z)) && w.path(...p, x, z + 1)) { const d = Math.hypot(x - p[0], z - p[1]); if (!m || d < m[0]) m = [d, x, z]; } return m?.slice(1); }, OFF);
       canteiro = l;
       await tecla('Digit6'); if (await js(() => __jogo.state.tool) !== 'hoe') erra('a tecla 6 não pega a enxada');
-      for (const i of OFF) { await anda(l[0] + i, l[1] + 1); await js(() => T.vira(0, -1)); await page.keyboard.press('Space'); await passo(0.35); if (!i) await foto('arando'); await passo(1); }
+      for (const i of OFF) { await anda(l[0] + i, l[1] + 1); await js(() => T.vira(0, -1)); await kb.press('Space'); await passo(0.35); if (!i) await foto('arando'); await passo(1); }
       const n2 = await js(([[x, z], off]) => off.filter((i) => !__jogo.world.canEdit('till', x + i, z).ok).length, [l, OFF]);
       if (n2 !== OFF.length) erra(`arou ${n2} de ${OFF.length} blocos (${await avisos()})`);
       await foto('terra-arada');
     },
     async plantar() {
       const l = canteiro; if (!INTEIRA) await da({ semente_beterraba: 8 });
-      await tecla('KeyI', 0.4); await page.waitForTimeout(400); await page.click('#corpo [data-item=semente_beterraba]'); await passo(0.2); await foto('semente-na-mochila');
-      await page.locator('#janela button:visible').filter({ hasText: /Segurar|Plantar/ }).first().click().catch(() => erra('a semente não tem botão de segurar')); await passo(0.3); await fecha();
+      await tecla('KeyI', 0.4); await page.waitForTimeout(400); await toca(page.locator('#corpo [data-item=semente_beterraba]')); await passo(0.2); await foto('semente-na-mochila');
+      await toca(page.locator('#janela button:visible').filter({ hasText: /Segurar|Plantar/ }).first()).catch(() => erra('a semente não tem botão de segurar')); await passo(0.3); await fecha();
       if (await js(() => __jogo.state.hold) !== 'semente_beterraba') erra('a semente não foi para a mão');
-      for (const i of OFF) { await anda(l[0] + i, l[1] + 1); await js(() => T.vira(0, -1)); await page.keyboard.press('Space'); await passo(1.4); }
+      for (const i of OFF) { await anda(l[0] + i, l[1] + 1); await js(() => T.vira(0, -1)); await kb.press('Space'); await passo(1.4); }
       const k = await js(() => __jogo.world.objects.filter((o) => o.type === 'horta').length);
       if (k !== OFF.length) erra(`plantou ${k} de ${OFF.length} (${await avisos()})`);
       await foto('plantado');
@@ -414,9 +446,9 @@ function naPagina() {
       await anda(l[0], l[1] + 1); await js(() => T.vira(0, -1)); await tecla('Space', 0.6); console.log('vazio:', await avisos());
       const m = await js(() => { const c = __jogo, w = c.world, p = c.player.cell(); let b = null; for (let z = 1; z < 63; z++) for (let x = 1; x < 63; x++) if (w.h(x, z) === 1 && !w.blocked(x, z)) for (const [i, j] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) if (w.h(x + i, z + j) === 0) { const r = w.path(...p, x, z); if (r && (!b || r.length < b[0])) b = [r.length, x, z, i, j]; } return b; });
       await anda(m[1], m[2]); await js(([a, b]) => T.vira(a, b), m.slice(3)); console.log('na água:', JSON.stringify(await hud()), 'passos até a água:', m[0]);
-      await foto('encher'); await page.keyboard.press('Space'); await passo(1.6);
+      await foto('encher'); await kb.press('Space'); await passo(1.6);
       if (await js(() => __jogo.horta.agua) !== 12) erra(`o regador ficou com ${await js(() => __jogo.horta.agua)} gotas`);
-      for (const i of OFF) { await anda(l[0] + i, l[1] + 1); await js(() => T.vira(0, -1)); await page.keyboard.press('Space'); await passo(0.7); if (!i) await foto('regando'); await passo(1.3); }
+      for (const i of OFF) { await anda(l[0] + i, l[1] + 1); await js(() => T.vira(0, -1)); await kb.press('Space'); await passo(0.7); if (!i) await foto('regando'); await passo(1.3); }
       const k = await js(() => __jogo.world.objects.filter((o) => o.type === 'horta' && o.watered).length);
       if (k !== OFF.length) erra(`regou ${k} de ${OFF.length} (${await avisos()})`);
       await foto('regado');
@@ -424,12 +456,12 @@ function naPagina() {
     async dormir() {
       await da({ galho: 2, fibra: 4 });
       if (await bancada()) { await faz('cama_folhas'); await fecha(); }
-      await js(() => { __jogo.state.tool = 'hand'; }); await tecla('KeyI', 0.4); await page.waitForTimeout(400); await page.click('#corpo [data-item=cama_folhas]').catch(() => erra('sem cama de folhas na mochila')); await passo(0.2);
-      await page.locator('#janela button:visible').filter({ hasText: /Segurar/ }).first().click().catch(() => erra('a cama não se segura')); await passo(0.3); await fecha();
+      await js(() => { __jogo.state.tool = 'hand'; }); await tecla('KeyI', 0.4); await page.waitForTimeout(400); await toca(page.locator('#corpo [data-item=cama_folhas]')).catch(() => erra('sem cama de folhas na mochila')); await passo(0.2);
+      await toca(page.locator('#janela button:visible').filter({ hasText: /Segurar/ }).first()).catch(() => erra('a cama não se segura')); await passo(0.3); await fecha();
       if (await js(() => __jogo.state.hold) === 'cama_folhas') for (const v of [[0, 1], [1, 0], [-1, 0], [0, -1]]) { await js(([a, c]) => T.vira(a, c), v); await usa("__jogo.world.objects.some((o) => o.type === 'cama_folhas')", 1.5); if (await perto("o.type === 'cama_folhas'")) break; }
       const c = await perto("o.type === 'cama_folhas'"); if (!c) { erra(`a cama não foi para o chão (${await avisos()})`); await js(() => __jogo.systems.sleep()); return; }
       const dia = await js(() => __jogo.state.day); await junto(c); const h = await hud(); if (!/Dormir/.test(h.dica)) erra(`ao lado da cama, Agir diz "${h.dica}"`);
-      await page.keyboard.press('KeyE'); await passo(0.5); await foto('dormindo');
+      await kb.press('KeyE'); await passo(0.5); await foto('dormindo');
       for (let i = 0; i < 30 && await js((d) => __jogo.state.day === d || __jogo.player.locked, dia); i++) { await page.waitForTimeout(150); await passo(0.2); }
       if (await js(() => __jogo.state.day) !== dia + 1) erra('dormir não virou o dia'); await foto('acordou'); console.log('avisos', await avisos());
     },
@@ -472,7 +504,7 @@ function naPagina() {
       });
       if (!l) { erra('sem lugar para o canal'); return; }
       await js(() => { __jogo.state.shovel = 'lower'; });
-      for (let i = 0; i < 6; i++) { if (!await anda(...l.r[i + 1])) break; await js(([a, b]) => T.vira(-a, -b), [l.a, l.b]); await page.keyboard.press('Space'); await passo(1); if (i === 2) await foto('cavando'); }
+      for (let i = 0; i < 6; i++) { if (!await anda(...l.r[i + 1])) break; await js(([a, b]) => T.vira(-a, -b), [l.a, l.b]); await kb.press('Space'); await passo(1); if (i === 2) await foto('cavando'); }
       await passo(2.5); await foto('canal'); console.log('festa:', (await conversa()).join(' / ')); await passo(1.5);
       if (!await feita('porto')) { erra(`o porto não fechou: ${await missoes()} (${await avisos()})`); }
     },
@@ -486,7 +518,7 @@ function naPagina() {
     },
     async floricultura() {
       const f = await js(async () => { for (let i = 0; i < 8; i++) { const n = __jogo.npcs.list.find((v) => v.id === 'ovelha'); if (!n) return 'a Flora não está na lista de vizinhos'; const w = __jogo.world, x = T.cel(n.pos.x), z = T.cel(n.pos.z), l = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([a, b]) => [x + a, z + b]).find((q) => w.path(...__jogo.player.cell(), ...q)); if (!l) { await __passo(1); continue; } await T.anda(...l); await T.vira(n.pos.x - __jogo.player.pos.x, n.pos.z - __jogo.player.pos.z); if (/Conversar com Flora/.test(document.getElementById('dicaTexto').textContent)) return ''; } return 'não alcancei a Flora'; });
-      if (f) erra(f); await page.keyboard.press('KeyE'); await passo(0.6); await foto('conversa-flora'); console.log((await conversa()).join('\n   '));
+      if (f) erra(f); await kb.press('KeyE'); await passo(0.6); await foto('conversa-flora'); console.log((await conversa()).join('\n   '));
       if (!await aberta('flora')) { erra('a Flora não pediu a floricultura'); await js(() => __jogo.historia.abrir('flora')); }
       await finca('lote_floricultura'); await passo(1); await conversa(); await passo(1); await foto('floricultura-fincada'); await constroi('florist'); console.log(await missoes(), await avisos());
       const d = await js(() => __jogo.world.building('florist').door); await anda(d.cx, d.cz); await foto('floricultura-pronta');
@@ -496,10 +528,89 @@ function naPagina() {
       await abre(''); const b = await js(() => JSON.stringify([__jogo.state.historia, __jogo.state.inv, __jogo.world.objects.length]));
       const ord = (t) => JSON.stringify(JSON.parse(t), (_, o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.entries(o).sort()) : o)); if (ord(a) !== ord(b)) erra(`recarregar mudou a ilha: ${a.slice(0, 300)} -> ${b.slice(0, 300)}`); await foto('recarregado');
     },
+    /** Missões de 9 a 20: pedido e entrega pela conversa, terreno e obra pelas teclas; pisos, cercas e escavações, pelo robô. */
+    async vizinhos() {
+      const robo = fs.readFileSync(path.join(__dirname, 'robo-historia.js'), 'utf8');
+      const dados = require('esbuild').buildSync({ write: false, bundle: true, format: 'iife', globalName: 'DADOS', stdin: { resolveDir: path.join(__dirname, '../src'), contents: `
+        export { KINDS } from './core.js'; export * from './data/receitas.js'; export { PLANTAS, naEstacao } from './data/horta.js'; export { ITEMS, SHOPS } from './data/items.js';
+        export { MISSOES } from './data/historia.js'; export { CONFERE } from './pedidos.js'; export { lotOf, cellAt } from './data/buildings.js';` } }).outputFiles[0].text;
+      await page.addScriptTag({ content: dados });
+      const pedeAoRobo = (op) => js(async ([src, o]) => new Function('c', 'passo', 'op', `return (async () => {${src}\n})()`)(__jogo, __passo, { ...DADOS, dados: DADOS, ...o }), [robo, op]);
+      const MIS = await js(() => DADOS.MISSOES.map((m) => ({ id: m.id, npc: m.npc, chega: !!m.chega, obra: m.metas[0].constroi, dono: m.metas[0].dono, da: Object.keys(m.da ?? {}), leva: m.metas.find((t) => t.leva)?.leva })));
+      const fala = async (npc, ...quer) => {
+        if (npc === 'capivara') { const d = await prefeito(...quer); await sai(); return d; }
+        const f = await js(async (id) => {
+          let n;
+          for (let i = 0; i < 14; i++) {
+            n = __jogo.npcs.list.find((v) => v.id === id);
+            if (!n) return 'não está na lista de vizinhos';
+            if (n.sala) return `sala:${n.posto}`;
+            const w = __jogo.world, x = T.cel(n.pos.x), z = T.cel(n.pos.z), l = [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([a, b]) => [x + a, z + b]).filter((q) => w.path(...__jogo.player.cell(), ...q)).sort((a, b) => w.path(...__jogo.player.cell(), ...a).length - w.path(...__jogo.player.cell(), ...b).length)[0];
+            if (!l) { await __passo(1.5); continue; }
+            await T.anda(...l); await T.vira(n.pos.x - __jogo.player.pos.x, n.pos.z - __jogo.player.pos.z);
+            if (document.getElementById('dicaTexto').textContent === `Conversar com ${n.data.nome}`) return '';
+          }
+          return `não alcancei: dica "${document.getElementById('dicaTexto').textContent}", ele em ${T.cel(n.pos.x)},${T.cel(n.pos.z)}`;
+        }, npc);
+        if (f.startsWith('sala:')) { await js((t) => { __jogo.enterRoom(t); }, f.slice(5)); for (let i = 0; i < 30 && await js(() => __jogo.mode !== 'dentro' || __jogo.switching); i++) { await passo(0.2); await page.waitForTimeout(60); } await js(async () => { for (let i = 0; i < 60 && !/Conversar/.test(document.getElementById('dicaTexto').textContent); i++) { const p = __jogo.player.pos; T.segura(T.rumo(0 - p.x, -2 - p.z)); await __passo(0.1); } T.segura(new Set()); await __passo(0.2); }); } else if (f) { erra(`${npc}: ${f}`); return []; }
+        await kb.press('KeyE'); await passo(0.6);
+        const d = await conversa(...quer);
+        if (!quer.includes('Ver a loja') && await js(() => __jogo.mode) === 'dentro') await sai();
+        return d;
+      };
+      for (const m of MIS.slice(MIS.findIndex((v) => v.id === 'praca')).filter((v) => v.id !== 'porto')) {
+        const t = Date.now();
+        if (await feita(m.id)) continue;
+        if (await js(() => __jogo.systems.hour() >= 18 || __jogo.systems.hour() < 7)) { await js(() => __jogo.systems.sleep()); await passo(1); }
+        if (m.chega) { const s = await js(async (id) => { for (let i = 0; i < 260; i++) { if (__jogo.historia.naIlha(id)) return i; await __passo(1); } return -1; }, m.npc); if (s < 0) { erra(`${m.id}: ${m.npc} não chegou em 260 s`); continue; } }
+        if (!await aberta(m.id)) {
+          for (let i = 0; i < 3 && !await aberta(m.id); i++) await fala(m.npc, 'Sobre', 'Pode', 'Conversar');
+          if (!await aberta(m.id)) { erra(`${m.id}: a conversa não abriu a missão`); await js((i) => __jogo.historia.abrir(i), m.id); }
+        }
+        const lote = m.da.find((i) => i.startsWith('lote_'));
+        if (lote && await inv(lote)) {
+          if (m.id === 'celeiro') { const r = await pedeAoRobo({ finca: lote }); if (!r.ok) erra(`celeiro: ${r.falhas}`); } else await finca(lote);
+          await passo(1); await conversa();
+        }
+        if (m.obra && await js(([a, b]) => !!__jogo.world.buildingOf(a, b)?.obj.obra, [m.obra, m.dono])) {
+          await da(await material(m.obra, m.dono));
+          if (await obraDe(m.obra, m.dono)) { await toca(page.locator('[data-obra=entregar]')); await passo(0.5); await fecha(); }
+          if (await js(([a, b]) => !!__jogo.world.buildingOf(a, b).obj.obra, [m.obra, m.dono])) erra(`${m.id}: entregou tudo e a obra não ficou pronta`);
+          await passo(3); await conversa(); await foto(`${m.id}-pronta`);
+        }
+        const r = await pedeAoRobo({ brinca: m.id });
+        if (!r.ok) erra(`${m.id}: a brincadeira não fecha ${JSON.stringify(r)}`);
+        if (m.leva) {
+          await da({ zeca: {}, olivia: { bicho_borboleta: 1, bicho_joaninha: 1, bicho_caracol: 1 }, nino: { fish_sardinha: 1, fish_baiacu: 1, fish_polvo: 1 }, pipoca: { cenoura: 3 }, chico: { fruit: 5, orange: 5 } }[m.id] ?? {});
+          for (let i = 0; i < 2 && !await feita(m.id); i++) await fala(m.npc, 'Entregar');
+        }
+        await passo(3);
+        const fim = await conversa(); // na última, é a festa da cidade completa
+        if (fim.length) console.log(`   festa: ${fim.join(' / ')}`);
+        await foto(`${m.id}-feita`);
+        if (!await feita(m.id)) { erra(`${m.id}: não fechou: ${await missoes()}`); continue; }
+        const s = m.npc && await js((id) => ({ fase: __jogo.historia.fase(id), loja: (() => { const n = __jogo.npcs.list.find((v) => v.id === id); return n?.data.loja && n.data.posto; })(), sala: __jogo.npcs.list.find((v) => v.id === id)?.posto }), m.npc);
+        if (m.chega && s.fase !== 'mora') erra(`${m.id}: ${m.npc} ficou em "${s.fase}"`);
+        if (m.chega && s.loja) { const d = await fala(m.npc, 'Ver a loja'); await passo(0.4); const j = await janela(); if (!j) erra(`${m.id}: a loja não abriu (${d.join(' / ')})`); await foto(`${m.id}-loja`); await fecha(); await sai(); }
+        console.log(`   ${m.id}: feita, ${m.npc} ${s?.fase}${s?.loja ? ', loja abre' : ''} | ${await quando()} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
+      }
+      const n = await js(() => DADOS.MISSOES.filter((m) => __jogo.historia.feita(m.id)).length);
+      if (n !== 20) erra(`${n} de 20 missões`);
+      if (!await js(() => __jogo.historia.abriu('placa'))) erra('a plaquinha não destrancou');
+    },
+    async festa() {
+      for (let i = 0; i < 20 && !await js(() => !document.getElementById('conversa').hidden || __jogo.state.historia.abre.viu_completa); i++) await passo(0.5);
+      await foto('cidade-completa');
+      await conversa();
+      if (!await js(() => __jogo.state.historia.abre.viu_completa)) erra('a festa da cidade completa não aconteceu');
+      await passo(2); await fecha(); await tecla('KeyN', 0.4); await foto('mapa-final'); await fecha();
+      if (await js(() => __jogo.player.locked || __jogo.ui.isOpen)) erra('o jogador ficou preso depois da festa');
+    },
+    async recarregada() { await ETAPAS.guardado(); },
   };
   for (const nome in ETAPAS) {
     const t = Date.now(); console.log(`== ${nome}`);
-    try { await ETAPAS[nome](); } catch (e) { erra(`${nome}: ${e.message.split('\n').slice(0, 3).join(' | ')}`); await foto(`falhou-${nome}`).catch(() => {}); await page.keyboard.up('Space').catch(() => {}); await fecha().catch(() => {}); await conversa().catch(() => {}); }
+    try { await ETAPAS[nome](); } catch (e) { erra(`${nome}: ${e.message.split('\n').slice(0, 3).join(' | ')}`); await foto(`falhou-${nome}`).catch(() => {}); await kb.up('Space').catch(() => {}); await fecha().catch(() => {}); await conversa().catch(() => {}); }
     console.log(`-- ${nome} | ${await quando().catch(() => '')} (${((Date.now() - t) / 1000).toFixed(0)} s)`);
     if (nome === ATE) break;
   }

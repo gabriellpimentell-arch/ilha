@@ -8,6 +8,7 @@ import { BUILDINGS, footprint, frontOf, isBuilding, lotAhead, lotOf, stripOf } f
 import { CATA, CORTE, LOTES } from './data/receitas.js';
 import { MISSOES } from './data/historia.js';
 import { AVISOS, ESPERA, FALAS, PENSA } from './data/falas-historia.js';
+import { falhasDoCaminho } from './pedidos.js';
 import { NPCS } from './data/npcs.js';
 import { canShake, isCrop, plantName } from './systems.js';
 import { getDialogue } from './data/dialogues.js';
@@ -75,10 +76,10 @@ export function createInteract(ctx) {
   let solta = false;       // caiu no último golpe: é preciso soltar Usar para bater de novo (senão o toco sairia junto)
   let relogio = 0, rotLote = 0, loteNaMao = null; // giro do terreno que está na mão
 
-  const outline = makeOutline(), ghost = makeGhost(ctx), pegada = nova ? makePegada() : null;
+  const outline = makeOutline(), ghost = makeGhost(ctx), pegada = nova ? makePegada() : null, falhas = nova ? makeFalhas() : null;
   ctx.scene.add(outline, ghost.group);
-  if (pegada) ctx.scene.add(pegada.mesh);
-  const some = () => { outline.visible = false; ghost.hide(); pegada?.hide(); };
+  if (nova) ctx.scene.add(pegada.mesh, falhas.mesh);
+  const some = () => { outline.visible = false; ghost.hide(); pegada?.hide(); falhas?.hide(); };
 
   const seated = () => player.rig.playing === 'sit';
   const fishing = () => !!ctx.fishing?.active;
@@ -261,8 +262,8 @@ export function createInteract(ctx) {
     try {
       player.teleport(cellX(o.cx) + fx * (0.5 + CAMA.pes), cellZ(o.cz) + fz * (0.5 + CAMA.pes), o.rot * Math.PI / 2);
       player.pos.y = world.topY(o.cx, o.cz) + CAMA.y;
-      player.rig.play('sleep');
-      await new Promise((ok) => setTimeout(ok, 900));
+      player.rig.play('sleep', { chao: true }); // senta na beirada, deita e escorrega para baixo da folha
+      await new Promise((ok) => setTimeout(ok, 1900));
       await ui.fade(() => {
         ctx.systems.sleep();
         player.teleport(volta.x, volta.z, volta.rot);
@@ -823,6 +824,20 @@ export function createInteract(ctx) {
   /** Texto curto do que Usar faz agora; vazio se não faz nada. */
   let agora = null; // o plano do último quadro
   const ACAO = { axe: 'Cortar', pick: 'Quebrar' };
+  /** Terreno na mão que não cabe ali: a primeira frase do motivo ("Tem uma pedra no caminho."); senão ''. */
+  const motivoUso = () => (agora?.lote && !agora.ok && !talking && !ui.isOpen ? agora.reason.match(/^.*?[.!?](?= |$)/)?.[0] ?? agora.reason : '');
+  /** Missão do caminho aberta e a pá em Piso: acende de leve os blocos que ainda faltam; o mais perto fica mais forte. */
+  let faltam = null, vistoEm = -1;
+  function mostraFalhas() {
+    const m = state.tool === 'shovel' && state.shovel === 'floor' && MISSOES.find((o) => historia.aberta(o.id) && o.metas.some((t) => t.confere === 'caminho'));
+    if (!m) { falhas.hide(); vistoEm = -1; return; }
+    if (vistoEm < 0 || relogio - vistoEm > 0.5) {
+      vistoEm = relogio;
+      const meta = m.metas.find((t) => t.confere === 'caminho'), l = historia.missoes().find((o) => o.id === m.id)?.metas.find((t) => t.texto === meta.texto);
+      faltam = l && l.tem < l.precisa ? falhasDoCaminho(world) : null;
+    }
+    if (faltam?.length) falhas.show(world, faltam, player.pos, relogio); else falhas.hide();
+  }
   /** O verbo da ferramenta para o que está na célula à frente; '' quando ela não faria nada ali. */
   function acaoFerramenta() {
     const p = agora, { tool } = state;
@@ -886,6 +901,7 @@ export function createInteract(ctx) {
     outline.visible = !!p && !p.lote;
     if (!p?.ghost && !p?.lote) ghost.hide();
     if (!p?.lote) pegada?.hide();
+    if (falhas) mostraFalhas();
     if (!p) return;
 
     // Segurar Espaço repete, só enquanto der certo (sem encher a tela de avisos).
@@ -896,7 +912,7 @@ export function createInteract(ctx) {
     if (p.lote) {
       const { type, cx, cz, rot: lado } = p.lote, { w, d } = footprint(p.lote);
       pegada.show(world, p, wobble);
-      ghost.show(type, { x: cx - N / 2 + w / 2 + wobble, z: cz - N / 2 + d / 2 }, world.topY(clamp(cx + (w >> 1), 0, N - 1), clamp(cz + (d >> 1), 0, N - 1)), lado * Math.PI / 2, p.ok, 0.4);
+      ghost.show(type, { x: cx - N / 2 + w / 2 + wobble, z: cz - N / 2 + d / 2 }, world.topY(clamp(cx + (w >> 1), 0, N - 1), clamp(cz + (d >> 1), 0, N - 1)), lado * Math.PI / 2, p.ok, 0.28);
       return;
     }
     outline.position.set(cellX(p.cx) + wobble, Math.max(world.topY(p.cx, p.cz), WATER_Y + 0.03) + 0.04, cellZ(p.cz));
@@ -917,6 +933,7 @@ export function createInteract(ctx) {
   return {
     update, act, useTool, useItem, giftFor, get usingLabel() { return usingLabel(); },
     /** 'Cortar' | 'Quebrar' | 'Regar' | 'Encher' | 'Arar' | 'Plantar', ou '' se a ferramenta não faria nada na célula à frente. */
+    get motivoUso() { return motivoUso(); },
     get acaoFerramenta() { return acaoFerramenta(); },
     /** Girar enfeite: `gira()` devolve se girou; `podeGirar` diz se o botão deve aparecer; `rotAtual` = lado (0..3) de quem seria girado. */
     gira,
@@ -929,6 +946,8 @@ export function createInteract(ctx) {
 function makeGhost(ctx) {
   const group = new Group(), cache = new Map();
   const mat = curve(new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false }));
+  // terreno: grava só a profundidade antes, para aparecer uma camada e não a construção inteira por dentro
+  const fundo = curve(new MeshBasicMaterial({ colorWrite: false, transparent: true }));
   let shown = null;
   group.visible = false;
   return {
@@ -940,6 +959,12 @@ function makeGhost(ctx) {
         if (!cache.has(type)) {
           const mesh = ctx.assets.has(type) ? new Mesh(ctx.assets.geo(type), mat) : null;
           if (mesh) { mesh.renderOrder = 4; mesh.frustumCulled = false; }
+          if (mesh && isBuilding(type)) {
+            const f = new Mesh(mesh.geometry, fundo);
+            f.renderOrder = 3.5;
+            f.frustumCulled = false;
+            mesh.add(f);
+          }
           cache.set(type, mesh);
         }
         group.clear();
@@ -948,7 +973,7 @@ function makeGhost(ctx) {
       group.visible = true;
       group.position.set(at.x, y, at.z);
       group.rotation.y = yaw;
-      mat.color.set(ok ? '#ffffff' : COLOR_NO);
+      mat.color.set(ok ? '#ffffff' : opacity < 0.5 ? '#ff8f80' : COLOR_NO);
       mat.opacity = opacity;
     },
   };
@@ -986,6 +1011,32 @@ function makePegada() {
         mesh.setColorAt(i, culpado ? t : TOM.nao);
       });
       mesh.count = cells.length;
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
+      mesh.visible = true;
+    },
+  };
+}
+
+/** Blocos que faltam no caminho da missão: quadradinhos claros no chão. */
+function makeFalhas() {
+  const MAX = 96, mat = curve(new MeshBasicMaterial({ transparent: true, opacity: 0.5, depthWrite: false }));
+  const mesh = new InstancedMesh(new RingGeometry(0.5, 0.62, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2), mat, MAX), m = new Matrix4();
+  const leve = new Color('#ffe9a0'), forte = new Color('#ffb52e');
+  mesh.setColorAt(0, leve);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  mesh.visible = false;
+  return {
+    mesh,
+    hide() { mesh.visible = false; },
+    show(world, cells, pos, t) {
+      const longe = ([x, z]) => Math.hypot(cellX(x) - pos.x, cellZ(z) - pos.z), perto = cells.reduce((a, b) => (longe(b) < longe(a) ? b : a));
+      mesh.count = Math.min(MAX, cells.length);
+      for (let i = 0; i < mesh.count; i++) {
+        const [x, z] = cells[i], ele = cells[i] === perto, s = ele ? 1.05 + 0.06 * Math.sin(t * 4) : 0.8;
+        mesh.setMatrixAt(i, m.makeScale(s, 1, s).setPosition(cellX(x), world.topY(x, z) + 0.05, cellZ(z)));
+        mesh.setColorAt(i, ele ? forte : leve);
+      }
       mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true;
       mesh.visible = true;
     },

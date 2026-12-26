@@ -1587,7 +1587,7 @@ const CENARIOS = {
     await j.livre('dentro do cercado');
     // noite: dormem deitados
     await j.js(() => { __jogo.tempo.setHora(23); T.ir(38, 55); });
-    await j.passo(12);
+    await j.ate((c) => c.fazenda.list.every((b) => b.modo === 'dorme'), 25, 0.5); // quem estava andando termina o passeio antes de deitar
     const acordado = await j.js(() => __jogo.fazenda.list.filter((b) => b.modo !== 'dorme').map((b) => `${b.id} ${b.modo}`));
     deve(!acordado.length, `às 23h: ${acordado}`);
     await j.foto('35-fazenda-noite');
