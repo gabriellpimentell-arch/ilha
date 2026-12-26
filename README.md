@@ -12,7 +12,7 @@ Abra uma conversa nova em claude.ai/code, escolha este repositório e diga o que
 
 - `docs/prompt/PROMPT.md`: o jogo de hoje e o que já foi confirmado para construir. **Comece por ele.**
 - `docs/prompt/07-em-aberto.md`: perguntas que esperam resposta.
-- `docs/equipe.md` e `.claude/agents/`: os 22 agentes.
+- `docs/equipe.md` e `.claude/agents/`: os 12 agentes.
 - `docs/ideias.md`: ideias e pareceres do Crítico.
 - `HISTORICO.md`: o que mudou em cada versão.
 

@@ -1,44 +1,33 @@
 # Equipe da Ilha
 
-22 agentes, com as fichas em `.claude/agents/`. Nenhum outro agente trabalha no jogo. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
+12 agentes, com as fichas em `.claude/agents/`. Pedido do criador em 26/12/2026: sair a equipe antiga (22) e entrar uma menor, que cuide de cada detalhe, com um agente de **Frames** e um de **Visual**. Nenhum outro agente trabalha no jogo. Quem manda é o **criador**.
 
-| Nº | Agente | Cuida de |
-| --- | --- | --- |
-| 1 | Diretor do Jogo | visão, prioridades, dividir e aprovar |
-| 2 | Interiores | casa, lojas e prefeitura por dentro |
-| 3 | Exteriores / Mundo | natureza, chão, fachadas, céu, luz, estações |
-| 4 | Simulação | rotina dos vizinhos e bichos |
-| 5 | Sistemas | regras, itens, plantas, pesca, tempo |
-| 6 | Roteirista | conversas e textos |
-| 7 | Personagens | corpos, roupas, rostos, bichos |
-| 8 | Progressão | objetivos, missões, prêmios |
-| 9 | Economia | preços, lojas, quanto rende |
-| 10 | Level / Mundo | mapa, lugares, edição da ilha |
-| 11 | Engenheiro-chefe (Técnico) | código principal, desempenho, salvar, juntar tudo |
-| 12 | Movimento e Animação | controles, câmera, animações |
-| 13 | Objetos | objetos, barracas, pontes, cercas, ícones |
-| 14 | Pesquisa | referências, com fontes |
-| 15 | Agrimensor | medidas, posição e acesso |
-| 16 | Crítico e Ideias | opinião e sugestões, direto ao criador |
-| 17 | Guardião do Prompt | `docs/prompt/PROMPT.md` |
-| 18 | Testes | jogar cada versão, achar erros, `tests/` |
-| 19 | Telas e Menus | botões, janelas, menu, opções |
-| 20 | Som e Música | músicas, efeitos, vozes, volumes |
-| 21 | Aplicativo de PC e Publicação | instalador, atualização pelo GitHub, página de downloads |
-| 22 | Intérprete | entende a ideia do criador, completa e decide missões, itens e quantidades |
+| Nº | Agente | Nome | O que faz |
+| --- | --- | --- | --- |
+| 1 | Diretor do Jogo | `diretor` | entende o que o criador quer, completa a ideia e garante que tudo se encaixe. |
+| 2 | Engenheiro | `engenheiro` | faz o jogo funcionar e junta o trabalho de todos. |
+| 3 | Testes | `testes` | joga cada versão antes do criador e tenta quebrá-la. |
+| 4 | Frames | `frames` | olha o jogo quadro por quadro onde o personagem interage com qualquer coisa. |
+| 5 | Visual | `visual` | dá a quem joga liberdade para ser quem quiser. |
+| 6 | Movimento | `movimento` | faz o personagem se mexer de um jeito natural e gostoso de controlar. |
+| 7 | Mundo | `mundo` | cuida da ilha em que se anda e se constrói. |
+| 8 | Objetos e Interiores | `objetos` | cria tudo o que se vê, se pega e se usa, por fora e por dentro. |
+| 9 | Sistemas e Economia | `sistemas` | cuida das regras que ligam a pessoa, os itens, as plantas e o dinheiro. |
+| 10 | História e Missões | `historia` | conta a história da ilha e dá sempre um próximo passo gostoso. |
+| 11 | Vizinhos e Bichos | `vizinhos` | faz cada morador e bicho viver por conta própria. |
+| 12 | Telas e Som | `telas` | cuida do que se lê, se toca e se ouve. |
 
-As fichas 1 a 15 vieram do criador (projeto Estesia) e foram adaptadas para a Ilha. A 22 é pedido dele (25/12/2026): decide sozinha o que ele deixar em aberto. As 18 a 21 dividem o que antes era tudo do Técnico (pedido do criador, 25/12/2026).
+Cada arquivo tem **um dono só**, escrito na ficha.
 
 ## Caminho de uma ideia
-1. O criador dá a ideia; o **Intérprete** entende, completa e decide os detalhes. O Crítico opina se ele pedir.
-2. **O criador confirma.** O agente de Prompt detalha no prompt.
-3. O criador manda começar. O Diretor divide, e todos seguem o prompt.
-4. O Engenheiro-chefe junta, o de Testes testa, o Diretor confere com fotos do jogo e o agente de Prompt atualiza.
+1. O criador fala. O **Diretor** interpreta, completa e divide.
+2. Os donos constroem ao mesmo tempo, cada um nos seus arquivos. O **Engenheiro** junta.
+3. **Frames** examina toda ação do personagem quadro a quadro e manda os erros aos donos, que consertam. Repete até o laudo ficar sem erro grave.
+4. **Testes** joga tudo. O **Diretor** confere com fotos do jogo.
+5. Só o criador autoriza publicar na `main`.
 
 ## Regras
-- Use só quem o pedido precisa. Dois agentes nunca mexem no mesmo arquivo ao mesmo tempo.
-- Cada um fica na sua área; problema na área de outro vai no relatório.
-- Nada está pronto sem teste. Sem teste, escreva "não testado". Quem cria uma regra pode escrever o teste dela em `tests/`, se a tarefa entregar o arquivo; o dono é o de Testes.
+- Nada está pronto sem teste. Sem teste, escreva "não testado".
 - Pergunte ao criador só quando a decisão muda a ideia do jogo, custa dinheiro ou é difícil de desfazer.
 - Português simples. Arte, nomes e textos originais.
-- **Relatório:** o que fiz, arquivos, como conferi, o que falta, o que outra área precisa saber.
+- Onde documentos antigos citam agentes que saíram, vale o dono de hoje.

@@ -10,7 +10,7 @@
 >
 > **Versão 0.3:** leia também `docs/contrato-0.3.md` (mapa 48x48, vila, itens, ferramentas, pesca, bolsa, edição da casa). Onde os dois diferirem, vale o 0.3. Versão 0.4 (salas das lojas e bolsa nas costas): `docs/contrato-0.4.md`, que vale sobre os dois. Testes: `node tests/check.mjs` (regras e modelos) e, depois de `node tools/build.mjs`, `node tests/jogo.cjs [pasta-fotos] [cenários]` (navegador).
 
-**Equipe (só ela):** 22 agentes em `.claude/agents/`, regras em `docs/equipe.md`: os 15 do criador, o Crítico (só sugere), o de Prompt, que mantém `docs/prompt/PROMPT.md`, e os 4 que dividem a parte técnica (`testes`, `telas`, `som`, `aplicativo-pc`) e o `interprete`, que transforma a fala do criador em missões, itens e números. Tudo o que for construído segue esse prompt; nele só entra o que o criador confirmou. Nenhum outro agente.
+**Equipe (só ela):** 12 agentes em `.claude/agents/`, regras em `docs/equipe.md`: `diretor`, `engenheiro`, `testes`, `frames`, `visual`, `movimento`, `mundo`, `objetos`, `sistemas`, `historia`, `vizinhos`, `telas`. **O dono de cada arquivo está na ficha do agente** e vale sobre qualquer tabela antiga. Nenhum outro agente.
 
 Descrição completa do jogo (para ler, não é contrato): `docs/JOGO.md`.
 
@@ -50,30 +50,7 @@ Sem texturas de imagem nos GLB: cor por vértice e o material `toon`. Única exc
 grama `#8fcf5f`/`#74b84e`, terra `#b98a5a`, areia `#f2dfae`, caminho `#d9b98a`, água `#59c9d6`, folha `#58a84f`/`#7cc65a`, tronco `#9a6b45`, madeira clara `#d8a56c`, telhado `#e2705a`, parede `#fbf0d9`, pele `#f7d0ae`, escuro `#4a3a35`, destaque `#ffcf5a`.
 
 ## Arquivos e donos
-| Arquivo | Dono |
-| --- | --- |
-| `src/core.js`, `src/material.js`, `src/assets.js`, `blender/lib.py`, `tools/build.mjs`, `tools/vitrine.*` | coordenador (prontos) |
-| `src/face.js` (rosto em sprite), `src/outfit.js` (guarda-roupa) | personagens |
-| `src/main.js`, `src/save.js` | tecnico |
-| `src/world.js` | level |
-| `src/interact.js` | sistemas |
-| `src/ui.js`, `src/menu.js`, `src/options.js`, `src/index.html`, `src/style.css`, `src/menu.css` | telas |
-| `blender/personagens.py` → `assets/personagens.glb` | personagens |
-| `blender/objetos.py` → `assets/objetos.glb`; `blender/moveis.py` → `assets/moveis.glb` | objetos |
-| `blender/folhas.py` (folhas, pétalas, caules), `blender/flora.py` → `assets/flora.glb`; `src/grass.js` (gramado 3D) | exteriores |
-| `blender/alvenaria.py` (telhas, pedras, tijolos, rochas, um a um) | objetos |
-| `src/data/map.js` | level |
-| `src/terrain.js`, `src/sky.js`, `src/props.js` | exteriores |
-| `src/interior.js` | interiores |
-| `src/anim.js`, `src/player.js`, `src/camera.js` | movimento |
-| `src/empunha.js` | pá e rede seguradas com as duas mãos: tabela de poses (parado, correndo, cada ação) no espaço do tronco; os braços alcançam o cabo sozinhos (`rig.hold` e `grab` em `anim.js`) |
-| `src/npc.js`, `src/critters.js`, `src/data/npcs.js` | simulacao |
-| `src/systems.js` | sistemas |
-| `src/data/items.js`, `src/shop.js` | economia |
-| `src/data/goals.js`, `src/progress.js` | progressao |
-| `src/data/dialogues.js` | roteirista |
-| `src/audio.js` | som |
-| `tests/` | testes |
+Em **Cuida de**, na ficha de cada agente (`.claude/agents/`).
 
 ## Objeto `ctx` (criado em main.js, passado a todos)
 `ctx = { scene, camera, renderer, assets, state, events, world, terrain, props, sky, player, cam, npcs, critters, systems, shop, progress, interior, audio, ui, grass, mode, input }`

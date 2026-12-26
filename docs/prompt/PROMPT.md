@@ -58,32 +58,7 @@ Uma ilha pequena, calma e bonita, que é sua: você planta, pesca, conversa com 
 - Texto do jogo é curto, com humor leve, e não supõe menino ou menina.
 
 ## 0.4. A equipe
-São 22 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor do Jogo.
-
-| Nº | Agente | Cuida de |
-| --- | --- | --- |
-| 1 | Diretor do Jogo | Visão, prioridades, dividir e aprovar |
-| 2 | Interiores | Casa, lojas e prefeitura por dentro |
-| 3 | Exteriores / Mundo | Natureza, chão, fachadas, céu, luz, estações |
-| 4 | Simulação | Rotina dos vizinhos e dos bichos |
-| 5 | Sistemas | Regras, itens, plantas, pesca, tempo |
-| 6 | Roteirista | Conversas e textos |
-| 7 | Personagens | Corpos, roupas, rostos, bichos |
-| 8 | Progressão | Objetivos, missões, prêmios |
-| 9 | Economia | Preços, lojas, quanto rende |
-| 10 | Level / Mundo | Mapa, lugares, edição da ilha |
-| 11 | Engenheiro-chefe (Técnico) | Código principal, desempenho, salvar, juntar tudo |
-| 12 | Movimento e Animação | Controles, câmera, animações |
-| 13 | Objetos | Objetos, barracas, pontes, cercas, ícones |
-| 14 | Pesquisa | Referências, com fontes |
-| 15 | Agrimensor | Medidas, posição e acesso |
-| 16 | Crítico e Ideias | Opinião e sugestões, direto ao criador |
-| 17 | Guardião do Prompt | Este documento |
-| 18 | Testes | Jogar cada versão, achar erros, `tests/` |
-| 19 | Telas e Menus | Botões, janelas, menu, opções |
-| 20 | Som e Música | Músicas, efeitos, vozes, volumes |
-| 21 | Aplicativo de PC e Publicação | Instalador, atualização pelo GitHub, página de downloads |
-| 22 | Intérprete | Entende a ideia do criador, completa e decide missões, itens e quantidades |
+São 12 agentes, e só eles: ver [equipe.md](../equipe.md). Quem manda é o **criador**.
 
 ## 0.5. Jeito de trabalhar
 1. O criador dá a ideia e o Crítico opina.
@@ -114,3 +89,4 @@ São 22 agentes, e só eles. Quem manda é o **criador**; abaixo dele, o Diretor
 | 25/12/2026 | Aplicativos de PC e Android que se atualizam pelo GitHub (parte 0 e parte 05, seção 4) | "crie um aplicativo do jogo Ilha. Para que eu consiga utilizar no PC. [...] as atualizações aconteçam automaticamente [...] Eu também quero que você crie um APK [...] ele rodaria as modificações que fizeram no GitHub para o jogo." |
 | 25/12/2026 | O aplicativo de Android fica parado; segue só o de PC (parte 0 e parte 05, seção 4) | "por enquanto, vamos trabalhar somente com o PC e deixa o APK de escanteio" |
 | 25/12/2026 | Equipe com 21 agentes: entram Testes, Telas e Menus, Som e Música, Aplicativo de PC e Publicação; o Técnico vira Engenheiro-chefe (parte 0.4 e parte 05, seção 6) | "Completar com mais 4", em resposta a "Completo a equipe com esses 4 ou seguimos com os 17?" |
+| 26/12/2026 | Equipe nova com 12 agentes no lugar dos 22, com Frames e Visual; criador de personagem com espécies de bichinho | "desinstale esses agentes [...] dispare em torno de 10 a 12 agentes cuidando de cada detalhe [...] um agente de frames [...] um agente de visual [...] o máximo de liberdade para o jogador" |
