@@ -212,3 +212,6 @@ Feita por um time de 30 chefes, trocado depois da versão pelos 17 agentes de `d
 | O robô parou no caminho do Zeca por uma flor no meio do piso | Teste automático tem de tirar do caminho tudo o que a pessoa consegue tirar. |
 
 **Pendente:** as três correções acima; celular e computador de verdade; ouvir os sons; medir o tempo real até o porto (meta: 38 minutos); o criador jogar; `docs/JOGO.md` ainda descreve a 0.6.
+
+## Machado e picareta para cima (2026-12-27)
+**Pedido do criador:** parado, o machado tem de ficar virado para cima. A pose de descanso (parado, andando, correndo) do machadinho e da picareta agora leva a lâmina para cima, ao lado do ombro (`src/empunha.js`). O golpe não mudou.

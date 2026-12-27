@@ -48,9 +48,9 @@ export const DUAS_MAOS = {
   },
   // Machadinho e picareta (1.0): medidas da pá. fio: para onde a lâmina olha, quando não é a regra de cima; a pose pode trazer o seu nos 3 últimos.
   axe: {
-    pega: 0.25, minimo: 0.06, fio: [-0.25, -0.1, 1], cai: true, // cai: a descida acelera até bater
-    parado: [0.03, 0.25, 0.135, -0.64, -0.75, 0.14],
-    correndo: [0.05, 0.24, 0.135, -0.84, -0.5, 0.16],
+    pega: 0.2, minimo: 0.06, fio: [-0.5, -0.25, 1], cai: true, // cai: a descida acelera até bater
+    parado: [0.05, 0.05, 0.15, -0.72, 0.67, 0.2], // lâmina para cima, ao lado do ombro (pedido do criador)
+    correndo: [0.07, 0.07, 0.15, -0.74, 0.64, 0.22],
     acoes: {
       // deita atrás do ombro direito, varre de lado e crava o fio no tronco, que está em frente; fica preso um instante
       axe: [
@@ -60,8 +60,8 @@ export const DUAS_MAOS = {
   },
   pick: {
     pega: 0.25, minimo: 0.06, baixo: true, cai: true,
-    parado: [0.03, 0.25, 0.14, -0.68, -0.6, 0.42], // mais aberta: a ponta de trás não encosta na canela
-    correndo: [0.085, 0.215, 0.14, -0.84, -0.42, 0.33],
+    parado: [0.05, 0.05, 0.15, -0.78, 0.58, 0.24], // ponta para cima, como o machadinho; mais aberta por causa das duas pontas
+    correndo: [0.07, 0.07, 0.15, -0.8, 0.55, 0.26],
     acoes: {
       // ergue ao lado da cabeça, crava a ponta e dá um pulinho para trás
       pick: [
